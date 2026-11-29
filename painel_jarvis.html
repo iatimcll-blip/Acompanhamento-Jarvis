@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-11-29T01:10:00-03:00';</script>
+window.APP_BUILD_ID='2026-11-29T01:35:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
@@ -13990,7 +13990,10 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
     #panel-whatsapp .wpp-mf-msg .wpp-txt{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
     #panel-whatsapp .wpp-mf-msg.aberto .wpp-txt,#panel-whatsapp .wpp-mf-msg.aberto .wpp-mf-atu{display:block;-webkit-line-clamp:unset;overflow:visible}
     #panel-whatsapp .wpp-mf-msg.resolvido{opacity:.6}
-    /* chamado aberto (sem a tag Resolvido) pisca sem parar; anima só a opacidade para não pesar */
+    /* chamado já lido: verde */
+    #panel-whatsapp .wpp-mf-msg.lido,#panel-whatsapp .wpp-mf-rl.lido{background:color-mix(in srgb,#16a34a 16%,var(--bg))!important;border:1px solid #16a34a!important;border-left-width:4px!important}
+    #panel-whatsapp .wpp-mf-lido{display:inline-flex;align-items:center;gap:2px;background:#16a34a;color:#fff!important;border-radius:4px;padding:0 5px;font-size:10px;margin-right:3px}
+    /* chamado ainda não lido (e sem a tag Resolvido) pisca sem parar; anima só a opacidade para não pesar */
     @keyframes wppMfPisca{0%,100%{opacity:0}50%{opacity:1}}
     #panel-whatsapp .wpp-mf-pisca{position:relative}
     #panel-whatsapp .wpp-mf-pisca::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;border:2px solid var(--wc,#dc2626);background:color-mix(in srgb,var(--wc,#dc2626) 20%,transparent);animation:wppMfPisca 1.2s ease-in-out infinite;animation-delay:var(--fase,0ms)}
@@ -27048,8 +27051,25 @@ function wppMfUf(uf){
 }
 /* continua do mesmo ponto quando o bloco é redesenhado (chegou mensagem, atualizou) */
 const _wppMfFase=()=>'-'+(Date.now()%1200)+'ms';
+const _WPP_MF_SELO_LIDO='<span class="wpp-mf-lido"><i class="ti ti-check"></i> Lido</span>';
+/* ── lido (pedido 2026-11-28): clicar para ler deixa o chamado verde. Guarda neste navegador, por número de chamado,
+   até qual mensagem foi lido (15 dias): chegou atualização nova, volta a piscar. ── */
+const WPP_MF_LIDO_KEY='jarvis:wpp:mf:lidos:v1';
+let wppMfLidos={};
+try{wppMfLidos=JSON.parse(localStorage.getItem(WPP_MF_LIDO_KEY)||'{}')||{};}catch(_){wppMfLidos={};}
+function wppMfLido(g){let ate=0;g.keys.forEach(k=>{const l=wppMfLidos[k];if(l&&l.ate>ate)ate=l.ate;});return ate>=g.ult.ts;}
+function _wppMfMarcarLido(g){
+  if(!g||wppMfLido(g))return false;
+  const em=Date.now(),lim=em-15*864e5;
+  g.keys.forEach(k=>{wppMfLidos[k]={ate:g.ult.ts,em};});
+  Object.keys(wppMfLidos).forEach(k=>{if(!(wppMfLidos[k].em>=lim))delete wppMfLidos[k];});
+  try{localStorage.setItem(WPP_MF_LIDO_KEY,JSON.stringify(wppMfLidos));}catch(_){}
+  return true;
+}
 function wppMfRender(){
   const el=document.getElementById('wpp-mc-filtro');if(!el)return;
+  /* atualização que chega com a janela do chamado na tela já está sendo lida */
+  if(_wppMfJanela&&document.visibilityState==='visible'&&activeTab==='whatsapp')_wppMfMarcarLido(_wppMfGrupoPorChave(_wppMfJanela));
   const todos=wppMfAgrupar(),lst=todos.filter(g=>[...g.ufs].some(u=>wppMf.ufs.includes(u)));
   const nMsgs=new Set(lst.flatMap(g=>g.msgs.map(x=>x.mid||x.id))).size;
   const semPop=!(typeof dPop!=='undefined'&&dPop.length);
@@ -27062,9 +27082,9 @@ function wppMfRender(){
     const outros=g.outros.length?' <small class="wpp-mf-quem">('+g.outros.map(wppMfRotulo).map(eh).join(', ')+')</small>':'';
     const atu=g.msgs.length>1?'<div class="wpp-mf-atu"><i class="ti ti-message-2"></i> '+(g.msgs.length-1)+' atualizaç'+(g.msgs.length-1>1?'ões':'ão')+' · última '+fh(g.ult.ts)+(g.ult.quem?' — '+eh(g.ult.quem):'')+': '+eh(String(g.ult.txt).replace(/\s+/g,' ').slice(0,140))+'</div>':'';
     const tg=wppMfTagDe(g),T=tg&&WPP_MF_TAGS[tg.tag],kq=eh(g.principal).replace(/'/g,'');
-    const aberto=_wppMfAmpliados.has(g.principal);
-    return'<div class="wpp-mc-msg wpp-mf-msg'+(aberto?' aberto':'')+(tg&&tg.tag==='resolvido'?' resolvido':' wpp-mf-pisca')+'" style="--wc:'+(T?T.cor:'#dc2626')+';--fase:'+_wppMfFase()+'" onclick="wppMfAbrir(\''+kq+'\')" title="Abrir o chamado numa janela">'
-      +'<div class="wpp-mc-top"><b><span class="wpp-mf-tk">'+eh(wppMfRotulo(g.principal))+'</span>'+(T?'<span class="wpp-mf-tg" style="background:'+T.cor+'"><i class="ti '+T.ic+'"></i> '+T.rot+'</span>':'')+(g.mas?'<span class="wpp-mf-tag">MASSIVA</span>':'')+ufs+outros+'</b><span>'+fh(g.ini.ts)
+    const aberto=_wppMfAmpliados.has(g.principal),lido=wppMfLido(g),resolv=!!(tg&&tg.tag==='resolvido');
+    return'<div class="wpp-mc-msg wpp-mf-msg'+(aberto?' aberto':'')+(resolv?' resolvido':'')+(lido?' lido':resolv?'':' wpp-mf-pisca')+'" style="--wc:'+(lido?'#16a34a':T?T.cor:'#dc2626')+';--fase:'+_wppMfFase()+'" onclick="wppMfAbrir(\''+kq+'\')" title="Abrir o chamado numa janela">'
+      +'<div class="wpp-mc-top"><b><span class="wpp-mf-tk">'+eh(wppMfRotulo(g.principal))+'</span>'+(lido?_WPP_MF_SELO_LIDO:'')+(T?'<span class="wpp-mf-tg" style="background:'+T.cor+'"><i class="ti '+T.ic+'"></i> '+T.rot+'</span>':'')+(g.mas?'<span class="wpp-mf-tag">MASSIVA</span>':'')+ufs+outros+'</b><span>'+fh(g.ini.ts)
       +' <button type="button" class="wpp-mf-amp wpp-mf-wa" onclick="event.stopPropagation();wppMfEnviar(\''+kq+'\')" title="Enviar via WhatsApp"><i class="ti ti-brand-whatsapp"></i></button>'
       +'<button type="button" class="wpp-mf-amp" onclick="event.stopPropagation();wppMfAmpliar(\''+kq+'\')" title="'+(aberto?'Recolher':'Ampliar aqui')+'"><i class="ti ti-chevron-'+(aberto?'up':'down')+'"></i></button></span></div>'
       +'<div class="wpp-mf-quem">'+[...g.chats.values()].map(eh).join(' · ')+(g.ini.quem?' — '+eh(g.ini.quem):'')+'</div>'
@@ -27207,7 +27227,8 @@ function wppMfResumoHtml(lst){
   const barra=(arr,cor)=>{const mx=arr.length?arr[0][1]:1;return arr.map(([k,v])=>'<div class="wpp-mf-bar"><span title="'+eh(k)+'">'+eh(k)+'</span><i style="width:'+Math.max(6,v/mx*100)+'%;background:'+(typeof cor==='function'?cor(k):cor)+'"></i><b>'+v+'</b></div>').join('')||'<div class="wpp-mc-sis">—</div>';};
   const corTag=k=>k==='semtag'?'#9ca3af':(WPP_MF_TAGS[k]||{}).cor||'#9ca3af';
   const linhas=D.doDia.map(g=>{const t=wppMfTagDe(g),T=t&&WPP_MF_TAGS[t.tag];const pop=[...g.pops.values()][0];
-    return'<div class="wpp-mf-rl'+(t&&t.tag==='resolvido'?'':' wpp-mf-pisca')+'" style="--wc:'+(T?T.cor:'#dc2626')+';--fase:'+_wppMfFase()+'" onclick="wppMfAbrir(\''+eh(g.principal).replace(/'/g,'')+'\')" title="Abrir o chamado"><div class="wpp-mf-rl-top"><span class="wpp-mf-tk"><i class="ti ti-alert-triangle"></i> '+eh(wppMfRotulo(g.principal))+'</span>'
+    const lido=wppMfLido(g);
+    return'<div class="wpp-mf-rl'+(lido?' lido':t&&t.tag==='resolvido'?'':' wpp-mf-pisca')+'" style="--wc:'+(lido?'#16a34a':T?T.cor:'#dc2626')+';--fase:'+_wppMfFase()+'" onclick="wppMfAbrir(\''+eh(g.principal).replace(/'/g,'')+'\')" title="Abrir o chamado"><div class="wpp-mf-rl-top"><span class="wpp-mf-tk"><i class="ti ti-alert-triangle"></i> '+eh(wppMfRotulo(g.principal))+'</span>'+(lido?_WPP_MF_SELO_LIDO:'')
       +(T?'<span class="wpp-mf-tg" style="background:'+T.cor+'">'+T.rot+'</span>':'')+(g.mas?'<span class="wpp-mf-tag">MASSIVA</span>':'')
       +[...g.ufs].filter(u=>wppMf.ufs.includes(u)).map(u=>'<span class="wpp-mf-tag">'+u+'</span>').join('')+(function(){const S=_wppMfSla(g);return S?'<span class="wpp-mf-sla'+(S.vencido?' venc':'')+'" title="'+(S.venc?(S.vencido?'SLA VENCIDO em ':'SLA vence em ')+_wppMfVencTxt(S.venc):'SLA informado no chamado')+'"><i class="ti ti-clock"></i> SLA '+eh(S.rot)+(S.venc?' · '+(S.vencido?'vencido ':'vence ')+_wppMfVencTxt(S.venc):'')+'</span>':'';})()
       +'<em><i class="ti ti-clock"></i> '+hm(g.ini.ts)+(g.msgs.length>1?' → '+hm(g.ult.ts):'')+'</em></div>'
@@ -27249,8 +27270,8 @@ async function wppMfResumoEnviar(){
   try{ok=await wppTalvezEnviar(t,'Massivos / Bdesk — resumo do dia');}catch(_){}
   if(!ok){wppAbrirLink(t);_ghToast('WhatsApp do Jarvis indisponível aqui — abri pelo link do WhatsApp.','var(--orange)',6000);}
 }
-function wppMfAmpliar(k){if(!_wppMfAmpliados.delete(k))_wppMfAmpliados.add(k);wppMfRender();}
-function wppMfAbrir(k){_wppMfJanela=k;wppMfJanelaRender();}
+function wppMfAmpliar(k){if(!_wppMfAmpliados.delete(k)){_wppMfAmpliados.add(k);_wppMfMarcarLido(_wppMfGrupoPorChave(k));}wppMfRender();}
+function wppMfAbrir(k){_wppMfJanela=k;if(_wppMfMarcarLido(_wppMfGrupoPorChave(k)))wppMfRender();wppMfJanelaRender();}
 function wppMfFechar(){_wppMfJanela=null;const j=document.getElementById('wpp-mf-jan');if(j)j.style.display='none';}
 function wppMfJanelaRender(){
   if(!_wppMfJanela)return;
