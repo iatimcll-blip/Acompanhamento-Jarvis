@@ -39,7 +39,7 @@ RUN mkdir -p /data/.wwebjs_auth && chown node:node /data/.wwebjs_auth /app
 COPY --chown=node:node package*.json ./
 RUN npm install --omit=dev
 
-COPY --chown=node:node server.js ./
+COPY --chown=node:node server.js wa-fiel.js ./
 
 # O volume persistente do provedor e montado em runtime como root. O bridge
 # precisa gravar a sessao do WhatsApp em /data para manter o QR autenticado.

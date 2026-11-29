@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-11-28T17:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-11-28T23:55:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
@@ -14235,6 +14235,17 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
     #panel-whatsapp .wpp-ci-acts button{width:24px;height:24px;border-radius:50%;border:.5px solid var(--bd);background:var(--surface);color:var(--tx3);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:13px;padding:0}
     #panel-whatsapp .wpp-ci-acts button:hover,#panel-whatsapp .wpp-ci-acts button.on{color:var(--blue);border-color:var(--blue)}
     #panel-whatsapp .wpp-pin-ic{color:var(--blue);font-size:13px}
+    #panel-whatsapp .wpp-mudo{color:var(--tx3);font-size:13px}
+    /* 4 filtros + 3 ícones na barra estreita */
+    #panel-whatsapp .wpp-sidebar-nav .wpp-ios-chips{min-width:0;flex:1 1 auto!important;gap:2px!important;overflow-x:auto!important}
+    #panel-whatsapp .wpp-sidebar-nav .wpp-ios-chip{padding:0 4px!important;font-size:10px!important}
+    #panel-whatsapp .wpp-sidebar-nav{gap:2px!important}
+    #panel-whatsapp .wpp-sidebar-nav .wpp-ios-icon{width:21px!important;min-width:0!important}
+    #panel-whatsapp .wpp-unread.mudo{background:var(--tx3)!important}
+    #panel-whatsapp .wpp-ci-prev .wpp-ack{font-size:13px;margin-right:3px;vertical-align:-1px}
+    #panel-whatsapp .wpp-arq-linha{display:flex;align-items:center;gap:8px;padding:6px 10px;margin:0 0 4px;border-radius:8px;cursor:pointer;font-size:12px;color:var(--tx);border:.5px solid var(--bd);background:var(--surface)}
+    #panel-whatsapp .wpp-arq-linha span{margin-left:auto;color:var(--tx3);font-size:11px}
+    #panel-whatsapp .wpp-autor-num{font-weight:400;color:var(--tx3);font-size:10.5px;margin-left:4px}
     #panel-whatsapp .wpp-chat-item.fixada{background:linear-gradient(90deg,rgba(37,99,235,.06),transparent 60%),var(--surface)!important}
     #panel-whatsapp .wpp-sep-fix{font-size:10.5px;font-weight:700;letter-spacing:.04em;color:var(--tx3);text-transform:uppercase;margin:2px 2px 4px}
     #panel-whatsapp #wpp-chat-tags{display:flex;flex-wrap:wrap;gap:3px;margin-top:2px}
@@ -14322,12 +14333,12 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
               <button class="wpp-ios-chip active" onclick="wppSetChip(this,'all')" title="Todas as conversas">Todas</button>
               <button class="wpp-ios-chip" onclick="wppSetChip(this,'unread')" title="Só as não lidas">Não lidas</button>
               <button class="wpp-ios-chip" onclick="wppSetChip(this,'groups')" title="Só os grupos">Grupos</button>
+              <button class="wpp-ios-chip" onclick="wppSetChip(this,'contacts')" title="Contatos salvos no seu WhatsApp">Contatos</button>
             </div>
             <div class="wpp-ios-nav-icons">
               <button type="button" class="wpp-ios-icon" id="wpp-filter-btn" onclick="openWppFilter()" title="Monitoramento seletivo"><i class="ti ti-star"></i></button>
               <button type="button" class="wpp-ios-icon" onclick="wppMarcarTodasLidas()" title="Marcar todas como lidas"><i class="ti ti-checks"></i></button>
               <button type="button" class="wpp-ios-icon" onclick="wppTagsAbrir('')" title="Criar e gerenciar tags"><i class="ti ti-tags"></i></button>
-              <button type="button" class="wpp-ios-icon" onclick="refreshWhatsAppPanel()" title="Atualizar conversas"><i class="ti ti-refresh"></i></button>
             </div>
           </div>
           <div class="wpp-tag-bar" id="wpp-tag-bar"></div>
@@ -26390,6 +26401,7 @@ const WPP_PANEL_ORIGIN='https://mcll-painel-acionamentos-production.up.railway.a
 const MONITOR_PANEL_URL='https://mcll-painel-acionamentos-production.up.railway.app/monitor?embed=atrix';
 let wppWs=null,wppBridgeState=null,wppChats=[],wppActiveChat='',wppMessages=[],wppActiveBridgeUrl='',wppPollTimer=null;
 let wppFilterEnabled=false,wppFilterIds=new Set(),wppSearchQuery='';
+let wppContatos=null,wppContatosErr='',_wppContatosEm=0,wppListaMax=150,_wppListaTem=false;
 function wppFilterLoad(){try{const s=JSON.parse(localStorage.getItem(WPP_FILTER_KEY)||'{}');wppFilterEnabled=!!s.enabled;wppFilterIds=new Set(Array.isArray(s.ids)?s.ids:[]);}catch(e){wppFilterEnabled=false;wppFilterIds=new Set();}}
 function wppFilterSave(){try{localStorage.setItem(WPP_FILTER_KEY,JSON.stringify({enabled:wppFilterEnabled,ids:[...wppFilterIds]}));}catch(e){}}
 /* 2026-11-18: o Monitoramento Seletivo só PRIORIZA (notificação vermelha); nada é filtrado nem bloqueado */
@@ -26505,21 +26517,22 @@ function setWppStatus(text,icon='ti-qrcode'){
   if(iEl){iEl.className='ti '+icon;iEl.style.animation=icon==='ti-loader-2'||icon==='ti-refresh'?'wppSpin 1s linear infinite':'';}
   if(badge){const isErr=icon==='ti-alert-triangle';badge.classList.toggle('err',isErr);}
 }
-function _wppFmtTime(ts){
-  const d=new Date(ts*1000),now=new Date();
-  const today=new Date(now.getFullYear(),now.getMonth(),now.getDate());
-  const day=new Date(d.getFullYear(),d.getMonth(),d.getDate());
-  if(day.getTime()===today.getTime())return d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
-  const diff=(today.getTime()-day.getTime())/864e5;
-  if(diff<7)return['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'][d.getDay()];
-  return d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
+function _wppFmtTime(ts){ /* como na lista do WhatsApp Web: hora, "Ontem", dia da semana ou data */
+  const d=new Date(ts*1000),z=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime();
+  const dif=Math.round((z(new Date())-z(d))/864e5);
+  if(dif<=0)return d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  if(dif===1)return'Ontem';
+  if(dif<7)return d.toLocaleDateString('pt-BR',{weekday:'long'});
+  return d.toLocaleDateString('pt-BR');
 }
 let wppTabFilter='all';
 function wppSetTab(el,tab){wppSetChip(el,tab);}
 function wppSetChip(el,tab){
   document.querySelectorAll('.wpp-ios-chip,.wpp-tab-item').forEach(t=>t.classList.remove('active'));
   if(el)el.classList.add('active');
-  wppTabFilter=tab;renderWppChats();
+  wppTabFilter=tab;wppListaMax=150;
+  const l=document.getElementById('wpp-chat-list');if(l)l.scrollTop=0;
+  if(tab==='contacts'&&(!wppContatos||Date.now()-_wppContatosEm>300000))loadWppContatos();else renderWppChats();
 }
 function wppCloseChat(){
   wppActiveChat='';wppMessages=[];
@@ -26538,6 +26551,8 @@ function setWppLoading(show){
 }
 function renderWppState(st){setTimeout(()=>{try{renderWppResumo();}catch(_){}},0);
   wppBridgeState=st||wppBridgeState||{};
+  /* saiu da conta (voltou ao QR): não mostra conversas e contatos da sessão anterior */
+  if(wppBridgeState.status==='qr'&&(wppChats.length||wppContatos)){wppChats=[];wppContatos=null;wppActiveChat='';wppMessages=[];renderWppChats();}
   const qr=document.getElementById('wpp-qr-img'),ph=document.getElementById('wpp-qr-placeholder');
   if(qr){
     const hasQr=!!wppBridgeState.qr;
@@ -26556,33 +26571,83 @@ function renderWppState(st){setTimeout(()=>{try{renderWppResumo();}catch(_){}},0
   if(input)input.disabled=!ready||!wppActiveChat;
   if(btn)btn.disabled=!ready||!wppActiveChat;
 }
+/* ═══ 2026-11-28 (pedido): lista e contatos fiéis ao WhatsApp Web ═══ */
+/* fixadas no celular primeiro (a fixada por último em cima), depois a atividade mais recente */
+function wppCmpWa(a,b){return((b.pinnedAt||0)-(a.pinnedAt||0))||((b.timestamp||0)-(a.timestamp||0));}
+function _wppAcha(c,q){
+  const d=q.replace(/\D/g,''),num=String(c.number||(/@c\.us$/.test(c.id)?c.id.split('@')[0]:'')).replace(/\D/g,'');
+  return _wppBmNorm(c.name).includes(_wppBmNorm(q))||(d.length>=4&&/^[\d\s()+-]+$/.test(q)&&num.includes(d));
+}
+function wppChatInfo(id){
+  const c=wppChats.find(x=>x.id===id);if(c)return c;
+  const k=(wppContatos||[]).find(x=>x.id===id);return k?{id,name:k.name,number:k.number,isGroup:false}:null;
+}
+function wppPreviaDe(m){
+  const ic={image:'📷',video:'🎥',ptt:'🎤',audio:'🎵',document:'📄',sticker:'💟',location:'📍',vcard:'👤',multi_vcard:'👥',poll_creation:'📊',revoked:'🚫',call_log:'📞'}[m.type];
+  const t=String(m.body||'').split('\n')[0];
+  return ic?ic+' '+(t||(m.type==='document'&&m.filename)||(WPP_MIDIA[m.type]||['','Mídia'])[1]):t;
+}
+function _wppAviso(icone,titulo,texto){
+  return'<div class="wpp-chat-item"><div class="wpp-ci-av"><i class="ti '+icone+'"></i></div><div class="wpp-ci-info"><div class="wpp-ci-top"><span class="wpp-ci-name">'+titulo+'</span></div><div class="wpp-ci-bot"><span class="wpp-ci-prev">'+texto+'</span></div></div></div>';
+}
+/* listas grandes: desenha em blocos e continua ao rolar */
+function _wppEmBlocos(el,itens,html){
+  _wppListaTem=itens.length>wppListaMax;
+  el.onscroll=()=>{if(_wppListaTem&&el.scrollTop+el.clientHeight>el.scrollHeight-240){wppListaMax+=150;renderWppChats();}};
+  return itens.slice(0,wppListaMax).map(html).join('')+(_wppListaTem?'<div class="wpp-arq-linha" role="button" tabindex="0" onclick="wppListaMax+=150;renderWppChats()"><i class="ti ti-chevron-down"></i><b>Mostrar mais</b><span>'+(itens.length-wppListaMax)+'</span></div>':'');
+}
+function _wppItemHtml(c){
+  const isGrp=!!c.isGroup,isAct=c.id===wppActiveChat,isMon=wppFilterIds.has(c.id),hasUnr=!!c.unreadCount;
+  const lm=c.lastMessage;
+  let prev='';
+  if(lm){
+    const marca=lm.fromMe?(typeof lm.ack==='number'&&lm.type!=='revoked'?wppTick({ack:lm.ack}):'Você: '):(isGrp&&lm.sender?eh(lm.sender)+': ':'');
+    prev=marca+eh(lm.body||'');
+  }
+  const ts=c.timestamp?_wppFmtTime(c.timestamp):(lm&&lm.timestamp?_wppFmtTime(lm.timestamp):'');
+  const isPri=isGrp&&wppPrincipais.has(c.id),kc=(isPri?' k-pri':isGrp?' k-grp':' k-ctt')+(wppPiscando.has(c.id)?' wpp-pisca'+(wppEhSeletivo(c.id)?' wpp-pisca-vm':''):'')+(wppPins.includes(c.id)?' fixada':'');
+  return`<div class="wpp-chat-item${kc}${isAct?' wpp-active':''}" onclick="selectWppChat('${eh(c.id)}')" role="button" tabindex="0" title="${isPri?'Grupo principal — recebe as notificações do Jarvis':isGrp?'Grupo':eh(c.number||'Contato')}">
+  <div class="wpp-ci-av${isGrp?' grp':''}">${isGrp?'<i class="ti ti-users"></i>':'<i class="ti ti-user"></i>'}${wppAvatarImg(c.id)}</div>
+  <div class="wpp-ci-info">
+    <div class="wpp-ci-top"><span class="wpp-ci-name">${eh(c.name)}${isPri?'<span class="wpp-ci-tag">PRINCIPAL</span>':''}</span><span class="wpp-ci-time${hasUnr?' unr':''}">${ts}</span></div>
+    <div class="wpp-ci-bot"><span class="wpp-ci-prev">${prev}</span><div class="wpp-ci-badges">${c.muted?'<i class="ti ti-volume-off wpp-mudo" title="Silenciada"></i>':''}${wppPins.includes(c.id)?'<i class="ti ti-pinned-filled wpp-pin-ic" title="Fixada no Jarvis"></i>':c.pinned?'<i class="ti ti-pinned wpp-mudo" title="Fixada no WhatsApp"></i>':''}${isMon?'<i class="ti ti-star-filled wpp-starred" title="Monitorado"></i>':''}${hasUnr?`<span class="wpp-unread${c.muted?' mudo':''}" title="Não lida">${c.unreadCount<0?'':c.unreadCount>99?'99+':c.unreadCount}</span>`:''}</div></div>
+    ${(wppTags.map[c.id]||[]).length?'<div class="wpp-ci-tags">'+wppTagChips(c.id)+'</div>':''}
+  </div><div class="wpp-ci-acts">${hasUnr||wppPiscando.has(c.id)?`<button type="button" onclick="wppMarcarLidaChat('${eh(c.id)}',event)" title="Marcar como lida"><i class="ti ti-checks"></i></button>`:''}<button type="button" class="${wppPins.includes(c.id)?'on':''}" onclick="wppFixar('${eh(c.id)}',event)" title="${wppPins.includes(c.id)?'Desafixar':'Fixar no topo'}"><i class="ti ${wppPins.includes(c.id)?'ti-pinned-off':'ti-pin'}"></i></button><button type="button" onclick="wppTagsAbrir('${eh(c.id)}',event)" title="Tags"><i class="ti ti-tag"></i></button></div></div>`;
+}
+async function loadWppContatos(){
+  wppContatosErr='';renderWppChats();
+  try{const r=await wppFetch('/api/contacts');wppContatos=Array.isArray(r)?r:[];_wppContatosEm=Date.now();}
+  catch(e){const m=String(e&&e.message||e);wppContatosErr=/404|Rota não disponível/i.test(m)?'Atualize a extensão (botão Meu WhatsApp) para ver os contatos.':m;}
+  renderWppChats();
+}
+function renderWppContatos(el){
+  if(!wppContatos){el.innerHTML=_wppAviso('ti-address-book',wppContatosErr?'Não foi possível carregar':'Carregando contatos…',eh(wppContatosErr));return;}
+  const q=wppSearchQuery.trim(),L=q?wppContatos.filter(c=>_wppAcha(c,q)):wppContatos;
+  if(!L.length){el.innerHTML=_wppAviso('ti-filter-x','Sem resultados','Nenhum contato encontrado');return;}
+  el.innerHTML='<div class="wpp-sep-fix">Contatos · '+L.length+'</div>'+_wppEmBlocos(el,L,c=>'<div class="wpp-chat-item k-ctt'+(c.id===wppActiveChat?' wpp-active':'')+'" onclick="selectWppChat(\''+eh(c.id)+'\')" role="button" tabindex="0"><div class="wpp-ci-av"><i class="ti ti-user"></i>'+wppAvatarImg(c.id)+'</div><div class="wpp-ci-info"><div class="wpp-ci-top"><span class="wpp-ci-name">'+eh(c.name)+'</span></div><div class="wpp-ci-bot"><span class="wpp-ci-prev">'+eh(c.number||'')+'</span></div></div></div>');
+}
 function renderWppChats(){
   if(typeof wppNavPisca==='function')wppNavPisca();
   const el=document.getElementById('wpp-chat-list');if(!el)return;
   const fbtn=document.getElementById('wpp-filter-btn');
   if(fbtn){const active=wppFilterIds.size>0;fbtn.classList.toggle('active',active);}
-  if(!wppChats.length){el.innerHTML='<div class="wpp-chat-item"><div class="wpp-ci-av"><i class="ti ti-qrcode"></i></div><div class="wpp-ci-info"><div class="wpp-ci-top"><span class="wpp-ci-name">'+(wppBridgeState.status==='ready'?'Conversas':'Conectar aparelho')+'</span></div><div class="wpp-ci-bot"><span class="wpp-ci-prev">'+(wppModoExt()&&wppExtVelha()?'⚠ Atualize a extensão: clique em Meu WhatsApp':wppBridgeState.status==='ready'?(_wppChatsErr?'Erro ao carregar: '+eh(_wppChatsErr):'Carregando conversas…'):'Leia o QR Code para iniciar')+'</span></div></div></div>';return}
+  if(wppTabFilter==='contacts'&&wppBridgeState&&wppBridgeState.status==='ready'){renderWppContatos(el);return;}
+  if(!wppChats.length){el.innerHTML=_wppAviso('ti-qrcode',wppBridgeState&&wppBridgeState.status==='ready'?'Conversas':'Conectar aparelho',wppModoExt()&&wppExtVelha()?'⚠ Atualize a extensão: clique em Meu WhatsApp':wppBridgeState&&wppBridgeState.status==='ready'?(_wppChatsErr?'Erro ao carregar: '+eh(_wppChatsErr):'Carregando conversas…'):'Leia o QR Code para iniciar');return}
+  const q=wppSearchQuery.trim(),arq=wppChats.filter(c=>c.archived);
   let chats=[...wppChats];
-  if(wppTabFilter==='unread')chats=chats.filter(c=>c.unreadCount>0);
+  /* arquivadas ficam separadas, como no WhatsApp Web (a pesquisa e as tags procuram em todas) */
+  if(wppTabFilter==='archived')chats=arq;
+  else if(!q&&!wppTagFiltro)chats=chats.filter(c=>!c.archived);
+  if(wppTabFilter==='unread')chats=chats.filter(c=>c.unreadCount);
   else if(wppTabFilter==='groups')chats=chats.filter(c=>c.isGroup);
-  if(wppSearchQuery)chats=chats.filter(c=>(c.name||'').toLowerCase().includes(wppSearchQuery));
+  if(q)chats=chats.filter(c=>_wppAcha(c,q));
   if(wppTagFiltro)chats=chats.filter(c=>((wppTags.map[c.id])||[]).includes(wppTagFiltro));
   chats=wppOrdenarFixadas(chats);
   renderWppTagBar();
-  if(!chats.length){el.innerHTML='<div class="wpp-chat-item"><div class="wpp-ci-av"><i class="ti ti-filter-x"></i></div><div class="wpp-ci-info"><div class="wpp-ci-top"><span class="wpp-ci-name">Sem resultados</span></div><div class="wpp-ci-bot"><span class="wpp-ci-prev">Nenhuma conversa encontrada</span></div></div></div>';return}
-  el.innerHTML=chats.map(c=>{
-    const isGrp=!!c.isGroup,isAct=c.id===wppActiveChat,isMon=wppFilterIds.has(c.id),hasUnr=c.unreadCount>0;
-    const lm=c.lastMessage;const prev=lm?(lm.fromMe?'Você: ':'')+eh(lm.body||''):'Sem mensagens';
-    const ts=lm&&lm.timestamp?_wppFmtTime(lm.timestamp):'';
-    const isPri=isGrp&&wppPrincipais.has(c.id),kc=(isPri?' k-pri':isGrp?' k-grp':' k-ctt')+(wppPiscando.has(c.id)?' wpp-pisca'+(wppEhSeletivo(c.id)?' wpp-pisca-vm':''):'')+(wppPins.includes(c.id)?' fixada':'');
-    return`<div class="wpp-chat-item${kc}${isAct?' wpp-active':''}" onclick="selectWppChat('${eh(c.id)}')" role="button" tabindex="0" title="${isPri?'Grupo principal — recebe as notificações do Jarvis':isGrp?'Grupo':'Contato'}">
-  <div class="wpp-ci-av${isGrp?' grp':''}">${isGrp?'<i class="ti ti-users"></i>':'<i class="ti ti-user"></i>'}${wppAvatarImg(c.id)}</div>
-  <div class="wpp-ci-info">
-    <div class="wpp-ci-top"><span class="wpp-ci-name">${eh(c.name)}${isPri?'<span class="wpp-ci-tag">PRINCIPAL</span>':''}</span><span class="wpp-ci-time${hasUnr?' unr':''}">${ts}</span></div>
-    <div class="wpp-ci-bot"><span class="wpp-ci-prev">${prev}</span><div class="wpp-ci-badges">${wppPins.includes(c.id)?'<i class="ti ti-pinned-filled wpp-pin-ic" title="Fixada"></i>':''}${isMon?'<i class="ti ti-star-filled wpp-starred" title="Monitorado"></i>':''}${hasUnr?`<span class="wpp-unread">${c.unreadCount>99?'99+':c.unreadCount}</span>`:''}</div></div>
-    ${(wppTags.map[c.id]||[]).length?'<div class="wpp-ci-tags">'+wppTagChips(c.id)+'</div>':''}
-  </div><div class="wpp-ci-acts">${hasUnr||wppPiscando.has(c.id)?`<button type="button" onclick="wppMarcarLidaChat('${eh(c.id)}',event)" title="Marcar como lida"><i class="ti ti-checks"></i></button>`:''}<button type="button" class="${wppPins.includes(c.id)?'on':''}" onclick="wppFixar('${eh(c.id)}',event)" title="${wppPins.includes(c.id)?'Desafixar':'Fixar no topo'}"><i class="ti ${wppPins.includes(c.id)?'ti-pinned-off':'ti-pin'}"></i></button><button type="button" onclick="wppTagsAbrir('${eh(c.id)}',event)" title="Tags"><i class="ti ti-tag"></i></button></div></div>`;
-  }).join('');
+  let topo='';
+  if(wppTabFilter==='archived')topo='<div class="wpp-arq-linha" role="button" tabindex="0" onclick="wppSetChip(document.querySelector(\'.wpp-ios-chip\'),\'all\')"><i class="ti ti-arrow-left"></i><b>Arquivadas</b><span>voltar</span></div>';
+  else if(wppTabFilter==='all'&&!q&&!wppTagFiltro&&arq.length){const n=arq.filter(c=>c.unreadCount).length;topo='<div class="wpp-arq-linha" role="button" tabindex="0" onclick="wppSetChip(null,\'archived\')" title="Conversas arquivadas'+(n?' · '+n+' não lida(s)':'')+'"><i class="ti ti-archive"></i><b>Arquivadas</b><span>'+arq.length+(n?' · '+n+' não lida(s)':'')+'</span></div>';}
+  el.innerHTML=topo+(chats.length?_wppEmBlocos(el,chats,_wppItemHtml):_wppAviso('ti-filter-x','Sem resultados','Nenhuma conversa encontrada'));
   renderWppResumo();
 }
 /* ═══ Leitura, recebimento e envio (2026-11-18) ═══
@@ -26685,10 +26750,10 @@ function wppRenderNovas(){
 function renderWppMessages(opt){
   opt=opt||{};
   const box=document.getElementById('wpp-messages');if(!box)return;
-  const chat=wppChats.find(c=>c.id===wppActiveChat);
+  const chat=wppChatInfo(wppActiveChat);
   const title=document.getElementById('wpp-chat-title'),sub=document.getElementById('wpp-chat-sub'),hdav=document.getElementById('wpp-chat-hd-av');
   if(title)title.textContent=chat?chat.name:'';
-  if(sub)sub.textContent=chat?(chat.isGroup?'Grupo'+(wppPrincipais.has(chat.id)?' · principal (recebe notificações)':''):'Contato'):'';
+  if(sub)sub.textContent=chat?(chat.isGroup?'Grupo'+(wppPrincipais.has(chat.id)?' · principal (recebe notificações)':''):(chat.number&&chat.number!==chat.name?chat.number:'Contato')):'';
   if(hdav){hdav.className='wpp-chat-hd-av'+(chat&&chat.isGroup?' grp':'');hdav.innerHTML=(chat&&chat.isGroup?'<i class="ti ti-users"></i>':'<i class="ti ti-user"></i>')+(chat?wppAvatarImg(chat.id):'');}
   const loading=document.getElementById('wpp-loading');
   const isLoading=loading&&!loading.classList.contains('hide');
@@ -26706,7 +26771,7 @@ function renderWppMessages(opt){
     const isMe=!!m.fromMe,cls=isMe?'sent':'recv';
     const autorId=m.author||m.senderId||m.from||'';
     const mostraAutor=!isMe&&chat&&chat.isGroup&&autorId&&autorId!==ultAutor;ultAutor=isMe?'__eu':autorId;
-    const author=mostraAutor?'<span class="wpp-bubble-author">'+eh(m.senderName||autorId.split('@')[0])+'</span>':'';
+    const author=mostraAutor?'<span class="wpp-bubble-author">'+eh(m.senderName||autorId.split('@')[0])+(m.senderSaved===false&&m.senderNumber&&m.senderNumber!==m.senderName?' <small class="wpp-autor-num">'+eh(m.senderNumber)+'</small>':'')+'</span>':'';
     const cor=isMe?'':' style="--wc:'+wppCorDe(chat&&chat.isGroup?autorId:(chat&&chat.id))+'"';
     const t=m.timestamp?new Date(m.timestamp*1000).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
     const q=m.quoted?'<div class="wpp-quote"><b>'+eh(m.quoted.senderName||'')+'</b><span>'+(m.quoted.body?eh(m.quoted.body):(WPP_MIDIA[m.quoted.type]||['','Mídia'])[1])+'</span></div>':'';
@@ -26784,7 +26849,7 @@ async function wppEnviar(tmp){
     const i=wppMessages.indexOf(tmp);if(i>=0)wppMessages.splice(i,1);
     if(r&&r.message){if(tmp.quoted&&!r.message.quoted)r.message.quoted=tmp.quoted;if(tmp._preview){r.message._preview=tmp._preview;r.message.type=r.message.type||tmp.type;}wppAddMsg(r.message);}
     if(tmp.to===wppActiveChat)renderWppMessages({fim:true});
-    const c=wppChats.find(x=>x.id===tmp.to);if(c){c.lastMessage={body:tmp.body,fromMe:true,timestamp:Math.floor(Date.now()/1000)};c.timestamp=c.lastMessage.timestamp;wppChats.sort((a,b)=>(b.timestamp||0)-(a.timestamp||0));renderWppChats();}
+    const c=wppChats.find(x=>x.id===tmp.to);if(c){c.lastMessage={body:wppPreviaDe(tmp),fromMe:true,ack:1,type:tmp.type,timestamp:Math.floor(Date.now()/1000)};c.timestamp=c.lastMessage.timestamp;wppChats.sort(wppCmpWa);renderWppChats();}else wppAtualizarListaDepois();
   }catch(e){tmp._erro=true;if(tmp.to===wppActiveChat)renderWppMessages();_ghToast('Mensagem não enviada: '+e.message,'var(--red)',6000);}
 }
 async function sendWppMessage(ev){
@@ -26808,7 +26873,7 @@ function wppReenviar(id){
 function wppNoEvento(msg){
   if(msg.type==='ack'&&msg.id){const m=wppMessages.find(x=>x.id===msg.id);if(m&&m.ack!==msg.ack){m.ack=msg.ack;renderWppMessages();}return;}
   const m=msg.message;if(!m)return;
-  const chatId=m.fromMe?m.to:m.from;
+  const chatId=m.chatId||(m.fromMe?m.to:m.from);
   if(chatId===wppActiveChat){
     const perto=wppPertoDoFim(),novo=wppAddMsg(m);
     renderWppMessages();
@@ -26816,9 +26881,9 @@ function wppNoEvento(msg){
   }
   const c=wppChats.find(x=>x.id===chatId);
   if(c){
-    c.lastMessage={body:m.body||(WPP_MIDIA[m.type]||['','Mídia'])[1],fromMe:!!m.fromMe,timestamp:m.timestamp||Math.floor(Date.now()/1000)};c.timestamp=c.lastMessage.timestamp;
-    if(!m.fromMe&&chatId!==wppActiveChat)c.unreadCount=(c.unreadCount||0)+1;
-    wppChats.sort((a,b)=>(b.timestamp||0)-(a.timestamp||0));renderWppChats();
+    c.lastMessage={body:wppPreviaDe(m),fromMe:!!m.fromMe,ack:m.ack,type:m.type,sender:c.isGroup&&!m.fromMe?m.senderName||'':'',timestamp:m.timestamp||Math.floor(Date.now()/1000)};c.timestamp=c.lastMessage.timestamp;
+    if(!m.fromMe&&chatId!==wppActiveChat)c.unreadCount=Math.max(0,c.unreadCount||0)+1;
+    wppChats.sort(wppCmpWa);renderWppChats();
   }else wppAtualizarListaDepois();
   wppNoEventoV3(msg);
 }
@@ -27295,7 +27360,7 @@ async function wppMonSalvar(){
 /* ── 3) pisca em amarelo até ler + tempo real no monitor ── */
 function wppNoEventoV3(msg){
   const m=msg&&msg.message;if(!m||msg.type==='ack')return;
-  const chatId=m.fromMe?m.to:m.from;
+  const chatId=m.chatId||(m.fromMe?m.to:m.from);
   try{wppMfReceber(m,chatId);}catch(_){}
   if(wppMonitor.some(g=>g.id===chatId)){const arr=(wppMonMsgs[chatId]=wppMonMsgs[chatId]||[]);const i=m.id?arr.findIndex(x=>x.id===m.id):-1;if(i>=0)arr[i]=Object.assign(arr[i],m);else arr.push(m);}
   if(!m.fromMe){
@@ -27617,10 +27682,13 @@ function wppModoProprio(){let m='';try{m=localStorage.getItem(WPP_MODO_KEY)||'';
    sempre e a extensão responde com o WhatsApp Web deste navegador. Padrão em aparelhos remotos quando a extensão está instalada. */
 const WPP_FAKE='https://jarvis-wpp.local';
 function wppExtPronta(){return!!window.__jarvisWppExtVersao;}
-const WPP_EXT_ATUAL='1.0.3';
+const WPP_EXT_ATUAL='1.0.4';
 var _wppVelhaAvisada=false;
 function wppExtVelha(){const v=String(window.__jarvisWppExtVersao||'');if(!v)return false;const n=x=>x.split('.').reduce((a,p)=>a*1000+(Number(p)||0),0);return n(v)<n(WPP_EXT_ATUAL);}
-function wppModoExt(){if(!wppNotifyHere())return true;let m='';try{m=localStorage.getItem(WPP_MODO_KEY)||'';}catch(_){}return m==='ext';}
+/* 2026-11-28 (BUG "lê o QR e não carrega"): conectar pela extensão marcava o aparelho como PC da ponte e o painel
+   passava a pedir tudo a 127.0.0.1. Agora, com a extensão presente, usa o WhatsApp deste navegador; a ponte local
+   só vale no PC dela, quando escolhida em "Meu WhatsApp" ou quando não há extensão. */
+function wppModoExt(){if(!wppNotifyHere())return true;let m='';try{m=localStorage.getItem(WPP_MODO_KEY)||'';}catch(_){}return m==='ext'||(m!=='pc'&&wppExtPronta());}
 function wppPingExt(){try{window.postMessage({jarvisWppPedido:true,tipo:'ping'},location.origin);}catch(_){}}
 window.addEventListener('jarvis-wpp-ext',()=>{try{if(typeof activeTab!=='undefined'&&activeTab==='whatsapp'&&wppModoExt()){wppActiveBridgeUrl='';loadWhatsAppPanel(true);}}catch(_){}});
 setTimeout(wppPingExt,300);
@@ -27701,7 +27769,7 @@ async function wppMarcarLidaChat(id,ev){
   catch(e){_ghToast('Não foi possível marcar como lida no WhatsApp: '+(e&&e.message||e),'var(--red)',5000);}
 }
 async function wppMarcarTodasLidas(){
-  const ids=[...new Set(wppChats.filter(c=>c.unreadCount>0).map(c=>c.id).concat([...wppPiscando]))];
+  const ids=[...new Set(wppChats.filter(c=>c.unreadCount&&!c.archived).map(c=>c.id).concat([...wppPiscando]))];
   if(!ids.length){_ghToast('Nenhuma conversa não lida.','#00a884',3000);return;}
   if(ids.length>1&&!confirm('Marcar '+ids.length+' conversa(s) como lida(s)? Também ficam lidas no celular.'))return;
   ids.forEach(_wppLidaLocal);wppUnreadCount=0;updateWppBadge();renderWppChats();ids.forEach(id=>renderWppMonCelula(id));renderWppResumo();
@@ -27721,21 +27789,29 @@ function wppCorDe(id){let h=0;const t=String(id||'');for(let i=0;i<t.length;i++)
 function renderWppResumo(){
   const el=document.getElementById('mrow-wpp');if(!el)return;
   const st=wppBridgeState&&wppBridgeState.status,ok=st==='ready',D='—';
-  if(ok&&!wppEhTunel(wppActiveBridgeUrl)){try{localStorage.setItem(WPP_NOTIFY_HERE_KEY,'1');}catch(_){}}
-  const g=wppChats.filter(c=>c.isGroup),unr=wppChats.filter(c=>c.unreadCount>0);
+  if(ok&&!wppModoExt()&&wppIsLocalBridgeUrl(wppActiveBridgeUrl)){try{localStorage.setItem(WPP_NOTIFY_HERE_KEY,'1');}catch(_){}}
+  const vis=wppChats.filter(c=>!c.archived),g=vis.filter(c=>c.isGroup),unr=vis.filter(c=>c.unreadCount);
   const conta=document.getElementById('wpp-hd-conta');
   if(conta){conta.className='tag '+(ok?'tag-green':'tag-orange');conta.textContent=ok?('Conectado'+(wppBridgeState.me&&wppBridgeState.me.pushname?' · '+wppBridgeState.me.pushname:'')):st==='qr'?'Aguardando leitura do QR Code':'Ponte: '+(st||'sem resposta');}
   const k=(cor,ic,v,lb)=>'<span class="wpp-kpi" style="--kc:'+cor+'"><i class="ti '+ic+'"></i><b>'+v+'</b>'+lb+'</span>';
-  el.innerHTML=k('var(--blue)','ti-message-2',ok?wppChats.length:D,'conversas')+k('var(--teal,#30b0c7)','ti-users',ok?g.length:D,'grupos')
-    +k('var(--orange)','ti-bell-ringing',wppPrincipais.size||(ok?0:D),'principais')+k('var(--green)','ti-mail',ok?unr.reduce((a,c)=>a+(c.unreadCount||0),0):D,'não lidas')
+  el.innerHTML=k('var(--blue)','ti-message-2',ok?vis.length:D,'conversas')+k('var(--teal,#30b0c7)','ti-users',ok?g.length:D,'grupos')
+    +k('var(--orange)','ti-bell-ringing',wppPrincipais.size||(ok?0:D),'principais')+k('var(--green)','ti-mail',ok?unr.reduce((a,c)=>a+(c.unreadCount<0?1:c.unreadCount),0):D,'não lidas')
     +(wppPiscando.size?k('#facc15','ti-bell-z',wppPiscando.size,'nova(s) a ler'):'');
 }
-var _wppChatsTent=0,_wppChatsErr='',_wppChatsTm=null;
-async function loadWppChats(){
+var _wppChatsTent=0,_wppChatsErr='',_wppChatsTm=null,_wppCarregando=null;
+/* fixar, arquivar, silenciar e ler no celular aparecem aqui em até 20 s */
+setInterval(()=>{if(typeof activeTab!=='undefined'&&activeTab==='whatsapp'&&document.visibilityState==='visible'&&wppBridgeState&&wppBridgeState.status==='ready'&&wppChats.length)loadWppChats();},20000);
+function loadWppChats(){
+  if(!_wppCarregando)_wppCarregando=_loadWppChats().finally(()=>{_wppCarregando=null;});
+  return _wppCarregando;
+}
+async function _loadWppChats(){
   wppCarregarPrincipais().then(()=>{renderWppChats();renderWppResumo();});
   clearTimeout(_wppChatsTm);
   try{
-    wppChats=await wppFetch('/api/chats');_wppChatsErr='';renderWppChats();if(!wppActiveChat&&wppChats[0])selectWppChat(wppChats[0].id);
+    const r=await wppFetch('/api/chats'),l=Array.isArray(r)?r:[];
+    const mudou=!!_wppChatsErr||!l.length||JSON.stringify(l)!==JSON.stringify(wppChats);wppChats=l;_wppChatsErr='';
+    if(mudou){renderWppChats();renderWppResumo();} // sem mudança não redesenha (fotos não piscam)
     /* logo após o QR o WhatsApp Web ainda sincroniza: lista vazia = tenta de novo (até ~40 s) */
     if(!wppChats.length&&_wppChatsTent<10){_wppChatsTent++;_wppChatsTm=setTimeout(loadWppChats,4000);}else _wppChatsTent=0;
   }catch(e){
@@ -27762,7 +27838,7 @@ function connectWppBridge(force=false){
       if(msg.type==='ack'){wppNoEvento(msg);}
       else if(msg.type==='message'||msg.type==='message_create'){
         wppNoEvento(msg);
-        const srcId=msg.message&&msg.message.from;
+        const srcId=msg.message&&(msg.message.chatId||msg.message.from);
         if(msg.type==='message'&&activeTab!=='whatsapp'&&!(msg.message&&msg.message.fromMe)&&!wppMonitor.some(g=>g.id===srcId)&&wppIsMonitored(srcId)){wppUnreadCount++;updateWppBadge();}
         scheduleMonitorRefresh();
       }else if(msg.state&&msg.state.status==='ready'&&!wppChats.length){loadWppChats();}
@@ -27880,7 +27956,7 @@ async function wppNotifSalvar(){
   document.querySelectorAll('#wpp-nt-kinds input[data-kind]').forEach(i=>{kinds[i.dataset.kind]=i.checked;});
   try{
     wppNotifCfg=await wppNotifFetch('/api/notify-config',{method:'POST',body:JSON.stringify({groups:[...wppNotifSel].map(([id,name])=>({id,name})),kinds})});
-    try{localStorage.setItem(WPP_NOTIFY_HERE_KEY,'1');}catch(_){}
+    if(!wppModoExt()){try{localStorage.setItem(WPP_NOTIFY_HERE_KEY,'1');}catch(_){}}
     st.textContent='Salvo — '+wppNotifCfg.groups.length+' grupo(s) principal(is).';_wppNotifRenderLog();
     _ghToast('WhatsApp: '+wppNotifCfg.groups.length+' grupo(s) principal(is) salvo(s).','#00a884',4000);
   }catch(e){st.textContent='Não foi possível salvar: '+(e&&e.message||e);}

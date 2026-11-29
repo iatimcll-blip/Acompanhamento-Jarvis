@@ -83,9 +83,11 @@
 
   /* mídia e fotos: o painel monta <img src="https://jarvis-wpp.local/api/..."> etc.; aqui vira blob: */
   const cache = new Map();
+  const semFoto = new Map(); // foto de perfil que não existe: não pede de novo a cada redesenho da lista
   function obter(u) {
     const chave = u.split('#')[0];
     if (cache.has(chave)) return cache.get(chave);
+    if (Date.now() - (semFoto.get(chave) || 0) < 600000) return Promise.resolve(null);
     const p = chamar('GET', chave.slice(FAKE.length)).then(r => {
       if (!r || r.status !== 200) return null;
       if (r.tipo === 'url') return { url: r.url, nome: '' };
@@ -93,7 +95,7 @@
       return null;
     }).catch(() => null);
     cache.set(chave, p);
-    p.then(x => { if (!x) cache.delete(chave); });
+    p.then(x => { if (!x) { cache.delete(chave); if (chave.includes('/api/avatar/')) semFoto.set(chave, Date.now()); } });
     return p;
   }
   const io = ('IntersectionObserver' in window) ? new IntersectionObserver(es => {
@@ -120,7 +122,7 @@
     el.__wppH = 1;
     el.setAttribute('data-wpp-fonte', u);
     el.removeAttribute('src'); // evita a tentativa de rede (e o onerror) antes da hora
-    if (el.tagName === 'IMG' || !io) carregar(el); else io.observe(el);
+    if (!io || (el.tagName === 'IMG' && !el.classList.contains('wpp-av-img'))) carregar(el); else io.observe(el); // fotos: só as que estão à vista
   }
   function varrer(no) {
     if (!no || no.nodeType !== 1) return;

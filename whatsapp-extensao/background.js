@@ -51,7 +51,7 @@ async function tratarCfg(metodo, corpo) {
   let b = {}; try { b = JSON.parse(corpo || '{}') || {}; } catch (_) {}
   const cfg = await lerCfg();
   if (Array.isArray(b.groups)) cfg.groups = b.groups.filter(g => g && /@g\.us$/.test(String(g.id || ''))).map(g => ({ id: String(g.id), name: String(g.name || '').slice(0, 120) })).slice(0, 20);
-  if (Array.isArray(b.monitor)) cfg.monitor = b.monitor.filter(g => g && /@(g|c)\.us$/.test(String(g.id || ''))).map(g => ({ id: String(g.id), name: String(g.name || '').slice(0, 120) })).slice(0, 4);
+  if (Array.isArray(b.monitor)) cfg.monitor = b.monitor.filter(g => g && CHAT_ID_RE.test(String(g.id || ''))).map(g => ({ id: String(g.id), name: String(g.name || '').slice(0, 120) })).slice(0, 4);
   if (Array.isArray(b.pins)) cfg.pins = [...new Set(b.pins.map(String))].filter(id => CHAT_ID_RE.test(id)).slice(0, 30);
   if (b.tags && typeof b.tags === 'object') cfg.tags = normTags(b.tags);
   if (b.kinds && typeof b.kinds === 'object') for (const [k, v] of Object.entries(b.kinds)) cfg.kinds[String(k).slice(0, 40)] = !!v;

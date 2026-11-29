@@ -75,6 +75,7 @@
     }
     /* reserva: memória da conversa + "carregar anteriores" do próprio WhatsApp Web */
     const chat = chatPorId(id);
+    if (!chat && /@(c\.us|lid)$/.test(id)) return []; // contato sem conversa ainda: abre vazia, como no WhatsApp Web
     if (!chat) { if (falha) throw falha; throw new Error('Conversa não encontrada no WhatsApp Web.'); }
     let msgs = [];
     try { msgs = chat.msgs.getModelsArray().filter(m => !m.isNotification); } catch (_) {}
@@ -190,11 +191,21 @@
       } catch (_) {}
     }
     return {
+      chatId: sid(m.id && m.id.remote) || (fromMe ? to : from),
       ack: typeof m.ack === 'number' ? m.ack : null, quoted, isForwarded: !!m.isForwarded, filename: m.filename || '',
       id, from, to, author, senderId, senderName: s.name || '', senderNumber: s.number || '',
       body: (hasMedia ? (m.caption || '') : (m.body || '')) || '', fromMe, timestamp: m.t || 0, type: m.type || 'chat', hasMedia
     };
   }
+
+  /* leitura fiel (wa-fiel.js): nomes, menções, texto por tipo e a conversa de cada mensagem */
+  const fiel = () => window.__jarvisFiel;
+  async function completar(lista) {
+    const F = fiel(), l = (lista || []).filter(Boolean);
+    if (F && l.length) { try { F.aplicar(l, await comPrazo(F.complementar(l.map(x => x.id)), 15000, 'Os nomes das mensagens')); } catch (_) {} }
+    return l;
+  }
+  const umaMsg = async m => (await completar([await resumoMsg(m)]))[0];
 
   /* ── utilitários ── */
   function blobParaB64(blob) {
@@ -218,9 +229,17 @@
     if (!pronto()) { if (rota.startsWith('/api/media/') || rota.startsWith('/api/avatar/')) return { status: 404, tipo: 'vazio' }; return naoPronto(); }
 
     if (rota === '/api/chats' && metodo === 'GET') {
+      if (fiel()) {
+        try { const l = await comPrazo(fiel().conversas(), 25000, 'A lista de conversas'); if (l.length) { l.forEach(c => nomeChat.set(c.id, c.name)); return json(200, l.slice(0, 3000).map(({ participantes, ...c }) => c)); } }
+        catch (e) { ultimoErro = '/api/chats (leitura fiel): ' + ((e && e.message) || e); }
+      }
       const lista = [];
-      for (const c of await listaChats()) { try { lista.push(resumoChat(c)); } catch (_) {} } // uma conversa com defeito não derruba a lista
-      return json(200, lista.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)).slice(0, 100));
+      for (const c of await listaChats()) { try { lista.push(resumoChat(c)); } catch (_) {} } // reserva; uma conversa com defeito não derruba a lista
+      return json(200, lista.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)).slice(0, 3000));
+    }
+    if (rota === '/api/contacts' && metodo === 'GET') {
+      if (!fiel()) return erro(503, 'Leitura de contatos não carregou. Recarregue a aba do WhatsApp Web.');
+      return json(200, fiel().contatos());
     }
     let m;
     if ((m = rota.match(/^\/api\/chats\/([^/]+)\/messages$/)) && metodo === 'GET') {
@@ -229,6 +248,7 @@
       const msgs = await mensagensDe(id, limite);
       const vivas = (await Promise.all(msgs.map(x => resumoMsg(x).catch(() => null)))).filter(Boolean);
       if (msgs.length && !vivas.length) throw new Error('As mensagens foram lidas, mas nenhuma pôde ser convertida.');
+      await completar(vivas);
       return json(200, vivas.sort((a, b) => a.timestamp - b.timestamp).slice(-limite));
     }
     if ((m = rota.match(/^\/api\/chats\/([^/]+)\/seen$/)) && metodo === 'POST') {
@@ -242,7 +262,7 @@
       if (corpo.quotedMessageId) opts.quotedMsg = String(corpo.quotedMessageId);
       const r = await W().chat.sendTextMessage(to, body, opts);
       const msg = r && r.id ? (await W().chat.getMessageById(r.id).catch(() => null)) : null;
-      return json(200, { ok: true, message: msg ? await resumoMsg(msg) : { id: String(r && r.id || ''), body, fromMe: true, timestamp: Math.floor(Date.now() / 1000), type: 'chat', to, from: '', author: '', senderId: to, senderName: '', senderNumber: '', hasMedia: false, ack: null, quoted: null, isForwarded: false, filename: '' } });
+      return json(200, { ok: true, message: msg ? await umaMsg(msg) : { id: String(r && r.id || ''), body, fromMe: true, timestamp: Math.floor(Date.now() / 1000), type: 'chat', to, from: '', author: '', senderId: to, senderName: '', senderNumber: '', hasMedia: false, ack: null, quoted: null, isForwarded: false, filename: '' } });
     }
     if (rota === '/api/send-media' && metodo === 'POST') {
       const to = String(corpo.to || '').trim(), data = String(corpo.data || '');
@@ -257,11 +277,11 @@
       if (corpo.quotedMessageId) opts.quotedMsg = String(corpo.quotedMessageId);
       const r = await W().chat.sendFileMessage(to, 'data:' + mimetype + ';base64,' + data, opts);
       const msg = r && r.id ? (await W().chat.getMessageById(r.id).catch(() => null)) : null;
-      return json(200, { ok: true, message: msg ? await resumoMsg(msg) : null });
+      return json(200, { ok: true, message: msg ? await umaMsg(msg) : null });
     }
     if (rota === '/api/forward' && metodo === 'POST') {
       const messageId = String(corpo.messageId || '').trim();
-      const destinos = (Array.isArray(corpo.to) ? corpo.to : [corpo.to]).map(x => String(x || '').trim()).filter(x => /@(c|g)\.us$/.test(x)).slice(0, 20);
+      const destinos = (Array.isArray(corpo.to) ? corpo.to : [corpo.to]).map(x => String(x || '').trim()).filter(x => idsOk(x)).slice(0, 20);
       if (!messageId || !destinos.length) return erro(400, 'Informe messageId e to.');
       const results = [];
       for (const to of destinos) {
@@ -285,6 +305,12 @@
       return url ? { status: 200, tipo: 'url', url } : { status: 404, tipo: 'vazio' };
     }
     if (rota === '/api/groups' && metodo === 'GET') {
+      if (fiel()) {
+        try {
+          const g = (await comPrazo(fiel().conversas(), 25000, 'A lista de grupos')).filter(c => c.isGroup);
+          if (g.length) return json(200, g.map(c => ({ id: c.id, name: c.name, participants: c.participantes, timestamp: c.timestamp })).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')));
+        } catch (_) {}
+      }
       const chats = await listaChats({ onlyGroups: true });
       return json(200, chats.map(c => ({ id: sid(c.id), name: c.name || c.formattedTitle || 'Grupo sem nome', participants: ((c.groupMetadata && c.groupMetadata.participants && (c.groupMetadata.participants.length || (c.groupMetadata.participants.getModelsArray && c.groupMetadata.participants.getModelsArray().length))) || 0), timestamp: c.t || 0 }))
         .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')));
@@ -305,8 +331,8 @@
       achadas.sort((a, b) => (b.t || 0) - (a.t || 0));
       const res = [];
       for (const x of achadas.slice(0, limite)) {
-        const r = await resumoMsg(x, false);
-        const chatId = sid(x.id && x.id.remote) || (r.fromMe ? r.to : r.from);
+        const r = await umaMsg(x);
+        const chatId = r.chatId || sid(x.id && x.id.remote) || (r.fromMe ? r.to : r.from);
         res.push(Object.assign(r, { chatId, chatName: nomeChat.get(chatId) || '' }));
       }
       return json(200, { q: termos.join(' '), resultados: res });
@@ -333,7 +359,7 @@
       try {
         const fromMe = !!(msg.id && msg.id.fromMe);
         if (!fromMe) naoLidas++;
-        evento(fromMe ? 'message_create' : 'message', { message: await resumoMsg(msg) });
+        evento(fromMe ? 'message_create' : 'message', { message: await umaMsg(msg) });
       } catch (_) {}
     });
     w.on('chat.msg_ack_change', d => { try { evento('ack', { id: sid(d && (d.id || d.msg && d.msg.id)), ack: d && typeof d.ack === 'number' ? d.ack : null }); } catch (_) {} });
@@ -355,7 +381,7 @@
       const Msg = !window.__jarvisWaEventos && !window.__jarvisWaNativos && (req('WAWebCollections') || {}).Msg;
       if (Msg && Msg.on) {
         window.__jarvisWaNativos = true;
-        Msg.on('add', async m => { try { if (window.__jarvisWaEventos || !m.isNewMsg) return; const fromMe = !!(m.id && m.id.fromMe); if (!fromMe) naoLidas++; evento(fromMe ? 'message_create' : 'message', { message: await resumoMsg(m) }); } catch (_) {} });
+        Msg.on('add', async m => { try { if (window.__jarvisWaEventos || !m.isNewMsg) return; const fromMe = !!(m.id && m.id.fromMe); if (!fromMe) naoLidas++; evento(fromMe ? 'message_create' : 'message', { message: await umaMsg(m) }); } catch (_) {} });
       }
     } catch (_) {}
   }, 2000);

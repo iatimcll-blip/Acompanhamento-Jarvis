@@ -432,6 +432,7 @@ async function summarizeMessage(message, withQuote = true) {
     } catch (_e) { /* citação indisponível */ }
   }
   return {
+    chatId: (message.id && message.id.remote && (message.id.remote._serialized || message.id.remote.$1 || (typeof message.id.remote === 'string' ? message.id.remote : ''))) || (message.fromMe ? message.to : message.from),
     ack: typeof message.ack === 'number' ? message.ack : null,
     quoted,
     isForwarded: !!message.isForwarded,
@@ -459,21 +460,30 @@ const limitarTempo = (p, ms, nome) => { let t; return Promise.race([p, new Promi
 /* 2026-11-28: leitura DIRETA da memória do WhatsApp Web. O getChats da biblioteca busca no servidor os dados de
    cada grupo (todos ao mesmo tempo) e uma única falha derrubava a lista inteira; a abertura de conversa fazia o
    mesmo. Aqui lê só o que o WhatsApp Web já tem; a biblioteca fica de reserva. */
-function listaDireta() {
-  return limitarTempo(client.pupPage.evaluate(() => {
-    const sid = x => !x ? '' : (typeof x === 'string' ? x : x._serialized || x.$1 || String(x));
-    return window.require('WAWebCollections').Chat.getModelsArray().map(c => {
-      try {
-        const id = sid(c.id);
-        if (!/@(c|g)\.us$|@lid$/.test(id)) return null;
-        let m = null; try { const a = c.msgs.getModelsArray(); m = a[a.length - 1] || null; } catch (_) {}
-        let participantes = 0; try { const p = c.groupMetadata && c.groupMetadata.participants; participantes = (p && (p.length || p.getModelsArray().length)) || 0; } catch (_) {}
-        return { id, name: c.formattedTitle || c.name || (c.id && c.id.user) || 'Sem nome', isGroup: /@g\.us$/.test(id), unreadCount: c.unreadCount || 0, timestamp: c.t || 0, archived: !!c.archive, pinned: !!c.pin,
-          lastMessage: m ? { body: String((m.type === 'chat' ? m.body : m.caption) || ''), fromMe: !!(m.id && m.id.fromMe), timestamp: m.t || 0 } : null, participantes };
-      } catch (_) { return null; }
-    }).filter(Boolean);
-  }), 20000, 'A lista de conversas');
+/* 2026-11-28 (pedido "fiel ao WhatsApp Web"): lista, contatos e nomes vêm do mesmo arquivo usado pela extensão */
+let _fielCodigo = '';
+async function fiel(metodo, arg, prazo = 25000) {
+  if (!_fielCodigo) _fielCodigo = fs.readFileSync(path.join(__dirname, 'wa-fiel.js'), 'utf8');
+  const pg = client.pupPage;
+  if (!(await limitarTempo(pg.evaluate(() => !!window.__jarvisFiel), 10000, 'O WhatsApp Web'))) await limitarTempo(pg.evaluate(_fielCodigo), 10000, 'Carregar a leitura');
+  return limitarTempo(pg.evaluate(async (m, a) => window.__jarvisFiel[m](a), metodo, arg === undefined ? null : arg), prazo, 'A leitura do WhatsApp Web');
 }
+/* acerta texto, remetente, menções e a conversa de cada mensagem; se falhar, fica o que a biblioteca trouxe */
+async function completar(lista) {
+  const l = (lista || []).filter(Boolean);
+  if (!l.length) return l;
+  try {
+    const extras = await fiel('complementar', l.map(m => m.id), 15000);
+    for (const m of l) {
+      const x = extras && extras[m.id];
+      if (!x) continue;
+      m.chatId = x.chatId; m.body = x.body; m.senderName = x.senderName; m.senderNumber = x.senderNumber; m.senderSaved = x.senderSaved;
+      if (m.quoted) { if (x.quotedSenderName) m.quoted.senderName = x.quotedSenderName; if (x.quotedBody) m.quoted.body = x.quotedBody; }
+    }
+  } catch (e) { console.error('nomes das mensagens:', String(e.message || e).slice(0, 160)); }
+  return l;
+}
+const umaMsg = async m => (await completar([await summarizeMessage(m)]))[0];
 async function mensagensDiretas(id, limite) {
   const cruas = await limitarTempo(client.pupPage.evaluate(async (id, limite) => {
     const sid = x => !x ? '' : (typeof x === 'string' ? x : x._serialized || x.$1 || String(x));
@@ -501,10 +511,11 @@ async function lerMensagens(id, limite) {
   return limitarTempo(chat.fetchMessages({ limit: limite }), 30000, 'A leitura das mensagens');
 }
 async function lerConversas() {
-  try { const l = await listaDireta(); if (l.length) return l; }
+  try { const l = await fiel('conversas'); if (l.length) return l; }
   catch (e) { console.error('leitura direta de conversas falhou:', String(e.message || e).slice(0, 160)); }
   const chats = await limitarTempo(client.getChats(), 40000, 'A lista de conversas');
-  return chats.map(c => Object.assign(summarizeChat(c), { participantes: (c.participants || []).length })).filter(c => c.id);
+  return chats.map(c => Object.assign(summarizeChat(c), { participantes: (c.participants || []).length })).filter(c => c.id)
+    .sort((a, b) => (b.pinned - a.pinned) || (b.timestamp - a.timestamp));
 }
 /* autoteste (só contagens): roda ao conectar e aparece no status/painel */
 async function autoteste() {
@@ -626,7 +637,7 @@ async function startClient() {
   client.on('message', async message => {
     state.unread += 1;
     touch();
-    const sm = await summarizeMessage(message);
+    const sm = await umaMsg(message);
     try { histGuardar(message.from, [sm]); } catch (_) {}
     broadcast('message', { message: sm });
   });
@@ -636,7 +647,7 @@ async function startClient() {
   client.on('message_create', async message => {
     if (!message.fromMe) return;
     touch();
-    const sm = await summarizeMessage(message);
+    const sm = await umaMsg(message);
     try { histGuardar(message.to, [sm]); } catch (_) {}
     broadcast('message_create', { message: sm });
   });
@@ -731,10 +742,16 @@ app.get('/api/chats', async (_req, res) => {
   try {
     const chats = await lerConversas();
     chats.forEach(c => { if (c.id && c.name) nomeChat.set(c.id, c.name); });
-    res.json(chats.map(({ participantes, ...c }) => c).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)).slice(0, 100));
+    res.json(chats.map(({ participantes, ...c }) => c).slice(0, 3000)); // já na ordem do WhatsApp Web
   } catch (err) {
     falhaDeInjecao(err); res.status(500).json({ error: err.message });
   }
+});
+
+app.get('/api/contacts', async (_req, res) => {
+  if (!requireReady(res)) return;
+  try { res.json(await fiel('contatos')); }
+  catch (err) { falhaDeInjecao(err); res.status(500).json({ error: err.message }); }
 });
 
 app.get('/api/chats/:id/messages', async (req, res) => {
@@ -744,6 +761,7 @@ app.get('/api/chats/:id/messages', async (req, res) => {
     const limit = Math.max(1, Math.min(300, Number(req.query.limit || 50)));
     const messages = await lerMensagens(id, limit);
     const vivas = (await Promise.all(messages.map(m => summarizeMessage(m).catch(() => null)))).filter(m => m && m.id);
+    await completar(vivas);
     histGuardar(id, vivas);
     /* completa com o histórico local (mensagens que a memória do WhatsApp Web perdeu num reinício) */
     const porId = new Map((hist[id] || []).map(m => [m.id, m]));
@@ -793,7 +811,7 @@ app.get('/api/search', async (req, res) => {
       for (const msg of msgs || []) {
         const id = msg && msg.id && msg.id._serialized;
         if (!id || porId.has(id)) continue;
-        const s2 = await summarizeMessage(msg, false);
+        const s2 = (await completar([await summarizeMessage(msg, false)]))[0];
         porId.set(id, { ...s2, chatId: msg.fromMe ? msg.to : msg.from });
       }
       fontes.push('whatsapp');
@@ -941,7 +959,7 @@ app.post('/api/send-media', async (req, res) => {
     const ehImg = /^image\/(jpeg|png|webp)$/i.test(mimetype), ehVid = /^video\/mp4$/i.test(mimetype);
     if (req.body.asDocument || (!ehImg && !(ehVid && tamanho <= 16 * 1024 * 1024))) opts.sendMediaAsDocument = true;
     const msg = await client.sendMessage(to, media, opts);
-    res.json({ ok: true, message: await summarizeMessage(msg) });
+    res.json({ ok: true, message: await umaMsg(msg) });
   } catch (err) {
     falhaDeInjecao(err); res.status(500).json({ error: err.message });
   }
@@ -951,7 +969,7 @@ app.post('/api/send-media', async (req, res) => {
 app.post('/api/forward', async (req, res) => {
   if (!requireReady(res)) return;
   const messageId = String(req.body.messageId || '').trim();
-  const destinos = (Array.isArray(req.body.to) ? req.body.to : [req.body.to]).map(x => String(x || '').trim()).filter(x => /@(c|g).us$/.test(x)).slice(0, 20);
+  const destinos = (Array.isArray(req.body.to) ? req.body.to : [req.body.to]).map(x => String(x || '').trim()).filter(x => CHAT_ID_RE.test(x)).slice(0, 20);
   if (!messageId || !destinos.length) { res.status(400).json({ error: 'Informe messageId e to.' }); return; }
   try {
     const msg = await client.getMessageById(messageId);
@@ -980,7 +998,7 @@ app.post('/api/send-message', async (req, res) => {
     const quotedMessageId = String(req.body.quotedMessageId || '').trim();
     if (quotedMessageId) opts.quotedMessageId = quotedMessageId;
     const msg = await client.sendMessage(to, body, opts);
-    res.json({ ok: true, message: await summarizeMessage(msg) });
+    res.json({ ok: true, message: await umaMsg(msg) });
   } catch (err) {
     falhaDeInjecao(err); res.status(500).json({ error: err.message });
   }
