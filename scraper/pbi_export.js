@@ -197,6 +197,19 @@ async function esperarTotal(page, alvo, ms) {
   while (Date.now() < fim) { if (await lerTotal(page) === alvo) return true; await page.waitForTimeout(500); }
   return false;
 }
+/* Rodapé do relatório (canto inferior direito): "Ticket mais recente: 28/11/2026 11:06:42" — diz até quando
+   vão os dados do Power BI. Vai para o painel, ao lado do botão BI (pedido 2026-11-29). */
+const RE_TICKET = /Ticket\s*(?:mais\s*)?recente\s*:?\s*(\d{2}\/\d{2}\/\d{4})\s*(\d{2}:\d{2}(?::\d{2})?)/i;
+async function lerTicketRecente(page, ms = 15000) {
+  const fim = Date.now() + ms;
+  do {
+    const txt = await page.evaluate(() => [...document.querySelectorAll('visual-container')].map(v => v.textContent || '').join('\n')).catch(() => '');
+    const m = RE_TICKET.exec(String(txt).replace(/\u00a0/g, ' '));
+    if (m) return m[1] + ' ' + m[2];
+    await page.waitForTimeout(1000);
+  } while (Date.now() < fim);
+  return '';
+}
 /* Barra do gráfico pelo rótulo do eixo: o rótulo é <text class="setFocusRing"><title>CMO - Reparo</title>
    e a barra é <rect class="bar" role="option" aria-label="115"> na mesma altura. */
 async function localizarBarra(page, nome) {
@@ -253,6 +266,9 @@ async function exportar(browser) {
     await fecharAvisos(page);
     const totalCcs = await lerTotal(page);
     log('Total CCS:', totalCcs);
+    /* lido antes de selecionar as barras, como aparece no dashboard; se não achar, a rodada segue sem a data */
+    const ticketRecente = await lerTicketRecente(page);
+    log(ticketRecente ? 'Ticket mais recente: ' + ticketRecente : 'aviso: "Ticket mais recente" não encontrado no relatório.');
 
     await status({ step: 3, stepTxt: 'Selecionando CMO - Reparo + CMO - REPARO SWAP' });
     await fecharAvisos(page);
@@ -303,7 +319,7 @@ async function exportar(browser) {
 
     /* renova a sessão gravada (cookies atualizados) para não expirar à toa */
     try { await ctx.storageState({ path: STATE_FILE }); } catch (_) {}
-    return { tmp, totalCcs, totalFiltrado: soma, nomeArquivo: download.suggestedFilename() };
+    return { tmp, totalCcs, totalFiltrado: soma, ticketRecente, nomeArquivo: download.suggestedFilename() };
   } catch (e) {
     try { const shot = path.join(AUTH_DIR, 'erro_ultimo.png'); await page.screenshot({ path: shot }); log('print do erro em', shot); } catch (_) {}
     throw e;
@@ -390,7 +406,7 @@ async function montarBaseNoPainel(browser, estado, xlsxB64, nomeArquivo) {
     }, { estadoJson: JSON.stringify(estado), xlsxB64, nomeArquivo }), 5 * 60000, 'montar a base no painel'));
   } finally { await ctx.close(); }
 }
-async function aplicarNoSync(browser, xlsxB64, fileAt) {
+async function aplicarNoSync(browser, xlsxB64, fileAt, ticketRecente) {
   const d = new Date(fileAt);
   const nome = 'Power BI (botão BI) ' + d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) + ' ' + d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
   const ini = await lerSyncState();
@@ -401,7 +417,9 @@ async function aplicarNoSync(browser, xlsxB64, fileAt) {
     const { sha, st } = await lerSyncState(); /* relê SEMPRE antes de gravar: só os campos do Abertos mudam, o resto fica como outro aparelho deixou */
     if (st.lastAbBaseAt && st.lastAbBaseAt > base.lastAbBaseAt) throw new Error('Uma base do B2B Abertos mais nova foi anexada durante a rodada — mantida, nada foi alterado.');
     Object.assign(st, { dAb: base.dAb, dAbCleared: false, dAbClearedAt: '', lastAbAt: base.lastAbAt, lastAbBaseAt: base.lastAbBaseAt,
-      lastAbFile: base.lastAbFile, abLastUpd: base.abLastUpd, abPbiAplicadoAt: fileAt, savedAt: new Date().toISOString() });
+      lastAbFile: base.lastAbFile, abLastUpd: base.abLastUpd, abPbiAplicadoAt: fileAt, savedAt: new Date().toISOString(),
+      /* presa à base: o painel só mostra enquanto esta for a base carregada */
+      abPbiTicket: ticketRecente ? { v: ticketRecente, base: base.lastAbBaseAt } : null });
     const conteudo = Buffer.from(JSON.stringify({ z: 1, d: zlib.gzipSync(Buffer.from(JSON.stringify(st), 'utf8')).toString('base64') }), 'utf8');
     try {
       if (DRY_RUN) { if (process.env.PBI_OUT_SYNC) fs.writeFileSync(process.env.PBI_OUT_SYNC, conteudo); log('(teste) sync-state montado:', base.n, 'chamados,', conteudo.length, 'bytes'); return base.n; }
@@ -445,13 +463,13 @@ async function rodada() {
     let aplicadoNoSync = false, erroSync = '';
     if (GH_TOKEN || DRY_RUN) {
       await status({ step: 7, stepTxt: 'Sincronizando a base para todos os aparelhos' });
-      try { await aplicarNoSync(browser, f.b64, fileAt); aplicadoNoSync = !DRY_RUN; }
+      try { await aplicarNoSync(browser, f.b64, fileAt, ex.ticketRecente); aplicadoNoSync = !DRY_RUN; }
       catch (e) { erroSync = e.message; log('aviso: base não aplicada na sincronização:', e.message); }
     }
     await status({
       state: 'online', step: 8, stepTxt: 'Concluído', lastRunCompletedAt: new Date().toISOString(), lastRunConclusion: 'success',
       totalCcs: ex.totalCcs, totalFiltrado: ex.totalFiltrado, linhasExportadas: f.exportadas, chamadosPainel: f.chamadosPainel, porUf: f.porUf,
-      arquivoExportado: ex.nomeArquivo, fileAt, fileSha, commitSha, aplicadoNoSync, erroSync
+      arquivoExportado: ex.nomeArquivo, fileAt, fileSha, commitSha, aplicadoNoSync, erroSync, ticketRecente: ex.ticketRecente || ''
     });
     log('Concluído.');
   } catch (e) {
@@ -482,4 +500,4 @@ if (require.main === module) {
   if (process.argv.includes('--login')) login().catch(e => { console.error(e); process.exit(1); });
   else rodada();
 }
-module.exports = { filtrarComPainel, localizarBarra, lerTotal };
+module.exports = { filtrarComPainel, localizarBarra, lerTotal, lerTicketRecente, aplicarNoSync };
