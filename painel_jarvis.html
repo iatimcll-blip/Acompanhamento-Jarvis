@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-11-28T23:55:00-03:00';</script>
+window.APP_BUILD_ID='2026-11-29T00:40:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
@@ -26922,6 +26922,8 @@ function wppMfSalvar(){
   const lim=Date.now()/1000-48*3600;wppMf.itens=wppMf.itens.filter(x=>x.ts>=lim&&x.tks&&x.tks.length).sort((a,b)=>b.ts-a.ts).slice(0,400);
   try{localStorage.setItem(WPP_MF_KEY,JSON.stringify(wppMf));}catch(_){try{wppMf.itens=wppMf.itens.slice(0,150);localStorage.setItem(WPP_MF_KEY,JSON.stringify(wppMf));}catch(__){}}
 }
+/* nome de quem foi mencionado não é conteúdo do chamado: não define UF, POP nem localidade */
+const _wppMfSemMencao=t=>String(t||'').replace(/@\u2068[^\u2069]*\u2069/g,'@');
 function _wppMfNorm(t){return String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();}
 function _wppMfGrupoDe(chatId){
   const c=wppChats.find(x=>x.id===chatId);if(!c||!/@g\.us$/.test(chatId))return null;
@@ -26975,7 +26977,7 @@ function _wppMfTipo(p){
 }
 /* UFs (das 5 acompanhadas) e POPs citados no texto */
 function wppMfAnalisar(texto){
-  const t=String(texto||'');const I=_wppMfIndice(),ufs=new Set(),pops=new Map();
+  const t=_wppMfSemMencao(texto);const I=_wppMfIndice(),ufs=new Set(),pops=new Map();
   const addPop=(uf,sg,n)=>{uf=uf.toUpperCase();sg=sg.toUpperCase();
     const lista=I.sig[uf+'|'+sg];if(!lista)return;if(WPP_MF_UFS.includes(uf))ufs.add(uf);
     const alvo=n?lista.find(p=>String(p.nome||'').toUpperCase().endsWith('-'+String(n).padStart(2,'0')))||lista[0]:lista[0];
@@ -26991,13 +26993,20 @@ function wppMfAnalisar(texto){
   return{ufs:[...ufs],pops:[...pops.values()].slice(0,4).map(p=>({nome:p.nome,cidade:p.cidade,uf:p.uf,tipo:_wppMfTipo(p)}))};
 }
 function wppMfReceber(m,chatId,semRender){
-  if(!m||!m.id||wppMf.itens.some(x=>(x.mid||x.id)===m.id))return false;
+  if(!m||!m.id)return false;
   const c=_wppMfGrupoDe(chatId);if(!c)return false;
   const texto=[m.body,m.filename].filter(Boolean).join(' ');
   const bl=wppMfBlocos(texto);if(!bl.length)return false;
   const multi=bl.length>1,ts=m.timestamp||Math.floor(Date.now()/1000),quem=m.fromMe?'Você':(m.senderName||'');
-  bl.forEach((b,n)=>{const alvo=multi?bl.cab+'\n'+b.seg:texto,r=wppMfAnalisar(alvo);
-    wppMf.itens.push({id:multi?m.id+'#'+n:m.id,mid:m.id,chatId,chat:c.name||chatId,quem,txt:String(multi?b.seg:texto).slice(0,4000),ts,tks:b.keys,ufs:r.ufs,pops:r.pops,mas:WPP_MF_MASSIVA.test(alvo),resumo:multi});});
+  const novos=bl.map((b,n)=>{const alvo=multi?bl.cab+'\n'+b.seg:texto,r=wppMfAnalisar(alvo);
+    return{id:multi?m.id+'#'+n:m.id,mid:m.id,chatId,chat:c.name||chatId,quem,txt:String(multi?b.seg:texto).slice(0,4000),ts,tks:b.keys,ufs:r.ufs,pops:r.pops,mas:WPP_MF_MASSIVA.test(alvo),resumo:multi};});
+  const antes=wppMf.itens.filter(x=>(x.mid||x.id)===m.id),chave=L=>JSON.stringify(L.map(x=>[x.id,x.txt,x.tks,[...(x.ufs||[])].sort(),(x.pops||[]).map(p=>p.nome)]).sort());
+  if(antes.length){
+    /* sem a base de POPs neste momento, não apaga o que já tinha sido reconhecido */
+    if(chave(antes)===chave(novos)||(!(typeof dPop!=='undefined'&&dPop.length)&&antes.every((x,i)=>novos[i]&&x.txt===novos[i].txt)))return false;
+    wppMf.itens=wppMf.itens.filter(x=>(x.mid||x.id)!==m.id);
+  }
+  novos.forEach(x=>wppMf.itens.push(x));
   wppMfSalvar();
   if(!semRender)wppMfRender();
   return true;
@@ -27020,10 +27029,11 @@ async function wppMfVarrer(forcar){
   const grupos=wppChats.filter(c=>_wppMfGrupoDe(c.id));if(!grupos.length)return;
   _wppMfVarrendo=true;_wppMfVarridoEm=Date.now();wppMfRender();
   try{
-    const lim=Date.now()/1000-48*3600;let novos=0;
+    const lim=Date.now()/1000-48*3600;let novos=0,falhas=0;
     for(const c of grupos){
-      try{const L=await wppFetch('/api/chats/'+encodeURIComponent(c.id)+'/messages?limit=100');(L||[]).forEach(m=>{if(m.timestamp>=lim&&wppMfReceber(m,c.id,true))novos++;});}catch(_){}
+      try{const L=await wppFetch('/api/chats/'+encodeURIComponent(c.id)+'/messages?limit=100');(L||[]).forEach(m=>{if(m.timestamp>=lim&&wppMfReceber(m,c.id,true))novos++;});if(!(L||[]).length)falhas++;}catch(_){falhas++;}
     }
+    if(falhas)_wppMfVarridoEm=Date.now()-9*60000;
     if(novos)wppMfSalvar();
   }finally{_wppMfVarrendo=false;wppMfRender();}
 }
@@ -27136,7 +27146,7 @@ function _wppMfLocais(g){
   const add=(nome,uf)=>{const k=_wppMfNorm(nome).replace(/[^a-z0-9]+/g,' ').trim();if(k.length<3)return;const kk=(uf||'')+'|'+k;if(!out.has(kk))out.set(kk,(M[kk]||_wppMfTitulo(nome.trim()))+(uf?'/'+uf:''));};
   [...g.pops.values()].forEach(p=>{if(p.cidade)add(p.cidade,String(p.uf||'').toUpperCase());});
   g.msgs.forEach(x=>{
-    const t=String(x.txt||'').replace(/\*/g,'');let m;
+    const t=_wppMfSemMencao(x.txt).replace(/\*/g,'');let m;
     const re=/\bcidade(?:\s*\[infra\])?\s*:\s*([A-Za-zÀ-ú' .\-]{3,40}?)\s*(?:$|\n|\||UF\b|Status\b|T[eé]cnico\b|Motivo\b|OS\b|Regional\b)/gim;
     while((m=re.exec(t))){const nome=m[1].trim();const k=_wppMfNorm(nome).replace(/[^a-z0-9]+/g,' ').trim();
       const uf=ufsG.find(u=>M[u+'|'+k])||(ufsG.length===1?ufsG[0]:'');add(nome,uf);}
@@ -27682,7 +27692,7 @@ function wppModoProprio(){let m='';try{m=localStorage.getItem(WPP_MODO_KEY)||'';
    sempre e a extensão responde com o WhatsApp Web deste navegador. Padrão em aparelhos remotos quando a extensão está instalada. */
 const WPP_FAKE='https://jarvis-wpp.local';
 function wppExtPronta(){return!!window.__jarvisWppExtVersao;}
-const WPP_EXT_ATUAL='1.0.4';
+const WPP_EXT_ATUAL='1.0.5';
 var _wppVelhaAvisada=false;
 function wppExtVelha(){const v=String(window.__jarvisWppExtVersao||'');if(!v)return false;const n=x=>x.split('.').reduce((a,p)=>a*1000+(Number(p)||0),0);return n(v)<n(WPP_EXT_ATUAL);}
 /* 2026-11-28 (BUG "lê o QR e não carrega"): conectar pela extensão marcava o aparelho como PC da ponte e o painel
@@ -27811,7 +27821,8 @@ async function _loadWppChats(){
   try{
     const r=await wppFetch('/api/chats'),l=Array.isArray(r)?r:[];
     const mudou=!!_wppChatsErr||!l.length||JSON.stringify(l)!==JSON.stringify(wppChats);wppChats=l;_wppChatsErr='';
-    if(mudou){renderWppChats();renderWppResumo();} // sem mudança não redesenha (fotos não piscam)
+    if(mudou){renderWppChats();renderWppResumo();wppMfRender();} // sem mudança não redesenha (fotos não piscam)
+    if(wppChats.length)wppMfVarrer(); // Massivos / Bdesk: procura assim que as conversas chegam (no máximo a cada 10 min)
     /* logo após o QR o WhatsApp Web ainda sincroniza: lista vazia = tenta de novo (até ~40 s) */
     if(!wppChats.length&&_wppChatsTent<10){_wppChatsTent++;_wppChatsTm=setTimeout(loadWppChats,4000);}else _wppChatsTent=0;
   }catch(e){

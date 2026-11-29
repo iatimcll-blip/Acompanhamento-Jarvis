@@ -87,7 +87,8 @@
     for (const j of l) {
       const id = semAparelho(sid(j)); if (!id) continue;
       const p = pessoa(id);
-      t = t.split('@' + usuario(id)).join('@' + (p.me ? 'Você' : p.name.replace(/^~/, '')));
+      /* o nome fica entre marcas invisíveis: quem lê o texto (Massivos / Bdesk) sabe que é nome, não conteúdo */
+      t = t.split('@' + usuario(id)).join('@\u2068' + (p.me ? 'Você' : p.name.replace(/^~/, '')) + '\u2069');
     }
     return t;
   }
