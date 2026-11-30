@@ -1,29 +1,117 @@
-/* Partes comuns dos agentes do BI (pbi_export.js e pbi_enc_export.js) — 2026-11-26.
+/* Partes comuns dos agentes do BI (pbi_export.js e pbi_enc_export.js).
  *
- * 1) Sessão da NUVEM vencida: o agente na nuvem grava em data/pbi-nuvem.json só um resumo (hash
- *    sha256 truncado) do secret PBI_SESSION que venceu. O job "onde" do workflow compara com o
- *    secret atual e pula a nuvem enquanto for o mesmo secret (vai direto ao PC, ~1,5 min a menos
- *    e sem a rodada marcada como "falha"). Quando o secret é regravado, o hash muda e a nuvem volta.
+ * 1) (2026-11-30, pedido do usuário) O BI não depende do PC principal: roda num servidor do GitHub e,
+ *    quando a Microsoft pede autenticação, solicita o Microsoft Authenticator ali mesmo — o número
+ *    aparece no painel, em qualquer aparelho. Depois da aprovação a sessão é guardada CIFRADA
+ *    (AES-256-GCM, chave derivada do secret PBI_SESSION) no cache do GitHub Actions, para só pedir
+ *    de novo quando a Microsoft exigir. Nada da sessão vai para o repositório nem para os logs.
  *
- * 2) Login vencido no PC: a Microsoft pede a senha de novo a cada ~12 h (regra da conta; o PC não
- *    é ligado ao Azure AD, então não há login silencioso). O agente (serviço do runner, sem tela)
- *    deixa um pedido em <AUTH_DIR>/precisa-login-<alvo>.json; o vigia (pbi_login_vigia.js, roda na
- *    sessão do usuário) abre a janela de login sozinho e, depois do login, dispara o BI de novo.
- *    O agente NUNCA digita credenciais — quem entra na conta é a pessoa, na janela.
+ * 2) Reserva: só se a Microsoft não liberar o login pela nuvem, a rodada vai para o PC principal;
+ *    ali, login vencido vira um pedido em <AUTH_DIR>/precisa-login-<alvo>.json para o vigia
+ *    (pbi_login_vigia.js) abrir a janela de login.
+ *
+ * O agente NUNCA digita credenciais (nem e-mail, nem senha).
  */
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const NUVEM_FILE = 'data/pbi-nuvem.json';
+const zlib = require('zlib');
 
-function hashSessao(s) {
-  return crypto.createHash('sha256').update(String(s || '')).digest('hex').slice(0, 16);
+/* ── Sessão do Power BI ── */
+function chaveSessao() {
+  const s = (process.env.PBI_SESSION || '').trim();
+  return s ? Buffer.from(crypto.hkdfSync('sha256', s, 'jarvis-pbi', 'sessao-cache-v1', 32)) : null;
+}
+/* grava a sessão atual cifrada no arquivo que o workflow guarda no cache (só os cookies) */
+function guardarSessaoCifrada(stateFile) {
+  const arq = process.env.PBI_SESSAO_CACHE || '', k = chaveSessao();
+  if (!arq || !k) return false;
+  const st = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', k, iv);
+  const dados = Buffer.concat([c.update(zlib.gzipSync(JSON.stringify({ cookies: st.cookies || [], origins: [] }))), c.final()]);
+  fs.mkdirSync(path.dirname(arq), { recursive: true });
+  fs.writeFileSync(arq, Buffer.concat([Buffer.from('JPS1'), iv, c.getAuthTag(), dados]));
+  try { if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'sessao=true\n'); } catch (_) {}
+  return true;
+}
+function abrirSessaoCifrada(log) {
+  const arq = process.env.PBI_SESSAO_CACHE || '', k = chaveSessao();
+  if (!arq || !k || !fs.existsSync(arq)) return null;
+  try {
+    const b = fs.readFileSync(arq);
+    if (b.subarray(0, 4).toString() !== 'JPS1') throw new Error('formato');
+    const d = crypto.createDecipheriv('aes-256-gcm', k, b.subarray(4, 16));
+    d.setAuthTag(b.subarray(16, 32));
+    return zlib.gunzipSync(Buffer.concat([d.update(b.subarray(32)), d.final()]));
+  } catch (_) {
+    /* secret trocado (login novo) ou arquivo estragado: vale o secret */
+    if (log) log('Sessão guardada não pôde ser aberta (o secret mudou?) — usando o secret.');
+    return null;
+  }
+}
+/* ordem: arquivo já existente (PC) > sessão guardada na nuvem > secret PBI_SESSION */
+function carregarSessao(authDir, stateFile, log) {
+  if (fs.existsSync(stateFile)) return 'arquivo';
+  let dados = abrirSessaoCifrada(log), origem = 'cache';
+  if (!dados) {
+    const v = (process.env.PBI_SESSION || '').trim();
+    if (!v) return '';
+    try { dados = zlib.gunzipSync(Buffer.from(v, 'base64')); }
+    catch (e) { throw Object.assign(new Error('O secret PBI_SESSION está inválido (' + e.message + ').'), { code: 'login_required' }); }
+    origem = 'secret';
+  }
+  fs.mkdirSync(authDir, { recursive: true });
+  fs.writeFileSync(stateFile, dados);
+  if (log) log(origem === 'cache' ? 'Sessão do Power BI carregada da última autenticação (guardada cifrada).' : 'Sessão do Power BI carregada do secret.');
+  return origem;
+}
+/* chamada sempre que o relatório abriu: guarda os cookies renovados */
+async function salvarSessao(ctx, stateFile, log) {
+  try { await ctx.storageState({ path: stateFile }); guardarSessaoCifrada(stateFile); }
+  catch (e) { if (log) log('aviso: sessão não guardada: ' + e.message); }
 }
 
-/* conteúdo de data/pbi-nuvem.json (sem nada da sessão em si) */
-function marcaNuvemExpirada() {
-  return { expiradaHash: hashSessao(process.env.PBI_SESSION), em: new Date().toISOString() };
+/* A Microsoft pediu autenticação: solicita o Authenticator, publica o número no status e segue depois
+   da aprovação. Devolve o resultado de aguardarRelatorio ou lança o erro com o motivo. */
+const MOTIVOS = {
+  bloqueado: 'A Microsoft recusou o acesso a partir deste servidor (regra de segurança da conta).',
+  sem_conta: 'A sessão guardada não reconhece mais a conta — é preciso renovar o secret PBI_SESSION uma vez.',
+  falha: 'Não foi possível pedir a aprovação no Microsoft Authenticator.'
+};
+async function resolverLogin(page, { url, botao, status, ctx, stateFile, prazo, log }) {
+  const erro = (msg, code) => Object.assign(new Error(msg), { code });
+  const fila = minutosNaFila();
+  /* pedido parado na fila: quem clicou não está mais olhando — não dispara o código à toa */
+  if (fila > PEDIDO_VELHO_MIN) throw erro('O pedido esperou ' + fila + ' min na fila e a Microsoft pediu autenticação. Clique em ' + botao + ' de novo para receber o código.', 'pedido_velho');
+  await status({ step: 1, stepTxt: 'A Microsoft pediu autenticação — solicitando aprovação no Microsoft Authenticator…' });
+  const r = await autenticarComReenvio(page, url, async (n, vez, de) => {
+    await status({ step: 1, stepTxt: (n ? 'Aprove no Microsoft Authenticator do celular: número ' + n : 'Aprove a notificação no Microsoft Authenticator do celular') + ' (pedido ' + vez + ' de ' + de + ')', errorCode: 'mfa', mfaNumero: n || '', mfaAte: new Date(Date.now() + AUTH_ESPERA_MS).toISOString(), mfaNuvem: !!process.env.PBI_SESSAO_CACHE });
+  }, log);
+  await status({ errorCode: '', mfaNumero: '', mfaAte: '' });
+  if (r === 'timeout') throw erro('Ninguém aprovou o código do Microsoft Authenticator. Clique em ' + botao + ' de novo para receber um código novo — a aprovação é feita no celular.', 'mfa_timeout');
+  if (r !== true) throw erro(MOTIVOS[r] || MOTIVOS.falha, 'login_recusado');
+  await salvarSessao(ctx, stateFile, log);
+  await status({ step: 1, stepTxt: 'Autenticado pelo Authenticator — abrindo o relatório' });
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
+  const ok = await aguardarRelatorio(page, prazo);
+  if (ok === 'login') throw erro('A Microsoft pediu autenticação de novo logo depois da aprovação.', 'login_recusado');
+  await salvarSessao(ctx, stateFile, log);
+  return ok;
+}
+
+/* Rodapé dos relatórios: "Ticket mais recente: dd/mm/aaaa hh:mm:ss" (Abertos) ou "Reparo mais recente: …"
+   (Encerrados) — diz até quando vão os dados do Power BI. Vai para o painel, ao lado do botão. */
+const RE_RECENTE = /(?:Ticket|Reparo|Chamado)\s*(?:mais\s*)?recente\s*:?\s*(\d{2}\/\d{2}\/\d{4})\s*(\d{2}:\d{2}(?::\d{2})?)/i;
+async function lerTicketRecente(page, ms = 15000) {
+  const fim = Date.now() + ms;
+  do {
+    const txt = await page.evaluate(() => [...document.querySelectorAll('visual-container')].map(v => v.textContent || '').join('\n')).catch(() => '');
+    const m = RE_RECENTE.exec(String(txt).replace(/\u00a0/g, ' '));
+    if (m) return m[1] + ' ' + m[2];
+    await page.waitForTimeout(1000);
+  } while (Date.now() < fim);
+  return '';
 }
 
 /* job "nuvem": avisa o workflow que o PC deve assumir (sem marcar a rodada como falha) */
@@ -128,10 +216,11 @@ async function aguardarRelatorio(page, ms) {
    solicitação falhar. Telas: senha > "Entrar de outra forma"; lista de métodos > Authenticator;
    "A solicitação não foi enviada" > Avançar (reenvia, até 4 envios); número de correspondência (publicado
    via onNumero); "Continuar conectado?" > Sim; escolha de conta. Nunca digita senha nem e-mail. */
+const BLOQUEIO = /AADSTS53\d{3,4}|não (é possível|pode) acessar (isso|isto|este recurso)|não tem acesso a (isso|isto|este recurso)|acesso condicional|não atende aos critérios|You can(no|')t (get there from here|access this)|sign-in was blocked|Sua (entrada|conta) foi bloqueada/i;
 async function autenticarPeloAuthenticator(page, onNumero, log) {
   const L = (...a) => { try { (log || console.log)(...a); } catch (_) {} };
   const fim = Date.now() + AUTH_ESPERA_MS + 150000;
-  let envios = 0, numeroPublicado = null, ultimaAcao = 0, esperaDesde = 0;
+  let envios = 0, numeroPublicado = null, ultimaAcao = 0, esperaDesde = 0, ultimoTitulo = '', semContaDesde = 0;
   const texto = () => page.evaluate(() => ((document.body && document.body.innerText) || '').replace(/\s+/g, ' ').slice(0, 600)).catch(() => '');
   try {
     while (Date.now() < fim) {
@@ -149,7 +238,9 @@ async function autenticarPeloAuthenticator(page, onNumero, log) {
         return el ? el.textContent.trim() : '';
       }).catch(() => '');
       const telaAprovar = /Aprovar entrada|Abra o aplicativo (Microsoft )?Authenticator|aprove a solicitação|Aprovar solicitação|Verifique seu telefone|Approve sign in/i.test(t);
-      if (L.ultimoTxt !== t.slice(0, 120)) { L.ultimoTxt = t.slice(0, 120); L('Authenticator: tela = «' + mascarar(t).slice(0, 120) + '»'); }
+      const titulo = await page.evaluate(() => { const h = [...document.querySelectorAll('#loginHeader, [role="heading"], h1')].find(e => e.offsetParent !== null); return h ? h.textContent.replace(/\s+/g, ' ').trim() : ''; }).catch(() => '');
+      if (titulo && titulo !== ultimoTitulo) { ultimoTitulo = titulo; L('Authenticator: tela «' + mascarar(titulo).slice(0, 60) + '»'); }
+      if (BLOQUEIO.test(t)) { L('Authenticator: a Microsoft recusou o acesso deste servidor.'); return 'bloqueado'; }
       if (numero || telaAprovar) {
         if (!esperaDesde) esperaDesde = Date.now();
         if (numeroPublicado === null || numero !== numeroPublicado) { numeroPublicado = numero; await onNumero(numero); L('Authenticator: aguardando aprovação no celular' + (numero ? ' (número ' + numero + ')' : '') + '.'); }
@@ -174,6 +265,12 @@ async function autenticarPeloAuthenticator(page, onNumero, log) {
       /* 6) escolha de conta já conhecida (nunca digita nada) */
       const conta = page.locator('[data-test-id*="@"], #tilesHolder [role=button]').filter({ hasText: /@/ }).first();
       if (await conta.count() && Date.now() - ultimaAcao > 5000) { ultimaAcao = Date.now(); await conta.click().catch(() => {}); await page.waitForTimeout(2500); continue; }
+      /* 7) a Microsoft pede o e-mail (não reconhece a conta): o agente não digita nada */
+      const email = page.locator('input[name="loginfmt"]:not(.moveOffScreen)').first();
+      if (await email.count() && await email.isVisible().catch(() => false)) {
+        if (!semContaDesde) semContaDesde = Date.now();
+        if (Date.now() - semContaDesde > 10000) { L('Authenticator: a Microsoft não reconhece a conta nesta sessão.'); return 'sem_conta'; }
+      } else semContaDesde = 0;
       await page.waitForTimeout(1500);
     }
     L('Authenticator: tempo esgotado na tela de login.');
@@ -181,4 +278,4 @@ async function autenticarPeloAuthenticator(page, onNumero, log) {
   } catch (e) { L('Authenticator: não foi possível usar (' + e.message + ').'); return false; }
 }
 
-module.exports = { NUVEM_FILE, hashSessao, marcaNuvemExpirada, saidaFallback, vigiaVivo, pedirLoginNoPC, autenticarPeloAuthenticator, autenticarComReenvio, comPrazo, fechar, vigiarRodada, aguardarRelatorio, mascarar, minutosNaFila, PEDIDO_VELHO_MIN, AUTH_ESPERA_MS };
+module.exports = { chaveSessao, guardarSessaoCifrada, abrirSessaoCifrada, carregarSessao, salvarSessao, resolverLogin, lerTicketRecente, saidaFallback, vigiaVivo, pedirLoginNoPC, autenticarPeloAuthenticator, autenticarComReenvio, comPrazo, fechar, vigiarRodada, aguardarRelatorio, mascarar, minutosNaFila, PEDIDO_VELHO_MIN, AUTH_ESPERA_MS };

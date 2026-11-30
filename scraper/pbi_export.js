@@ -45,21 +45,10 @@ const pbiComum = require('./pbi_comum');
 const STATUS_FILE = 'data/pbi-runner-status.json';
 const DATA_FILE   = 'data/pbi_abertos.xlsx';
 
-/* ── Sessão vinda do secret do GitHub (rodar na nuvem, sem depender do PC do agente) ──
-   Pedido do usuário 2026-11-10 (opção B): o workflow roda num servidor do GitHub e a sessão do
-   Power BI vem SÓ do secret PBI_SESSION (base64 de gzip do storageState, apenas cookies) —
-   nada da sessão vai para o repositório (que é público). Não há renovação automática: quando
-   a Microsoft expirar a sessão, refaz-se o login (--login) e atualiza-se o secret com o
-   arquivo D:\JarvisRunner\pbi-auth\session.secret.txt que o login gera. */
+/* ── Sessão ─────────────────────────────────────────────────────────────
+   Na nuvem vem da última autenticação (guardada cifrada no cache) ou do secret PBI_SESSION (base64 de
+   gzip do storageState, só cookies) — ver pbi_comum.js. Nada da sessão vai para o repositório. */
 const zlib = require('zlib');
-function sessaoDoSecret() {
-  const v = (process.env.PBI_SESSION || '').trim();
-  if (!v || fs.existsSync(STATE_FILE)) return false;
-  fs.mkdirSync(AUTH_DIR, { recursive: true });
-  fs.writeFileSync(STATE_FILE, zlib.gunzipSync(Buffer.from(v, 'base64')));
-  log('Sessão do Power BI carregada do secret.');
-  return true;
-}
 function gerarArquivoSecret() {
   const st = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
   const b64 = zlib.gzipSync(JSON.stringify({ cookies: st.cookies || [], origins: [] })).toString('base64');
@@ -197,19 +186,7 @@ async function esperarTotal(page, alvo, ms) {
   while (Date.now() < fim) { if (await lerTotal(page) === alvo) return true; await page.waitForTimeout(500); }
   return false;
 }
-/* Rodapé do relatório (canto inferior direito): "Ticket mais recente: 28/11/2026 11:06:42" — diz até quando
-   vão os dados do Power BI. Vai para o painel, ao lado do botão BI (pedido 2026-11-29). */
-const RE_TICKET = /Ticket\s*(?:mais\s*)?recente\s*:?\s*(\d{2}\/\d{2}\/\d{4})\s*(\d{2}:\d{2}(?::\d{2})?)/i;
-async function lerTicketRecente(page, ms = 15000) {
-  const fim = Date.now() + ms;
-  do {
-    const txt = await page.evaluate(() => [...document.querySelectorAll('visual-container')].map(v => v.textContent || '').join('\n')).catch(() => '');
-    const m = RE_TICKET.exec(String(txt).replace(/\u00a0/g, ' '));
-    if (m) return m[1] + ' ' + m[2];
-    await page.waitForTimeout(1000);
-  } while (Date.now() < fim);
-  return '';
-}
+const { lerTicketRecente } = pbiComum;
 /* Barra do gráfico pelo rótulo do eixo: o rótulo é <text class="setFocusRing"><title>CMO - Reparo</title>
    e a barra é <rect class="bar" role="option" aria-label="115"> na mesma altura. */
 async function localizarBarra(page, nome) {
@@ -229,9 +206,9 @@ async function localizarBarra(page, nome) {
 }
 
 async function exportar(browser) {
-  try { sessaoDoSecret(); } catch (e) { throw Object.assign(new Error('O secret PBI_SESSION está inválido (' + e.message + ') — refaça o login do Power BI e atualize o secret.'), { code: 'login_required' }); }
+  pbiComum.carregarSessao(AUTH_DIR, STATE_FILE, log);
   if (!fs.existsSync(STATE_FILE) && process.env.GITHUB_ACTIONS) throw Object.assign(new Error('O secret PBI_SESSION não está configurado no GitHub — o agente na nuvem não consegue abrir a sessão do Power BI.'), { code: 'config' });
-  if (!fs.existsSync(STATE_FILE)) throw Object.assign(new Error('Sessão do Power BI não configurada — é preciso refazer o login do Power BI (node pbi_export.js --login).'), { code: 'login_required' });
+  if (!fs.existsSync(STATE_FILE)) throw Object.assign(new Error('Sessão do Power BI não configurada — é preciso fazer o login do Power BI (node pbi_export.js --login).'), { code: 'login_required' });
   const ctx = await browser.newContext({ storageState: STATE_FILE, acceptDownloads: true, viewport: { width: 1600, height: 900 }, locale: 'pt-BR' });
   const page = await ctx.newPage();
   try {
@@ -239,27 +216,9 @@ async function exportar(browser) {
     await page.goto(REPORT_URL, { waitUntil: 'domcontentloaded', timeout: 90000 });
     let ok = await pbiComum.aguardarRelatorio(page, 120000);
     /* só conta como expirada se aparecer o FORMULÁRIO de login — a passagem rápida pelo login.microsoftonline.com para renovar a sessão sozinho (SSO silencioso) não é expiração */
-    /* 2026-11-26 (pedido do usuário): se a Microsoft pedir autenticação, solicita o Microsoft
-       Authenticator (o número aparece no painel; a pessoa aprova no celular). Só no PC. */
-    if (ok === 'login' && !process.env.PBI_SESSION) {
-      /* 2026-11-28: se o pedido ficou parado na fila, quem clicou não está mais olhando — não dispara o código à toa */
-      const fila = pbiComum.minutosNaFila();
-      if (fila > pbiComum.PEDIDO_VELHO_MIN) throw Object.assign(new Error('O PC principal estava desligado ou em suspensão: o pedido esperou ' + fila + ' min na fila e a Microsoft pediu autenticação. Clique em BI de novo para receber o código.'), { code: 'pedido_velho' });
-      await status({ step: 1, stepTxt: 'A Microsoft pediu autenticação — solicitando aprovação no Microsoft Authenticator…' });
-      const aprovado = await pbiComum.autenticarComReenvio(page, REPORT_URL, async (n, vez, de) => {
-        await status({ step: 1, stepTxt: (n ? 'Aprove no Microsoft Authenticator do celular: número ' + n : 'Aprove a notificação no Microsoft Authenticator do celular') + ' (pedido ' + vez + ' de ' + de + ')', errorCode: 'mfa', mfaNumero: n || '', mfaAte: new Date(Date.now() + pbiComum.AUTH_ESPERA_MS).toISOString() });
-      }, log);
-      await status({ errorCode: '', mfaNumero: '', mfaAte: '' });
-      if (aprovado === 'timeout') throw Object.assign(new Error('Ninguém aprovou o código do Microsoft Authenticator. Clique em BI de novo para receber um código novo — a aprovação é feita no celular.'), { code: 'mfa_timeout' });
-      if (aprovado === true) {
-        try { await ctx.storageState({ path: STATE_FILE }); } catch (_) {}
-        await status({ step: 1, stepTxt: 'Autenticado pelo Authenticator — abrindo o relatório' });
-        await page.goto(REPORT_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
-        ok = await pbiComum.aguardarRelatorio(page, 120000);
-      }
-    }
-    if (ok === 'login') throw Object.assign(new Error((process.env.PBI_SESSION ? 'A sessão do Power BI expirou — refaça o login (node pbi_export.js --login) e atualize o secret PBI_SESSION no GitHub.' : 'A Microsoft pediu autenticação no Power BI e a aprovação pelo Microsoft Authenticator não foi feita a tempo. Clique em BI de novo e aprove no celular o número que aparece no painel (ou, no PC, dê dois cliques em "Login Power BI (Jarvis)" na Área de Trabalho).')), { code: 'login_required' });
+    if (ok === 'login') ok = await pbiComum.resolverLogin(page, { url: REPORT_URL, botao: 'BI', status, ctx, stateFile: STATE_FILE, prazo: 120000, log });
     if (ok !== 'ok') throw new Error('O relatório não carregou em 2 min (contador Total não apareceu).');
+    await pbiComum.salvarSessao(ctx, STATE_FILE, log);
     await page.waitForTimeout(3000);
 
     await status({ step: 2, stepTxt: 'Lendo o Total da página CCS' });
@@ -318,7 +277,7 @@ async function exportar(browser) {
     log('Arquivo exportado:', download.suggestedFilename(), '→', tmp);
 
     /* renova a sessão gravada (cookies atualizados) para não expirar à toa */
-    try { await ctx.storageState({ path: STATE_FILE }); } catch (_) {}
+    await pbiComum.salvarSessao(ctx, STATE_FILE, log);
     return { tmp, totalCcs, totalFiltrado: soma, ticketRecente, nomeArquivo: download.suggestedFilename() };
   } catch (e) {
     try { const shot = path.join(AUTH_DIR, 'erro_ultimo.png'); await page.screenshot({ path: shot }); log('print do erro em', shot); } catch (_) {}
@@ -474,19 +433,16 @@ async function rodada() {
     log('Concluído.');
   } catch (e) {
     log('ERRO:', e.message);
-    /* 2026-11-24: sessão da NUVEM expirada → o fluxo roda de novo no PC (job local, com o login feito na janela).
-       Publica 'running' em vez de erro para o painel seguir acompanhando até o PC terminar. */
-    if (e.code === 'login_required' && process.env.PBI_FALLBACK_PC === '1') {
-      /* 2026-11-26: marca o secret como vencido (só o hash) para o workflow ir direto ao PC nas
-         próximas rodadas, e sai com sucesso — o job do PC assume (a rodada não aparece como falha). */
-      if (!DRY_RUN && GH_TOKEN) { try { await ghPut(pbiComum.NUVEM_FILE, Buffer.from(JSON.stringify(pbiComum.marcaNuvemExpirada(), null, 2)), 'chore: sessão do BI na nuvem vencida'); } catch (x) { log('aviso:', x.message); } }
+    /* reserva (2026-11-30): só se a Microsoft não liberar o login pela nuvem a rodada vai para o PC. Publica
+       'running' em vez de erro para o painel seguir acompanhando, e sai com sucesso. */
+    if (['login_required', 'login_recusado', 'config'].includes(e.code) && process.env.PBI_FALLBACK_PC === '1') {
       pbiComum.saidaFallback();
-      await status({ state: 'running', step: 0, stepTxt: 'A sessão da nuvem expirou — tentando de novo no PC', lastError: '', errorCode: 'nuvem_login' });
+      await status({ state: 'running', step: 0, stepTxt: 'O login pela nuvem não foi liberado (' + e.message + ') — tentando no PC principal, que precisa estar ligado.', lastError: e.message, errorCode: 'nuvem_recusada' });
       return;
     }
     /* 2026-11-26: login vencido no PC → o vigia (sessão do usuário) abre a janela de login sozinho e
        dispara o BI de novo depois do login. O painel segue acompanhando. */
-    if (e.code === 'login_required' && !process.env.PBI_SESSION && !DRY_RUN && pbiComum.pedirLoginNoPC(AUTH_DIR, 'ab')) {
+    if (['login_required', 'login_recusado'].includes(e.code) && !process.env.PBI_SESSION && !DRY_RUN && pbiComum.pedirLoginNoPC(AUTH_DIR, 'ab')) {
       log('Pedido de login entregue ao vigia (a janela de login abre no PC principal).');
       await status({ state: 'running', step: 0, stepTxt: 'Login do Power BI vencido — a janela de login abriu no PC principal. Entre na conta e o BI roda de novo sozinho.', lastError: '', errorCode: 'pc_login' });
       return;

@@ -2,46 +2,36 @@ name: BI Abertos Sync
 
 # Botão "BI" do B2B Abertos/Swap/EVE: exporta a Base de Reparos do Power BI e entrega ao
 # painel como "Anexar base geral". Ver scraper/pbi_export.js.
-# Não precisa de VPN — só da sessão do Power BI logada.
-# - Com o secret PBI_SESSION (cookies do login, base64+gzip): roda num servidor do GitHub,
-#   sem depender do PC do agente ligado. Nada da sessão vai para o repositório.
-# - Sem o secret: roda no runner do PC do agente, com a sessão gravada em
-#   D:\JarvisRunner\pbi-auth (node pbi_export.js --login).
+# Não precisa de VPN nem do PC principal — só da sessão do Power BI.
+# - Roda num servidor do GitHub. Se a Microsoft pedir autenticação, o agente solicita o Microsoft
+#   Authenticator (o número aparece no painel, em qualquer aparelho).
+# - A sessão aprovada fica guardada CIFRADA no cache do Actions (chave derivada do secret PBI_SESSION)
+#   e é usada pelos dois botões. Nada da sessão vai para o repositório.
+# - Reserva: o runner do PC principal só entra se a Microsoft não liberar o login pela nuvem.
 on:
   workflow_dispatch:
 
 permissions:
   contents: write
 
-concurrency:
-  group: pbi-sync
-  cancel-in-progress: false
-
 jobs:
-  onde:
+  # hora do clique (para não disparar o Authenticator de um pedido que ficou parado na fila)
+  pedido:
     runs-on: ubuntu-latest
     outputs:
-      nuvem: ${{ steps.v.outputs.nuvem }}
-      pedido: ${{ steps.v.outputs.pedido }}
+      em: ${{ steps.v.outputs.em }}
     steps:
       - id: v
-        env:
-          S: ${{ secrets.PBI_SESSION }}
-          GH_TOKEN: ${{ github.token }}
-        # 2026-11-26: se ESTE secret já venceu (hash em data/pbi-nuvem.json, gravado pelo agente),
-        # vai direto ao PC. Quando o secret é regravado o hash muda e a nuvem volta a ser tentada.
-        run: |
-          echo "pedido=$(date +%s)" >> "$GITHUB_OUTPUT"
-          if [ -z "$S" ]; then echo "nuvem=false" >> "$GITHUB_OUTPUT"; echo "Secret PBI_SESSION ausente: rodando no PC do agente."; exit 0; fi
-          H=$(printf '%s' "$S" | sha256sum | cut -c1-16)
-          V=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/${{ github.repository }}/contents/data/pbi-nuvem.json?ref=main" 2>/dev/null | jq -r '.expiradaHash // empty' 2>/dev/null || true)
-          if [ -n "$V" ] && [ "$V" = "$H" ]; then echo "nuvem=false" >> "$GITHUB_OUTPUT"; echo "Secret PBI_SESSION já venceu: rodando direto no PC do agente."; else echo "nuvem=true" >> "$GITHUB_OUTPUT"; echo "Rodando na nuvem (secret PBI_SESSION presente)."; fi
+        run: echo "em=$(date +%s)" >> "$GITHUB_OUTPUT"
 
   nuvem:
-    needs: onde
-    if: needs.onde.outputs.nuvem == 'true'
+    needs: pedido
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    # um por vez entre BI e BI ENC: o segundo aproveita a autenticação aprovada no primeiro
+    concurrency:
+      group: pbi-sessao
+      cancel-in-progress: false
     outputs:
       fallback: ${{ steps.exp.outputs.fallback }}
     steps:
@@ -55,6 +45,12 @@ jobs:
       - name: Install Chromium
         working-directory: scraper
         run: npx playwright install --with-deps chromium
+      - name: Última sessão aprovada (cifrada)
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/pbi-cache
+          key: pbi-sessao-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: pbi-sessao-
       - name: Exportar do Power BI
         id: exp
         working-directory: scraper
@@ -63,15 +59,23 @@ jobs:
           GITHUB_REPO: ${{ github.repository }}
           GITHUB_BRANCH: main
           PBI_SESSION: ${{ secrets.PBI_SESSION }}
+          PBI_SESSAO_CACHE: ${{ runner.temp }}/pbi-cache/sessao.bin
           PBI_FALLBACK_PC: '1'
           PBI_AUTH_DIR: ${{ runner.temp }}/pbi-auth
+          PBI_PEDIDO_EM: ${{ needs.pedido.outputs.em }}
+          PBI_PRAZO_MIN: '24'
           TZ: America/Sao_Paulo
         run: node pbi_export.js
+      - name: Guardar a sessão aprovada (cifrada)
+        if: always() && steps.exp.outputs.sessao == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/pbi-cache
+          key: pbi-sessao-${{ github.run_id }}-${{ github.run_attempt }}
 
-  # 2026-11-24: roda no PC também quando a nuvem falha (ex.: sessão do PBI_SESSION expirada)
   local:
-    needs: [onde, nuvem]
-    if: always() && (needs.onde.outputs.nuvem != 'true' || needs.nuvem.result == 'failure' || needs.nuvem.outputs.fallback == 'true')
+    needs: [pedido, nuvem]
+    if: always() && needs.nuvem.outputs.fallback == 'true'
     runs-on: [self-hosted, jarvis]
     timeout-minutes: 22
     defaults:
@@ -95,5 +99,5 @@ jobs:
           GITHUB_REPO: ${{ github.repository }}
           GITHUB_BRANCH: main
           PBI_AUTH_DIR: D:\JarvisRunner\pbi-auth
-          PBI_PEDIDO_EM: ${{ needs.onde.outputs.pedido }}
+          PBI_PEDIDO_EM: ${{ needs.pedido.outputs.em }}
         run: node pbi_export.js
