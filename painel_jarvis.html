@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-11-30T13:40:00-03:00';</script>
+window.APP_BUILD_ID='2026-11-30T14:30:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
@@ -1135,6 +1135,19 @@ tbody tr.row-pending-client:hover td { background: rgba(255,149,0,.18); }
 .fap-aud-fora-tag { display:inline-block;margin-left:5px;padding:0 5px;border-radius:4px;background:var(--orange-bg,#fff4e5);color:var(--orange,#b45309);font-size:9px;font-weight:700;vertical-align:1px }
 .ab-bi-ticket { display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-size:11px;color:var(--tx);background:var(--surface);border:1px solid var(--bd2);border-radius:8px;padding:4px 8px }
 .ab-bi-ticket[hidden] { display:none }
+#panel-consumo-colab .cc-head { display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin:10px 0 12px }
+#panel-consumo-colab .cc-head h2 { margin:0;font-size:18px;color:var(--tx) }
+#panel-consumo-colab .cc-head p { margin:2px 0 0;font-size:12px;color:var(--tx3);overflow-wrap:anywhere }
+#panel-consumo-colab .cc-actions { display:flex;flex-wrap:wrap;gap:8px }
+#panel-consumo-colab .cc-actions .mop-ref-btn { margin-bottom:0 }
+#panel-consumo-colab [hidden] { display:none !important }
+#panel-consumo-colab .cc-vazio { display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;padding:36px 18px;border:1px dashed var(--bd2);border-radius:12px;color:var(--tx3);font-size:13px }
+#panel-consumo-colab .cc-vazio i { font-size:30px }
+#panel-consumo-colab .cc-vazio b { color:var(--tx);font-size:15px }
+#panel-consumo-colab .cc-vazio span { max-width:560px }
+#cc-wrap { position:relative;background:#fff;border:1px solid var(--bd);border-radius:12px;margin-bottom:12px }
+#cc-ancora { position:absolute;left:0;top:0;width:1px;height:1px;scroll-margin-top:120px }
+#cc-frame { display:block;width:100%;height:70vh;border:0;border-radius:12px;background:#fff }
 .ab-bi-ticket.enc-bi-ticket { margin-bottom:14px } /* os botões desta barra têm essa margem */
 .ab-bi-grupo { display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px }
 @media(max-width:760px) { .ab-bi-grupo { display:contents } .ab-bi-ticket { flex:1 1 100%;justify-content:center } }
@@ -7878,6 +7891,9 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
       <button class="ntab ntab-main" id="ntab-aportes" onclick="switchTab('aportes')">
         <i class="ti ti-cash"></i><span class="ntab-label"> Aportes Combustível</span>
       </button>
+      <button class="ntab ntab-main" id="ntab-consumo-colab" onclick="switchTab('consumoColab')">
+        <i class="ti ti-users"></i><span class="ntab-label"> Consumo Colaborador</span>
+      </button>
       <button class="ntab ntab-main" id="ntab-pop" onclick="switchTab('pop')">
         <i class="ti ti-map-pin"></i><span class="ntab-label"> POP</span>
       </button>
@@ -13720,6 +13736,23 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
     </div><!-- /rede-dash -->
   </div><!-- /panel-rede -->
 
+  <div class="panel" id="panel-consumo-colab">
+    <div class="cc-head">
+      <div><h2>Consumo por Colaborador</h2><p id="cc-info">Nenhum relatório anexado neste aparelho.</p></div>
+      <div class="cc-actions">
+        <button type="button" class="mop-ref-btn" onclick="document.getElementById('cc-arquivo').click()"><i class="ti ti-upload"></i> Anexar relatório (.html)</button>
+        <button type="button" class="mop-ref-btn" id="cc-remover" onclick="ccRemover()" hidden><i class="ti ti-trash"></i> Remover deste aparelho</button>
+        <input type="file" id="cc-arquivo" accept=".html,.htm,text/html" style="display:none" onchange="ccAnexar(this)">
+      </div>
+    </div>
+    <div id="cc-vazio" class="cc-vazio">
+      <i class="ti ti-users"></i>
+      <b>Anexe o relatório "Consumo por colaborador"</b>
+      <span>Use o arquivo .html exportado. Ele fica guardado só neste aparelho: não vai para o site nem para a sincronização, porque traz nomes, placas e a rotina dos colaboradores. Em outro aparelho, anexe o arquivo novamente.</span>
+    </div>
+    <div id="cc-wrap" hidden><div id="cc-ancora"></div><iframe id="cc-frame" sandbox="allow-scripts" title="Relatório de consumo por colaborador"></iframe></div>
+  </div>
+
   <div class="panel" id="panel-combustivel">
 
     <div class="fuel-page-head">
@@ -16865,14 +16898,14 @@ function _srEditSync(){
    de Horas, DSR Volante, Sobreaviso, Monitor e WhatsApp retirados do Jarvis (Preventivas POP
    também, mesmo dia) — fora das listas de painéis/abas e sem botão na navegação/Dashboard. Código e dados sincronizados
    desses painéis ficaram intactos (inacessíveis), pra permitir reativar sem perda. */
-const ALL_PANEL_KEYS=['abertosOfs','warmap','aportes','executivo','abertos','b2c','max','redirSemanal','swap','eve','encerrados','semIntervencao','prefeitura','repetidos','rede','ofs','ativacoes','pop','ampli'];
+const ALL_PANEL_KEYS=['abertosOfs','warmap','aportes','consumoColab','executivo','abertos','b2c','max','redirSemanal','swap','eve','encerrados','semIntervencao','prefeitura','repetidos','rede','ofs','ativacoes','pop','ampli'];
 const DEFAULT_VIEWER_PANELS=['executivo','abertos','b2c','swap','eve','encerrados','semIntervencao','prefeitura','repetidos','rede','ofs'];
 /* Tabs que switchTab() sabe renderizar (subconjunto de ALL_PANEL_KEYS + 'dashboard' —
    dsrVolante/sobreaviso/bancoHoras/investigacaoIp/ampli são páginas standalone, link
    direto, não trocam de aba aqui). Usado tanto pra normalizar um tab desconhecido
    quanto por defaultLandingTab() pra nunca devolver algo que switchTab() não sabe
    exibir. */
-const TAB_SWITCHABLE_KEYS=['abertosOfs','warmap','aportes','dashboard','academico','whatsapp','executivo','abertos','b2c','max','redirSemanal','swap','eve','encerrados','semIntervencao','prefeitura','rede','repetidos','ofs','ativacoes','pop'];
+const TAB_SWITCHABLE_KEYS=['abertosOfs','warmap','aportes','consumoColab','dashboard','academico','whatsapp','executivo','abertos','b2c','max','redirSemanal','swap','eve','encerrados','semIntervencao','prefeitura','rede','repetidos','ofs','ativacoes','pop'];
 const RDE_CLUSTER_KEYS=['C','I','P','N'];
 const RDE_CLUSTER_LABELS={C:'MA CAP',I:'MA INT',P:'PI',N:'NORTE'};
 function userPerms(){
@@ -16959,6 +16992,7 @@ const PANEL_NAV_MAP={
   abertosOfs:['ntab-abertos-ofs','dash-mod-abertos-ofs'],
   warmap:['ntab-warmap','dash-mod-warmap'],
   aportes:['ntab-aportes','dash-mod-aportes'],
+  consumoColab:['ntab-consumo-colab'],
   abertos:['ntab-ab','dash-mod-abertos'],
   b2c:['ntab-b2c','dash-mod-b2c'],
   max:['ntab-max','dash-mod-max'],
@@ -17922,7 +17956,7 @@ function deleteUser(username){
    já que `${PANEL_LABELS[k]}` não tinha entrada pra essas 3 chaves. Bug real, não só
    falta de nome bonito — o admin não conseguia nem saber qual painel aquele checkbox
    controlava. */
-const PANEL_LABELS={abertosOfs:'Abertos OFS',warmap:'Warmup',aportes:'Aportes Combustível',executivo:'Painel Executivo',abertos:'B2B Abertos',b2c:'B2C',max:'MAX',redirSemanal:'Redir (Semanal)',swap:'SWAP',eve:'EVE',encerrados:'B2B Encerrados',semIntervencao:'B2B S/Intervenção',prefeitura:'B2B Prefeitura',repetidos:'B2B Repetidos',rede:'Rede',ofs:'Produtividade OFS',combustivel:'Combustíveis',monitor:'Monitor',whatsapp:'WhatsApp',dsrVolante:'DSR Volante',sobreaviso:'Sobreaviso',ativacoes:'Ativações B2B',preventivas:'Agendamento de Preventivas',pop:'POP',auditMaterial:'Audit Material',saldoSap:'Saldo SAP',bancoHoras:'Banco de Horas',investigacaoIp:'Investigação de IPs',ampli:'Ampli'};
+const PANEL_LABELS={abertosOfs:'Abertos OFS',warmap:'Warmup',aportes:'Aportes Combustível',consumoColab:'Consumo por Colaborador',executivo:'Painel Executivo',abertos:'B2B Abertos',b2c:'B2C',max:'MAX',redirSemanal:'Redir (Semanal)',swap:'SWAP',eve:'EVE',encerrados:'B2B Encerrados',semIntervencao:'B2B S/Intervenção',prefeitura:'B2B Prefeitura',repetidos:'B2B Repetidos',rede:'Rede',ofs:'Produtividade OFS',combustivel:'Combustíveis',monitor:'Monitor',whatsapp:'WhatsApp',dsrVolante:'DSR Volante',sobreaviso:'Sobreaviso',ativacoes:'Ativações B2B',preventivas:'Agendamento de Preventivas',pop:'POP',auditMaterial:'Audit Material',saldoSap:'Saldo SAP',bancoHoras:'Banco de Horas',investigacaoIp:'Investigação de IPs',ampli:'Ampli'};
 let _permsEditUser='';
 function setUserPerms(username,perms){
   if(!canEdit())return;
@@ -30058,6 +30092,7 @@ function acdRenderGrade(){
 })();
 const TAB_META={
   aportes:['Aportes Combustível','Aportes e retiradas de saldo por placa'],
+  consumoColab:['Consumo por Colaborador','Relatório de consumo anexado neste aparelho'],
   dashboard:['Dashboard Executivo','Resumo operacional do ambiente B2B'],
   abertos:['B2B Abertos','Chamados ativos, SLA e acompanhamento em tempo real'],
   swap:['SWAP','Chamados direcionados ao departamento SWAP'],
@@ -30185,13 +30220,14 @@ function switchTab(tab,persist=true,skipRenderTabs=null){
   if(typeof _srEditSync==='function')_srEditSync();
   if(tab==='executivo'&&typeof mtsimInit==='function')setTimeout(()=>{const d=document.getElementById('mtsim');if(d&&d.open)mtsimInit();},0);
   if(persist)localStorage.setItem(ACTIVE_TAB_KEY,tab);
-  const isAof=tab==='abertosOfs',isWarmap=tab==='warmap',isFap=tab==='aportes',isDash=tab==='dashboard',isExec=tab==='executivo',isAb=tab==='abertos',isB2c=tab==='b2c',isSwap=tab==='swap',isEve=tab==='eve',isEnc=tab==='encerrados',isSi=tab==='semIntervencao',isPref=tab==='prefeitura',isRede=tab==='rede',isFuel=tab==='combustivel',isRep=tab==='repetidos',isMon=tab==='monitor',isWpp=tab==='whatsapp',isOfs=tab==='ofs',isAtiv=tab==='ativacoes',isPrevent=tab==='preventivas',isPop=tab==='pop',isAuditMaterial=tab==='auditMaterial',isSaldoSap=tab==='saldoSap',isMax=tab==='max',isRs=tab==='redirSemanal',isAcd=tab==='academico';
+  const isAof=tab==='abertosOfs',isWarmap=tab==='warmap',isFap=tab==='aportes',isCc=tab==='consumoColab',isDash=tab==='dashboard',isExec=tab==='executivo',isAb=tab==='abertos',isB2c=tab==='b2c',isSwap=tab==='swap',isEve=tab==='eve',isEnc=tab==='encerrados',isSi=tab==='semIntervencao',isPref=tab==='prefeitura',isRede=tab==='rede',isFuel=tab==='combustivel',isRep=tab==='repetidos',isMon=tab==='monitor',isWpp=tab==='whatsapp',isOfs=tab==='ofs',isAtiv=tab==='ativacoes',isPrevent=tab==='preventivas',isPop=tab==='pop',isAuditMaterial=tab==='auditMaterial',isSaldoSap=tab==='saldoSap',isMax=tab==='max',isRs=tab==='redirSemanal',isAcd=tab==='academico';
   document.querySelectorAll('.ntab').forEach(t=>t.classList.remove('active'));
-  const tabId='ntab-'+(isAof?'abertos-ofs':isWarmap?'warmap':isFap?'aportes':isDash?'dash':isExec?'exec':isAb?'ab':isB2c?'b2c':isSwap?'swap':isEve?'eve':isEnc?'enc':isSi?'si':isPref?'pref':isRede?'rede':isFuel?'fuel':isMon?'monitor':isWpp?'wpp':isOfs?'ofs':isAtiv?'ativacoes':isPrevent?'preventivas':isPop?'pop':isMax?'max':isRs?'redir-sem':isAcd?'academico':isAuditMaterial?'audit-material':isSaldoSap?'saldo-sap':'rep');
+  const tabId='ntab-'+(isAof?'abertos-ofs':isWarmap?'warmap':isCc?'consumo-colab':isFap?'aportes':isDash?'dash':isExec?'exec':isAb?'ab':isB2c?'b2c':isSwap?'swap':isEve?'eve':isEnc?'enc':isSi?'si':isPref?'pref':isRede?'rede':isFuel?'fuel':isMon?'monitor':isWpp?'wpp':isOfs?'ofs':isAtiv?'ativacoes':isPrevent?'preventivas':isPop?'pop':isMax?'max':isRs?'redir-sem':isAcd?'academico':isAuditMaterial?'audit-material':isSaldoSap?'saldo-sap':'rep');
   const tabEl=document.getElementById(tabId);if(tabEl)tabEl.classList.add('active');
   document.getElementById('panel-abertos-ofs').classList.toggle('active',isAof);
   document.getElementById('panel-warmap').classList.toggle('active',isWarmap);
   document.getElementById('panel-aportes').classList.toggle('active',isFap);
+  document.getElementById('panel-consumo-colab').classList.toggle('active',isCc);
   document.getElementById('panel-dashboard').classList.toggle('active',isDash);
   document.getElementById('panel-executivo').classList.toggle('active',isExec);
   document.getElementById('panel-abertos').classList.toggle('active',isAb);
@@ -30229,6 +30265,7 @@ function switchTab(tab,persist=true,skipRenderTabs=null){
   if(isAof&&!_skip('abertosOfs')&&window.aofRenderAll)aofRenderAll();
   if(isWarmap&&!_skip('warmap')&&window.warmapRenderAll)warmapRenderAll();
   if(isFap&&!_skip('aportes'))fapRenderAll();
+  if(isCc&&window.ccRender)ccRender();
   if(isFuel){if(!_skip('combustivel'))renderFuel();setTimeout(initFuelSplit,80);}
   if(isSi&&!_skip('semIntervencao'))renderAllSi();
   if(isPref&&!_skip('prefeitura'))renderAllPref();
@@ -41255,6 +41292,55 @@ function execAppendOpsReport(rede,enc,b2c,o,w){
    intacto salvo em localStorage/IndexedDB. Mover a chamada pro final do documento,
    depois que TODOS os <script>s (e portanto todas as funções/variáveis que
    applyState() referencia) já foram executados, resolve na raiz. */
+/* ═══ Consumo por Colaborador (2026-11-30) ═══
+   O relatório .html (gerado fora do Jarvis) é anexado e exibido como veio. Ele tem nomes, placas e a rotina
+   dos colaboradores: fica SÓ neste aparelho (IndexedDB) — nunca entra no repositório nem na sincronização,
+   que são públicos. Abre numa moldura isolada (sandbox: sem acesso ao Jarvis; sem rede). */
+const CC_KEY='jarvis:consumoColab:v1';
+let ccDados=null,ccCarga=null;
+function ccDocumento(html){
+  const trava='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:">';
+  /* a moldura avisa a altura do relatório e para onde ele quer rolar (clique num colaborador) */
+  const ponte='<script>(function(){var u=0;function m(){var h=Math.ceil(document.documentElement.getBoundingClientRect().height);if(Math.abs(h-u)>1){u=h;parent.postMessage({jarvisConsumo:"altura",v:h},"*")}}new ResizeObserver(m).observe(document.documentElement);addEventListener("load",m);setTimeout(m,300);Element.prototype.scrollIntoView=function(){var e=this;m();setTimeout(function(){parent.postMessage({jarvisConsumo:"rolar",v:Math.max(0,e.getBoundingClientRect().top+scrollY)},"*")},60)}})()<\/script>';
+  const d=/<head[^>]*>/i.test(html)?html.replace(/<head[^>]*>/i,m=>m+trava):trava+html;
+  const i=d.toLowerCase().lastIndexOf('</body>');
+  return i<0?d+ponte:d.slice(0,i)+ponte+d.slice(i);
+}
+window.addEventListener('message',e=>{
+  const f=document.getElementById('cc-frame');if(!f||e.source!==f.contentWindow||!e.data)return;
+  const v=Number(e.data.v);if(!(v>=0&&v<400000))return;
+  if(e.data.jarvisConsumo==='altura'&&v>100)f.style.height=v+'px';
+  else if(e.data.jarvisConsumo==='rolar'){const a=document.getElementById('cc-ancora');a.style.top=v+'px';a.scrollIntoView({behavior:'smooth',block:'start'});}
+});
+async function ccRender(){
+  if(!ccCarga)ccCarga=idbGet(CC_KEY).then(v=>{if(v&&v.html&&!ccDados)ccDados=v;}).catch(()=>{});
+  await ccCarga;
+  const f=document.getElementById('cc-frame');if(!f)return;
+  const tem=!!(ccDados&&ccDados.html);
+  document.getElementById('cc-vazio').hidden=tem;
+  document.getElementById('cc-wrap').hidden=!tem;
+  document.getElementById('cc-remover').hidden=!tem;
+  document.getElementById('cc-info').textContent=tem?ccDados.nome+' · anexado em '+new Date(ccDados.em).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})+' · guardado só neste aparelho':'Nenhum relatório anexado neste aparelho.';
+  if(!tem){f.removeAttribute('srcdoc');delete f.dataset.em;return;}
+  if(activeTab==='consumoColab'&&f.dataset.em!==ccDados.em){f.dataset.em=ccDados.em;f.style.height='70vh';f.srcdoc=ccDocumento(ccDados.html);}
+}
+async function ccAnexar(input){
+  const arq=input.files&&input.files[0];input.value='';if(!arq)return;
+  if(arq.size>15*1048576){alert('Arquivo muito grande (limite de 15 MB).');return;}
+  const html=await arq.text();
+  if(!/<html/i.test(html)||!(/var RAW\s*=/.test(html)||/Consumo por colaborador/i.test(html))){alert('Este arquivo não parece o relatório "Consumo por colaborador".');return;}
+  ccDados={html,nome:arq.name,em:new Date().toISOString()};
+  try{await idbSet(CC_KEY,ccDados);_ghToast('Relatório anexado — guardado só neste aparelho ✓','var(--green-dk)',4000);}
+  catch(_){_ghToast('Relatório aberto, mas este navegador não deixou guardar: anexe de novo ao reabrir.','#ea580c',7000);}
+  await ccRender();
+}
+async function ccRemover(){
+  if(!confirm('Remover o relatório de consumo deste aparelho?'))return;
+  ccDados=null;
+  try{await idbSet(CC_KEY,null);}catch(_){}
+  await ccRender();
+}
+window.ccRender=ccRender;
 initAuth();renderFuel();autoLoadOfsDefault();
 rdeMetaLoad();rdeMetaFill();rdeMetaUpdSub();
 encMetaLoad();encMetaFill();
