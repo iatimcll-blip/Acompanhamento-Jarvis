@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-11-30T16:10:00-03:00';</script>
+window.APP_BUILD_ID='2026-11-30T16:40:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
@@ -41607,15 +41607,53 @@ function ccRelatorio(){
 function ccDocumento(html){
   const trava='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:">';
   /* o relatório usa toda a largura da página (pedido 2026-11-30), inclusive um .html antigo com limite próprio */
-  const area='<style>html body{max-width:none!important;margin:0!important;padding:14px 16px!important}.cols{max-width:none!important}.dcols{width:max-content!important;min-width:100%!important}.dcol{flex:1 0 24px!important;width:auto!important}@media(min-width:900px){.hb{grid-template-columns:minmax(0,320px) 1fr 120px!important}}</style>';
+  const area='<style>html body{max-width:none!important;margin:0!important;padding:14px 16px!important}.cols{max-width:none!important}.dcols{width:max-content!important;min-width:100%!important}.dcol{flex:1 0 24px!important;width:auto!important}@media(min-width:900px){.hb{grid-template-columns:minmax(0,320px) 1fr 120px!important}}'
+    +'.box>h2{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;user-select:none}.box>h2::after{content:"Recolher ▴";font-size:11px;font-weight:500;color:#534AB7;border:1px solid #cfcbe8;border-radius:999px;padding:3px 11px;white-space:nowrap}'
+    +'.box>h2:hover::after{background:#f0eefb}.box.cc-rec>h2:first-child::after,.box>h2.cc-fech::after{content:"Expandir ▾"}.box.cc-rec>*:not(:first-child){display:none!important}.box.cc-rec>h2:first-child{margin-bottom:0}.cc-oculto{display:none!important}'
+    +'.cc-btn{font:inherit;font-size:12px;padding:5px 12px;border:1px solid #c9c6bb;border-radius:6px;background:#fff;color:#1f1f1e;cursor:pointer}</style>';
   /* a moldura avisa a altura do relatório e para onde ele quer rolar (clique num colaborador) */
   const ponte=area+'<script>(function(){var u=0;function m(){var h=Math.ceil(document.documentElement.getBoundingClientRect().height);if(Math.abs(h-u)>1){u=h;parent.postMessage({jarvisConsumo:"altura",v:h},"*")}}new ResizeObserver(m).observe(document.documentElement);addEventListener("load",m);setTimeout(m,300);Element.prototype.scrollIntoView=function(){var e=this;m();setTimeout(function(){parent.postMessage({jarvisConsumo:"rolar",v:Math.max(0,e.getBoundingClientRect().top+scrollY)},"*")},60)}})()<\/script>';
   const d=/<head[^>]*>/i.test(html)?html.replace(/<head[^>]*>/i,m=>m+trava):trava+html;
   const i=d.toLowerCase().lastIndexOf('</body>');
-  return i<0?d+ponte:d.slice(0,i)+ponte+d.slice(i);
+  const extra=ponte+'<script>('+ccBlocosNaMoldura.toString()+')('+JSON.stringify(ccBlocosRecolhidos()).replace(/</g,'\\u003c')+')<\/script>';
+  return i<0?d+extra:d.slice(0,i)+extra+d.slice(i);
+}
+/* ── expandir e recolher (pedido 2026-11-30) ── quais blocos ficaram recolhidos é lembrado neste aparelho
+   (só os títulos dos blocos; o detalhe de colaborador não é lembrado). */
+const CC_BLOCOS_KEY='jarvis:consumoColab:blocos';
+function ccBlocosRecolhidos(){try{const l=JSON.parse(localStorage.getItem(CC_BLOCOS_KEY)||'[]');return Array.isArray(l)?l:[];}catch(_){return[];}}
+/* roda DENTRO da moldura do relatório (o código é copiado para lá): não usar nada do Jarvis aqui */
+function ccBlocosNaMoldura(recolhidos){
+  var d=document,resumo=d.getElementById('cards');
+  /* os cartões do topo viram o bloco "Resumo" */
+  if(resumo&&!resumo.closest('.box')){var b=d.createElement('div'),t=d.createElement('h2');b.className='box';t.textContent='Resumo';resumo.parentNode.insertBefore(b,resumo);b.appendChild(t);b.appendChild(resumo);resumo.style.marginBottom='0';}
+  function titulo(box){var h=box.firstElementChild;return h&&h.tagName==='H2'?h.textContent.trim():'';}
+  function principal(h){return h===h.parentNode.firstElementChild;}
+  function marcar(){d.querySelectorAll('.box>h2').forEach(function(h){h.setAttribute('tabindex','0');h.setAttribute('role','button');h.setAttribute('aria-expanded',principal(h)?!h.parentNode.classList.contains('cc-rec'):!h.classList.contains('cc-fech'));});}
+  /* título do bloco recolhe o bloco inteiro; os subtítulos do detalhe recolhem só a própria seção */
+  function definir(h,fechar){
+    if(principal(h))h.parentNode.classList.toggle('cc-rec',fechar);
+    else{h.classList.toggle('cc-fech',fechar);for(var e=h.nextElementSibling;e&&e.tagName!=='H2';e=e.nextElementSibling)e.classList.toggle('cc-oculto',fechar);}
+  }
+  function alternar(h){definir(h,principal(h)?!h.parentNode.classList.contains('cc-rec'):!h.classList.contains('cc-fech'));marcar();guardar();}
+  function guardar(){var l=[];d.querySelectorAll('.box.cc-rec').forEach(function(x){if(x.id!=='det'&&titulo(x))l.push(titulo(x));});parent.postMessage({jarvisConsumo:'blocos',v:l},'*');}
+  d.addEventListener('click',function(e){var h=e.target.closest('.box>h2');if(h)alternar(h);});
+  d.addEventListener('keydown',function(e){if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('.box>h2')){e.preventDefault();alternar(e.target);}});
+  var barra=d.querySelector('.ctl');
+  if(barra)['Expandir tudo','Recolher tudo'].forEach(function(nome,i){var x=d.createElement('button');x.type='button';x.className='cc-btn';x.textContent=nome;x.addEventListener('click',function(){d.querySelectorAll('.box>h2').forEach(function(h){definir(h,i===1);});marcar();guardar();});barra.appendChild(x);});
+  d.querySelectorAll('.box').forEach(function(x){if(x.id!=='det'&&recolhidos.indexOf(titulo(x))>=0)x.classList.add('cc-rec');});
+  /* clicar num colaborador sempre mostra o detalhe aberto */
+  var det=d.getElementById('det');
+  if(det)new MutationObserver(function(){det.classList.remove('cc-rec');marcar();}).observe(det,{childList:true});
+  marcar();
 }
 window.addEventListener('message',e=>{
   const f=document.getElementById('cc-frame');if(!f||e.source!==f.contentWindow||!e.data)return;
+  if(e.data.jarvisConsumo==='blocos'){
+    const l=Array.isArray(e.data.v)?e.data.v.filter(x=>typeof x==='string'&&x.length<=120).slice(0,20):[];
+    try{localStorage.setItem(CC_BLOCOS_KEY,JSON.stringify(l));}catch(_){}
+    return;
+  }
   const v=Number(e.data.v);if(!(v>=0&&v<400000))return;
   if(e.data.jarvisConsumo==='altura'&&v>100)f.style.height=v+'px';
   else if(e.data.jarvisConsumo==='rolar'){const a=document.getElementById('cc-ancora');a.style.top=v+'px';a.scrollIntoView({behavior:'smooth',block:'start'});}
