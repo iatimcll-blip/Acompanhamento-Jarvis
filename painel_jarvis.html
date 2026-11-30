@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-11-30T14:50:00-03:00';</script>
+window.APP_BUILD_ID='2026-11-30T15:40:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
@@ -1145,6 +1145,26 @@ tbody tr.row-pending-client:hover td { background: rgba(255,149,0,.18); }
 #panel-consumo-colab .cc-vazio i { font-size:30px }
 #panel-consumo-colab .cc-vazio b { color:var(--tx);font-size:15px }
 #panel-consumo-colab .cc-vazio span { max-width:560px }
+#cc-mapa { position:fixed;inset:0;z-index:99990;background:rgba(0,0,0,.55);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow:auto }
+#cc-mapa .cc-box { background:var(--bg,#fff);color:var(--tx,#111);border-radius:14px;width:100%;max-width:900px;padding:18px;margin:auto;box-shadow:0 20px 60px rgba(0,0,0,.35) }
+#cc-mapa h3 { margin:0 0 4px;font-size:16px }
+#cc-mapa .cc-sub { margin:4px 0;font-size:12px;color:var(--tx3) }
+#cc-mapa .cc-grade { display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px 12px;margin:10px 0 }
+#cc-mapa .cc-grade label { display:flex;flex-direction:column;gap:3px;font-size:11px;font-weight:600;color:var(--tx2) }
+#cc-mapa select { font:inherit;font-size:12px;padding:5px 7px;border:1px solid var(--bd2);border-radius:7px;background:var(--surface);color:var(--tx);min-width:0 }
+#cc-mapa fieldset { border:1px solid var(--bd2);border-radius:8px;margin:8px 0;padding:6px 10px }
+#cc-mapa legend { font-size:11px;font-weight:700;color:var(--tx2);padding:0 4px }
+#cc-mapa .cc-op { display:inline-flex;align-items:center;gap:5px;font-size:12px;margin:2px 14px 2px 0 }
+#cc-mapa .cc-op small { color:var(--tx3) }
+#cc-mapa .cc-total { margin:10px 0 2px;font-size:13px }
+#cc-mapa .cc-aviso { margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(245,158,11,.16);font-size:12px }
+#cc-mapa .cc-amostra { overflow-x:auto;margin-top:6px }
+#cc-mapa table { width:100%;border-collapse:collapse;font-size:11px;white-space:nowrap }
+#cc-mapa th, #cc-mapa td { text-align:left;padding:4px 8px;border-bottom:1px solid var(--bd) }
+#cc-mapa .cc-botoes { display:flex;justify-content:flex-end;gap:8px;margin-top:14px;flex-wrap:wrap;position:sticky;bottom:-16px;padding:10px 0 4px;background:var(--bg,#fff) }
+#cc-mapa .cc-botoes .mop-ref-btn { margin-bottom:0 }
+#cc-mapa #cc-usar { background:var(--blue,#2563eb);color:#fff;border-color:transparent }
+#cc-mapa #cc-usar:disabled { opacity:.45;cursor:not-allowed }
 #cc-wrap { position:relative;background:#fff;border:1px solid var(--bd);border-radius:12px;margin-bottom:12px }
 #cc-ancora { position:absolute;left:0;top:0;width:1px;height:1px;scroll-margin-top:120px }
 #cc-frame { display:block;width:100%;height:70vh;border:0;border-radius:12px;background:#fff }
@@ -13740,17 +13760,187 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
     <div class="cc-head">
       <div><h2>Consumo por Colaborador</h2><p id="cc-info">Nenhum relatório anexado neste aparelho.</p></div>
       <div class="cc-actions">
-        <button type="button" class="mop-ref-btn" onclick="document.getElementById('cc-arquivo').click()"><i class="ti ti-upload"></i> Anexar relatório (.html)</button>
+        <button type="button" class="mop-ref-btn" onclick="document.getElementById('cc-csv').click()"><i class="ti ti-upload"></i> Anexar base (.csv)</button>
+        <button type="button" class="mop-ref-btn" onclick="document.getElementById('cc-arquivo').click()" title="A hierarquia GA/GO é lida do relatório Consumo por colaborador (.html)"><i class="ti ti-sitemap"></i> Anexar hierarquia (.html)</button>
         <button type="button" class="mop-ref-btn" id="cc-remover" onclick="ccRemover()" hidden><i class="ti ti-trash"></i> Remover deste aparelho</button>
-        <input type="file" id="cc-arquivo" accept=".html,.htm,text/html" style="display:none" onchange="ccAnexar(this)">
+        <input type="file" id="cc-csv" accept=".csv,.txt,text/csv" style="display:none" onchange="ccAnexarCsv(this)">
+        <input type="file" id="cc-arquivo" accept=".html,.htm,text/html" style="display:none" onchange="ccAnexarHier(this)">
       </div>
     </div>
     <div id="cc-vazio" class="cc-vazio">
       <i class="ti ti-users"></i>
-      <b>Anexe o relatório "Consumo por colaborador"</b>
-      <span>Use o arquivo .html exportado. Ele fica guardado só neste aparelho: não vai para o site nem para a sincronização, porque traz nomes, placas e a rotina dos colaboradores. Em outro aparelho, anexe o arquivo novamente.</span>
+      <b>Anexe a base de consumo em .csv</b>
+      <span>Para preencher GA e GO, anexe também uma vez o relatório "Consumo por colaborador" (.html), que traz a hierarquia.</span>
+      <span>Os dois arquivos ficam guardados só neste aparelho: não vão para o site nem para a sincronização, porque trazem nomes, placas e a rotina dos colaboradores. Em outro aparelho, anexe novamente.</span>
     </div>
     <div id="cc-wrap" hidden><div id="cc-ancora"></div><iframe id="cc-frame" sandbox="allow-scripts" title="Relatório de consumo por colaborador"></iframe></div>
+    <script type="text/plain" id="cc-modelo">
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consumo por colaborador</title>
+<style>
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1f1f1e;max-width:1180px;margin:0 auto;padding:20px;font-size:14px;line-height:1.45}
+h1{font-size:22px;font-weight:500;margin:0 0 4px}h2{font-size:15px;font-weight:500;margin:0 0 6px}
+.lead{color:#6b6a66;margin:0 0 14px}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;background:#f4f3ee;border-radius:8px;padding:10px 12px;margin:0 0 14px}
+.ctl label{display:flex;gap:6px;align-items:center;color:#6b6a66}
+select,input{font:inherit;padding:5px 8px;border:1px solid #c9c6bb;border-radius:6px;background:#fff;color:#1f1f1e}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 14px}
+.card{background:#f4f3ee;border-radius:8px;padding:12px}.card small{display:block;color:#6b6a66;font-size:12px}.card b{font-size:20px;font-weight:500;font-variant-numeric:tabular-nums}
+.box{border:1px solid #e3e1da;border-radius:10px;padding:12px 14px;margin:0 0 14px}
+.note{color:#6b6a66;font-size:12px;margin:2px 0 8px}
+.hb{display:grid;grid-template-columns:minmax(0,230px) 1fr 110px;gap:8px;align-items:center;font-size:12px;padding:3px 0;cursor:pointer}
+.hb>div:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{background:#f4f3ee;border-radius:3px;height:12px}.bar i{display:block;height:12px;border-radius:3px;background:#534AB7}
+.hb:hover .bar i{background:#3C3489}
+.x{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+th{text-align:left;color:#6b6a66;font-weight:400;border-bottom:1px solid #c9c6bb;padding:6px;white-space:nowrap;background:#fff}
+td{border-bottom:1px solid #e3e1da;padding:6px;white-space:nowrap}
+.r{text-align:right}
+tr.pick{cursor:pointer}tr.pick:hover td{background:#f4f3ee}
+.ex{display:none}.ex.on{display:block}
+.cols{display:flex;align-items:flex-end;gap:6px;height:150px;padding:18px 0 22px}
+.cb{flex:1;min-width:30px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative}
+.cb i{display:block;width:100%;background:#534AB7;border-radius:3px 3px 0 0}
+.cb em{position:absolute;top:-2px;font-size:11px;font-style:normal;white-space:nowrap}
+.cb span{position:absolute;bottom:-20px;font-size:11px;color:#6b6a66;white-space:nowrap}
+.empty{color:#6b6a66;padding:16px;text-align:center}
+details{color:#6b6a66;font-size:12px;margin-top:10px}
+.dx{overflow-x:auto;padding-bottom:4px}
+.dcols{display:flex;align-items:flex-end;gap:3px;height:140px;padding:18px 0 26px;min-width:max-content}
+.dcol{width:24px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative}
+.dcol i{display:block;width:100%;background:#534AB7;border-radius:2px 2px 0 0}
+.dcol em{position:absolute;top:-2px;font-size:10px;font-style:normal;white-space:nowrap}
+.dcol span{position:absolute;bottom:-24px;font-size:10px;color:#6b6a66;white-space:nowrap;text-align:center}
+.st{position:sticky;left:0;background:#fff;z-index:1;min-width:200px}
+thead th small{font-weight:400;color:#8a887f}
+</style>
+</head>
+<body>
+<h1>Consumo por colaborador</h1>
+<p class="lead" id="lead"></p>
+<div class="ctl">
+<label>Período <select id="per"></select></label>
+<label>De <input type="date" id="di"></label>
+<label>Até <input type="date" id="df"></label>
+<label>Buscar <input id="q" placeholder="nome do colaborador"></label>
+</div>
+<div class="cards" id="cards"></div>
+<div class="box">
+<h2>Valor usado por colaborador (20 maiores)</h2>
+<p class="note">Clique em um colaborador para ver o detalhe das compras dele.</p>
+<div id="chart"></div>
+</div>
+<div class="box">
+<h2>Todos os colaboradores</h2>
+<p class="note">Do maior para o menor valor. km/L e R$/km usam só compras com km informado. Clique em uma linha para o detalhe.</p>
+<div class="x"><table>
+<thead><tr><th>Colaborador</th><th>GA</th><th>GO / VP</th><th class="r">Valor</th><th class="r">Part.</th><th class="r">Compras</th><th class="r">Litros</th><th class="r">R$/L</th><th class="r">km/L</th><th class="r">R$/km</th><th class="r">Veículos</th><th class="r">% sem CC</th></tr></thead>
+<tbody id="tb"></tbody>
+</table></div>
+</div>
+<div class="box">
+<h2>Consumo por semana de cada colaborador</h2>
+<p class="note" id="wnote"></p>
+<div class="x"><table>
+<thead><tr id="wtr"></tr></thead>
+<tbody id="wtb"></tbody>
+</table></div>
+</div>
+<div class="box">
+<h2>Consumo por dia</h2>
+<p class="note">Valor de todos os colaboradores em cada dia do período, sem filtro de busca.</p>
+<div class="dx" id="dchart"></div>
+</div>
+<div class="box">
+<h2>Consumo por dia de cada colaborador</h2>
+<p class="note">Uma linha por colaborador e uma coluna por dia. Células vazias não tiveram compra. A primeira coluna fica fixa ao rolar para o lado.</p>
+<div class="dx"><table>
+<thead><tr id="dtr"></tr></thead>
+<tbody id="dtb"></tbody>
+</table></div>
+</div>
+<div class="box ex" id="det"></div>
+<details><summary>Definições</summary>
+<p id="defs"></p>
+</details>
+<script>
+var DADOS=__CC_DADOS__,RAW=DADOS.raw;
+var $=function(i){return document.getElementById(i)};
+var F=function(v,d){return (v||0).toLocaleString('pt-BR',{minimumFractionDigits:d||0,maximumFractionDigits:d||0})};
+var BRL=function(v){return 'R$ '+F(v,2)},BRL0=function(v){return 'R$ '+F(v,0)};
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function ini(d){return d.slice(8,10)+'/'+d.slice(5,7)}
+function dt(i){return new Date(i+'T12:00:00Z')}
+function iso(d){return d.toISOString().slice(0,10)}
+function soma(i,n){var d=dt(i);d.setUTCDate(d.getUTCDate()+n);return iso(d)}
+function segunda(i){return soma(i,-((dt(i).getUTCDay()+6)%7))}
+function cicloDe(i){var d=dt(i);if(d.getUTCDate()<15)d.setUTCMonth(d.getUTCMonth()-1,15);else d.setUTCDate(15);return iso(d)}
+function fimCiclo(a){var d=dt(a);d.setUTCMonth(d.getUTCMonth()+1,14);return iso(d)}
+RAW.sort(function(a,b){return a[1]<b[1]?-1:a[1]>b[1]?1:0});
+var DMIN=RAW[0][1],DMAX=RAW[RAW.length-1][1];
+var SEMANA=['dom','seg','ter','qua','qui','sex','sáb'],DY=[],WK=[],CY=[];
+for(var x=DMIN;x<=DMAX;x=soma(x,1)){
+DY.push({k:x,s:ini(x),w:SEMANA[dt(x).getUTCDay()]});
+var w=segunda(x);if(!WK.length||WK[WK.length-1].k!==w)WK.push({k:w,s:ini(w),p:(w<DMIN||soma(w,6)>DMAX)?'parcial':''});
+var c=cicloDe(x);if(!CY.length||CY[CY.length-1].a!==c)CY.push({a:c,b:fimCiclo(c),l:ini(c)+' a '+ini(fimCiclo(c))});
+}
+$('per').innerHTML='<option value="all">Todo o período</option>'+CY.map(function(c){return'<option value="'+c.a+'">Ciclo '+c.l+'</option>'}).join('')+'<option value="cu">Período à escolha</option>';
+$('wnote').textContent='Semanas começam na segunda-feira. As marcadas como parcial não estão inteiras na base, que vai de '+ini(DMIN)+' a '+ini(DMAX)+'. Células com a intensidade mais forte têm maior valor.';
+$('defs').textContent=DADOS.nota;
+function ciclo(v){return CY.filter(function(c){return c.a===v})[0]}
+function inPer(d){var p=$('per').value;if(p==='all')return true;var c=ciclo(p),a=c?c.a:($('di').value||'0000'),b=c?c.b:($('df').value||'9999');return d>=a&&d<=b}
+function agg(){var M=Object.create(null),T=0;RAW.forEach(function(r){if(!inPer(r[1]))return;var p=M[r[0]]||(M[r[0]]={n:r[0],v:0,c:0,l:0,km:0,lk:0,vk:0,scc:0,dias:{},pl:Object.create(null),ci:{},pos:Object.create(null),ga:r[14],go:r[13],rows:[],sw:{},sd:{}});
+p.v+=r[8];p.c++;p.l+=r[9];if(r[11]===1){p.km+=r[10];p.lk+=r[9];p.vk+=r[8]}if(r[7]==='Sem CC')p.scc++;p.dias[r[1]]=1;
+var q=p.pl[r[2]]||(p.pl[r[2]]={pl:r[2],ve:r[3],v:0,c:0,l:0,km:0,lk:0});q.v+=r[8];q.c++;q.l+=r[9];if(r[11]===1){q.km+=r[10];q.lk+=r[9]}
+var k=cicloDe(r[1]),s=segunda(r[1]);p.ci[k]=(p.ci[k]||0)+r[8];p.pos[r[6]]=(p.pos[r[6]]||0)+r[8];p.sw[s]=(p.sw[s]||0)+r[8];p.sd[r[1]]=(p.sd[r[1]]||0)+r[8];p.rows.push(r);T+=r[8]});
+var L=Object.keys(M).map(function(k){var p=M[k];p.nv=Object.keys(p.pl).length;p.nd=Object.keys(p.dias).length;return p});L.forEach(function(p){p.part=T?p.v/T:0});L.sort(function(a,b){return b.v-a.v});return{L:L,T:T}}
+function row(p){return '<tr class="pick" data-n="'+esc(p.n)+'"><td>'+esc(p.n)+'</td><td>'+esc(p.ga)+'</td><td>'+esc(p.go)+'</td><td class="r">'+BRL0(p.v)+'</td><td class="r">'+F(p.part*100,1)+'%</td><td class="r">'+F(p.c)+'</td><td class="r">'+(p.l?F(p.l,0):'—')+'</td><td class="r">'+(p.l?BRL(p.v/p.l):'—')+'</td><td class="r">'+(p.km&&p.lk?F(p.km/p.lk,1):'—')+'</td><td class="r">'+(p.km?BRL(p.vk/p.km):'—')+'</td><td class="r">'+F(p.nv)+'</td><td class="r">'+F(p.scc/p.c*100,0)+'%</td></tr>'}
+function render(){var A=agg(),L=A.L,T=A.T,q=$('q').value.trim().toLowerCase();var V=L.filter(function(p){return !q||p.n.toLowerCase().indexOf(q)>=0});
+var d=$('per').value,cc=ciclo(d);var lab=d==='all'?'todo o período':cc?'ciclo '+cc.l:'período de '+ini($('di').value||DMIN)+' a '+ini($('df').value||DMAX);
+$('lead').textContent='Valor usado por '+F(L.length)+' colaboradores em '+lab+'.';
+var top=L[0];$('cards').innerHTML=[['Consumo aprovado',BRL0(T),F(L.reduce(function(s,p){return s+p.c},0))+' compras'],['Colaboradores com compra',F(L.length),'no período'],['Média por colaborador',BRL0(L.length?T/L.length:0),'valor ÷ colaboradores'],['Maior consumo',top?top.n:'—',top?BRL0(top.v)+' ('+F(top.part*100,1)+'%)':'']].map(function(c){return'<div class="card"><small>'+c[0]+'</small><b>'+esc(c[1])+'</b><small>'+c[2]+'</small></div>'}).join('');
+var C=V.slice(0,20),mx=C.length?C[0].v:1;$('chart').innerHTML=C.length?C.map(function(p){return'<div class="hb" data-n="'+esc(p.n)+'"><div title="'+esc(p.n)+'">'+esc(p.n)+'</div><div class="bar"><i style="width:'+(p.v/mx*100)+'%"></i></div><div class="r">'+BRL0(p.v)+'</div></div>'}).join(''):'<div class="empty">Nenhum colaborador encontrado.</div>';
+$('tb').innerHTML=V.map(row).join('')||'<tr><td colspan="12" class="empty">Nenhum colaborador encontrado.</td></tr>';
+var mxw=0;V.forEach(function(p){WK.forEach(function(w){mxw=Math.max(mxw,p.sw[w.k]||0)})});
+var DT={};L.forEach(function(p){Object.keys(p.sd).forEach(function(k){DT[k]=(DT[k]||0)+p.sd[k]})});
+var dmax=1;DY.forEach(function(d){dmax=Math.max(dmax,DT[d.k]||0)});
+$('dchart').innerHTML='<div class="dcols">'+DY.map(function(d){var v=DT[d.k]||0;return'<div class="dcol" title="'+d.s+' ('+d.w+'): '+BRL0(v)+'"><em>'+(v?F(v):'')+'</em><i style="height:'+(v/dmax*100)+'%"></i><span>'+d.s+'</span></div>'}).join('')+'</div>';
+var dmx=0;V.forEach(function(p){DY.forEach(function(d){dmx=Math.max(dmx,p.sd[d.k]||0)})});
+$('dtr').innerHTML='<th class="st">Colaborador</th><th>GO / VP</th>'+DY.map(function(d){return'<th class="r">'+d.s+'<br><small>'+d.w+'</small></th>'}).join('')+'<th class="r">Total</th>';
+$('dtb').innerHTML=V.map(function(p){return'<tr class="pick" data-n="'+esc(p.n)+'"><td class="st">'+esc(p.n)+'</td><td>'+esc(p.go)+'</td>'+DY.map(function(d){var x=p.sd[d.k]||0;var a=dmx?(x/dmx*0.55):0;return'<td class="r" style="background:rgba(83,74,183,'+a.toFixed(3)+')">'+(x?F(x):'')+'</td>'}).join('')+'<td class="r"><b>'+BRL0(p.v)+'</b></td></tr>'}).join('')||'<tr><td colspan="40" class="empty">Nenhum colaborador encontrado.</td></tr>';
+$('wtr').innerHTML='<th>Colaborador</th><th>GO / VP</th>'+WK.map(function(w){return'<th class="r">'+w.s+(w.p?'<br><small>parcial</small>':'')+'</th>'}).join('')+'<th class="r">Total</th>';
+$('wtb').innerHTML=V.map(function(p){return'<tr class="pick" data-n="'+esc(p.n)+'"><td>'+esc(p.n)+'</td><td>'+esc(p.go)+'</td>'+WK.map(function(w){var x=p.sw[w.k]||0;var a=mxw?(x/mxw*0.55):0;return'<td class="r" style="background:rgba(83,74,183,'+a.toFixed(3)+')">'+(x?BRL0(x):'—')+'</td>'}).join('')+'<td class="r"><b>'+BRL0(p.v)+'</b></td></tr>'}).join('')||'<tr><td colspan="40" class="empty">Nenhum colaborador encontrado.</td></tr>';
+}
+function show(n){var A=agg(),p=A.L.filter(function(x){return x.n===n})[0];if(!p)return;var rs=p.rows.slice().sort(function(a,b){return a[1]<b[1]?-1:1});
+var cm=1;CY.forEach(function(c){cm=Math.max(cm,p.ci[c.a]||0)});var cmw=1;WK.forEach(function(w){cmw=Math.max(cmw,p.sw[w.k]||0)});var dm=1;DY.forEach(function(d){dm=Math.max(dm,p.sd[d.k]||0)});
+var pls=Object.keys(p.pl).map(function(k){return p.pl[k]}).sort(function(a,b){return b.v-a.v});var ps=Object.keys(p.pos).map(function(k){return{n:k,v:p.pos[k]}}).sort(function(a,b){return b.v-a.v}).slice(0,8);
+var cols=function(lab,v,m){return'<div class="cb"><em>'+BRL0(v)+'</em><i style="height:'+(v/m*100)+'%"></i><span>'+lab+'</span></div>'};
+$('det').innerHTML='<h2>'+esc(p.n)+'</h2><p class="note">GA: '+esc(p.ga)+' · GO / VP: '+esc(p.go)+'</p>'
++'<div class="cards">'+[['Valor',BRL0(p.v),F(p.part*100,1)+'% do total'],['Compras',F(p.c),F(p.nd)+' dias com compra'],['Litros',p.l?F(p.l,0):'—',p.l?'R$ '+F(p.v/p.l,2)+' por litro':'litros não informados'],['km/L',p.km&&p.lk?F(p.km/p.lk,1):'—','compras com km informado'],['R$/km',p.km?BRL(p.vk/p.km):'—','valor ÷ km'],['Veículos',F(p.nv),F(p.scc)+' sem centro de custo']].map(function(c){return'<div class="card"><small>'+c[0]+'</small><b>'+c[1]+'</b><small>'+c[2]+'</small></div>'}).join('')+'</div>'
++'<h2>Valor por dia</h2><div class="dx"><div class="dcols">'+DY.map(function(d){var v=p.sd[d.k]||0;return'<div class="dcol" title="'+d.s+': '+BRL0(v)+'"><em>'+(v?F(v):'')+'</em><i style="height:'+(v/dm*100)+'%"></i><span>'+d.s+'</span></div>'}).join('')+'</div></div>'
++'<h2 style="margin-top:22px">Valor por semana</h2><div class="x"><div class="cols" style="max-width:720px">'+WK.map(function(w){return cols('sem '+w.s+(w.p?' (parcial)':''),p.sw[w.k]||0,cmw)}).join('')+'</div></div>'
++'<h2 style="margin-top:22px">Valor por ciclo</h2><div class="x"><div class="cols" style="max-width:480px">'+CY.map(function(c){return cols(c.l,p.ci[c.a]||0,cm)}).join('')+'</div></div>'
++'<h2 style="margin-top:22px">Veículos usados</h2><div class="x"><table><thead><tr><th>Placa</th><th>Veículo</th><th class="r">Compras</th><th class="r">Litros</th><th class="r">Valor</th><th class="r">km/L</th></tr></thead><tbody>'
++pls.map(function(v){return'<tr><td>'+esc(v.pl)+'</td><td>'+esc(v.ve)+'</td><td class="r">'+F(v.c)+'</td><td class="r">'+(v.l?F(v.l,0):'—')+'</td><td class="r">'+BRL0(v.v)+'</td><td class="r">'+(v.km&&v.lk?F(v.km/v.lk,1):'—')+'</td></tr>'}).join('')+'</tbody></table></div>'
++'<h2 style="margin-top:16px">Postos onde abasteceu</h2><div class="x"><table><thead><tr><th>Posto</th><th class="r">Valor</th></tr></thead><tbody>'+ps.map(function(x){return'<tr><td>'+esc(x.n)+'</td><td class="r">'+BRL0(x.v)+'</td></tr>'}).join('')+'</tbody></table></div>'
++'<h2 style="margin-top:16px">Todas as compras</h2><div class="x"><table><thead><tr><th>Data</th><th>Placa</th><th>Posto</th><th class="r">Litros</th><th class="r">Valor</th><th>Centro de custo</th></tr></thead><tbody>'
++rs.map(function(r){return'<tr><td>'+ini(r[1])+'</td><td>'+esc(r[2])+'</td><td>'+esc(r[6])+'</td><td class="r">'+(r[9]?F(r[9],2):'—')+'</td><td class="r">'+BRL(r[8])+'</td><td>'+esc(r[7])+'</td></tr>'}).join('')+'</tbody></table></div>';
+$('det').className='box ex on';if($('det').scrollIntoView)$('det').scrollIntoView({behavior:'smooth',block:'start'})}
+document.addEventListener('click',function(e){var t=e.target.closest('[data-n]');if(t)show(t.getAttribute('data-n'))});
+$('per').addEventListener('change',function(){var v=$('per').value,c=ciclo(v);if(c){$('di').value=c.a;$('df').value=c.b}else if(v==='all'){$('di').value=DMIN;$('df').value=DMAX}$('det').className='box ex';render()});
+['di','df'].forEach(function(id){$(id).addEventListener('change',function(){$('per').value='cu';render()})});
+$('q').addEventListener('input',render);
+$('di').value=DMIN;$('df').value=DMAX;
+render();
+<\/script>
+</body>
+</html>
+    </script>
   </div>
 
   <div class="panel" id="panel-combustivel">
@@ -30092,7 +30282,7 @@ function acdRenderGrade(){
 })();
 const TAB_META={
   aportes:['Aportes Combustível','Aportes e retiradas de saldo por placa'],
-  consumoColab:['Consumo por Colaborador','Relatório de consumo anexado neste aparelho'],
+  consumoColab:['Consumo por Colaborador','Base de consumo (.csv) anexada neste aparelho'],
   dashboard:['Dashboard Executivo','Resumo operacional do ambiente B2B'],
   abertos:['B2B Abertos','Chamados ativos, SLA e acompanhamento em tempo real'],
   swap:['SWAP','Chamados direcionados ao departamento SWAP'],
@@ -41293,11 +41483,127 @@ function execAppendOpsReport(rede,enc,b2c,o,w){
    depois que TODOS os <script>s (e portanto todas as funções/variáveis que
    applyState() referencia) já foram executados, resolve na raiz. */
 /* ═══ Consumo por Colaborador (2026-11-30) ═══
-   O relatório .html (gerado fora do Jarvis) é anexado e exibido como veio. Ele tem nomes, placas e a rotina
-   dos colaboradores: fica SÓ neste aparelho (IndexedDB) — nunca entra no repositório nem na sincronização,
-   que são públicos. Abre numa moldura isolada (sandbox: sem acesso ao Jarvis; sem rede). */
-const CC_KEY='jarvis:consumoColab:v1';
-let ccDados=null,ccCarga=null;
+   Base em .csv (pedido do usuário: "a base a ser anexada deverá ser em .csv"). Ao anexar, a pessoa confere
+   quais colunas o painel reconheceu e o que entra na conta. A hierarquia GA/GO é a MESMA do relatório .html
+   anexado ("usar a mesma hierarquia do HTML"). O relatório é montado com o modelo #cc-modelo.
+   Base e hierarquia têm nomes, placas e rotina dos colaboradores: ficam SÓ neste aparelho (IndexedDB) —
+   nunca no repositório nem na sincronização, que são públicos. A tela abre numa moldura isolada (sandbox:
+   sem acesso ao Jarvis; sem rede). */
+const CC_KEY='jarvis:consumoColab:v1',CC_HIER_KEY='jarvis:consumoColab:hier:v1';
+let ccDados=null,ccHier=null,ccCarga=null;
+const CC_CAMPOS=[
+  ['nome','Condutor *',['motorista','condutor','nome do motorista','nome do condutor','nome motorista','colaborador','nome do colaborador','nome do portador','portador']],
+  ['data','Data (e hora) *',['data/hora','data e hora','data da transacao','data transacao','data/hora da transacao','data/hora transacao','data hora transacao','data do abastecimento','data da compra','data']],
+  ['valor','Valor *',['valor','valor da transacao','valor transacao','valor total','valor (r$)','valor da compra','valor do abastecimento','valor abastecimento']],
+  ['litros','Litros',['litros','quantidade de litros','qtd litros','qtde litros','qtd de litros','qtde de litros','litragem','volume','quantidade (l)','quantidade']],
+  ['km','Km rodados desde o abastecimento anterior',['km rodado','km rodados','km percorrido','km percorridos','distancia percorrida','quilometragem rodada','km']],
+  ['hodometro','Hodômetro (se não houver km rodados)',['hodometro','odometro','km atual','hodometro informado','quilometragem']],
+  ['placa','Placa',['placa do veiculo','placa','placa veiculo']],
+  ['veiculo','Veículo / modelo',['nome do veiculo','modelo do veiculo','veiculo','modelo','descricao do veiculo']],
+  ['categoria','Categoria / frota',['categoria do veiculo','categoria','tipo de frota','frota','tipo do veiculo']],
+  ['cidade','Cidade',['cidade do estabelecimento','cidade estabelecimento','cidade','municipio']],
+  ['posto','Posto / estabelecimento',['nome do estabelecimento','estabelecimento','nome fantasia','nome do posto','posto','razao social do estabelecimento','razao social']],
+  ['cc','Centro de custo',['centro de custo','centro de custos','descricao centro de custo','centro custo','c. custo']],
+  ['tipo','Tipo de transação',['tipo de transacao','tipo transacao','tipo da transacao','tipo de operacao']],
+  ['status','Situação / status',['status da transacao','status','situacao da transacao','situacao']],
+  ['base','Base',['base','codigo base','codigo da base','codigo da base alelo','grupo base']]
+];
+const CC_FILTROS=[['tipo','Tipos de transação que entram na conta',/compra|abastec/,/estorn|cancel/],
+  ['status','Situações que entram na conta',/aprov|confirm|efetiv|conclu|autoriz|^ok$/,/nao |negad|reprov|recus|cancel|estorn|pendent/],
+  ['base','Bases que entram na conta',/./,/$^/]];
+function ccN(s){return String(s==null?'':s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();}
+
+/* ── leitura do CSV ── */
+function ccParse(texto){
+  const p=texto.indexOf('\n'),l1=p<0?texto:texto.slice(0,p);
+  const linhas=l1.split('\t').length>Math.max(l1.split(';').length,l1.split(',').length)
+    ?texto.split(/\r?\n/).filter(x=>x.trim()).map(x=>x.split('\t')):fapAudParseCsv(texto);
+  return linhas.map(r=>r.map(c=>String(c).trim().replace(/^="(.*)"$/,'$1').replace(/^=(?=[0-9A-Za-z])/,'')));
+}
+/* quais colunas casam com cada campo: nome igual (na ordem de preferência) e, depois, "começa com" */
+function ccReconhecer(cab){
+  const n=cab.map(ccN),mapa={},usadas=new Set();
+  for(const passo of [0,1])for(const[campo,,nomes]of CC_CAMPOS){
+    if(mapa[campo]!==undefined)continue;
+    for(const a of nomes){
+      if(passo&&a.length<8)continue;
+      const i=n.findIndex((h,k)=>!usadas.has(k)&&(passo?h.startsWith(a):h===a));
+      if(i>=0){mapa[campo]=i;usadas.add(i);break;}
+    }
+  }
+  return mapa;
+}
+/* o cabeçalho pode vir depois de linhas de título: vale a linha que casa com mais campos */
+function ccCabecalho(linhas){
+  let melhor=0,nota=0;
+  linhas.slice(0,15).forEach((r,i)=>{const q=Object.keys(ccReconhecer(r)).length;if(q>nota){nota=q;melhor=i;}});
+  return melhor;
+}
+/* número em pt-BR (1.234,56) ou com ponto decimal (1234.56), decidido pela coluna inteira */
+function ccLeitorNumero(valores,decimais3){
+  const limpos=valores.map(v=>String(v||'').replace(/[^\d.,-]/g,'')).filter(Boolean);
+  const virgula=limpos.some(v=>/,\d{1,4}$/.test(v)&&!/,\d{3}\.\d/.test(v));
+  const pontoDecimal=!virgula&&(decimais3||limpos.some(v=>/\.(\d{1,2}|\d{4,})$/.test(v)));
+  return v=>{
+    let s=String(v||'').replace(/[^\d.,-]/g,'');if(!s)return NaN;
+    if(virgula)s=s.replace(/\./g,'').replace(',','.');
+    else if(pontoDecimal)s=s.replace(/,/g,'');
+    else s=s.replace(/[.,]/g,'');
+    return parseFloat(s);
+  };
+}
+function ccFrota(categoria,veiculo){
+  const s=ccN(categoria)||ccN(typeof fapCategoriaPorModelo==='function'?fapCategoriaPorModelo(veiculo):'');
+  return s.includes('leve')?'Frota leve':s.includes('pesad')?'Frota pesada':/gerador|equip/.test(s)?'Equipamentos':s.includes('medio')?'Frota média':String(categoria||'').trim();
+}
+/* aplica as colunas e os filtros escolhidos; devolve as compras e o motivo do que ficou de fora */
+function ccConverter(csv,mapa,sel){
+  const col=c=>mapa[c]===undefined?-1:mapa[c];
+  const pega=(r,c)=>col(c)<0?'':String(r[col(c)]||'').trim();
+  const num=(c,d3)=>col(c)<0?()=>NaN:ccLeitorNumero(csv.linhas.map(r=>r[col(c)]),d3);
+  const nValor=num('valor'),nLitros=num('litros',true),nKm=num('km'),nHod=num('hodometro');
+  const raw=[],fora={},sai=m=>{fora[m]=(fora[m]||0)+1;};
+  csv.linhas.forEach(r=>{
+    if(sel.flags&&csv.flags&&(ccN(r[csv.flags[0]])!=='sim'||ccN(r[csv.flags[1]])!=='sim')){sai('Compra/Aprovada diferente de Sim');return;}
+    for(const[c]of CC_FILTROS){if(col(c)>=0&&sel[c]&&!sel[c].has(pega(r,c))){sai(c==='tipo'?'outro tipo de transação':c==='status'?'outra situação':'outra base');return;}}
+    const nome=pega(r,'nome'),data=fapAudDataIso(pega(r,'data')),valor=nValor(pega(r,'valor'));
+    if(!nome||!data){sai('sem condutor ou sem data válida');return;}
+    if(!(valor>0)){sai('valor vazio, zero ou negativo');return;}
+    const litros=nLitros(pega(r,'litros')),km=nKm(pega(r,'km')),veic=pega(r,'veiculo');
+    raw.push({r:[nome,data.slice(0,10),pega(r,'placa').toUpperCase(),veic,ccFrota(pega(r,'categoria'),veic),pega(r,'cidade'),pega(r,'posto')||'(sem posto informado)',pega(r,'cc')||'Sem CC',
+      Math.round(valor*100)/100,litros>0?Math.round(litros*1000)/1000:0,km>0?Math.round(km):0],h:data,hod:nHod(pega(r,'hodometro'))});
+  });
+  if(col('km')<0&&col('hodometro')>=0){
+    /* km rodados = diferença do hodômetro para o abastecimento anterior da mesma placa */
+    const ant=new Map();
+    raw.slice().sort((a,b)=>a.h<b.h?-1:1).forEach(x=>{if(!x.r[2]||!(x.hod>0))return;const d=x.hod-ant.get(x.r[2]);if(d>0&&d<=3000)x.r[10]=Math.round(d);ant.set(x.r[2],x.hod);});
+  }
+  return{raw:raw.map(x=>x.r),fora};
+}
+
+/* ── hierarquia (a do relatório .html) ── */
+function ccHierDoHtml(html){
+  const m=String(html||'').match(/var RAW\s*=\s*(\[\[[\s\S]*?\]\]);/);if(!m)return null;
+  let R;try{R=JSON.parse(m[1]);}catch(_){return null;}
+  const mapa={};R.forEach(r=>{const k=ccN(r&&r[0]);if(k&&r.length>=15)mapa[k]=[r[0],r[14],r[13]];});
+  return Object.keys(mapa).length?mapa:null;
+}
+/* nome igual; ou nome cortado pela origem (~35 caracteres) quando só um candidato serve */
+function ccAchar(nome){
+  if(!ccHier)return null;
+  const k=ccN(nome),m=ccHier.mapa;if(m[k])return m[k];
+  if(k.length<28)return null;
+  const c=Object.keys(m).filter(x=>x.length>=28&&(x.startsWith(k)||k.startsWith(x)));
+  return c.length===1?m[c[0]]:null;
+}
+
+/* ── relatório ── */
+function ccRelatorio(){
+  const raw=ccDados.raw.map(r=>{const h=ccAchar(r[0]);return[h?h[0]:fapNomeProprio(r[0]),...r.slice(1),r[10]>0?1:0,0,h?h[2]:'Sem hierarquia',h?h[1]:'Sem hierarquia'];});
+  const nota='Valor = compras consideradas da base '+ccDados.nome+', no período escolhido (filtros escolhidos ao anexar). Colaborador = condutor do cartão. GA e GO conforme o relatório .html de hierarquia anexado; quem não consta nele aparece como Sem hierarquia. Os ciclos vão do dia 15 ao dia 14. As semanas começam na segunda-feira. km/L e R$/km usam só compras com km informado.';
+  const json=JSON.stringify({raw,nota}).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
+  return document.getElementById('cc-modelo').textContent.trim().replace(/<\\\/script>/g,'<\/script>').replace('__CC_DADOS__',()=>json);
+}
 function ccDocumento(html){
   const trava='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:">';
   /* a moldura avisa a altura do relatório e para onde ele quer rolar (clique num colaborador) */
@@ -41312,32 +41618,142 @@ window.addEventListener('message',e=>{
   if(e.data.jarvisConsumo==='altura'&&v>100)f.style.height=v+'px';
   else if(e.data.jarvisConsumo==='rolar'){const a=document.getElementById('cc-ancora');a.style.top=v+'px';a.scrollIntoView({behavior:'smooth',block:'start'});}
 });
+function ccCarregar(){
+  if(!ccCarga)ccCarga=(async()=>{
+    try{const d=await idbGet(CC_KEY),h=await idbGet(CC_HIER_KEY);if(!ccDados&&d&&(d.html||d.raw))ccDados=d;if(!ccHier&&h&&h.mapa)ccHier=h;}catch(_){}
+    /* quem já tinha o .html anexado (versão anterior) aproveita a hierarquia dele */
+    if(!ccHier&&ccDados&&ccDados.html){const m=ccHierDoHtml(ccDados.html);if(m){ccHier={nome:ccDados.nome,em:ccDados.em,mapa:m};try{await idbSet(CC_HIER_KEY,ccHier);}catch(_){}}}
+  })();
+  return ccCarga;
+}
 async function ccRender(){
-  if(!ccCarga)ccCarga=idbGet(CC_KEY).then(v=>{if(v&&v.html&&!ccDados)ccDados=v;}).catch(()=>{});
-  await ccCarga;
+  await ccCarregar();
   const f=document.getElementById('cc-frame');if(!f)return;
-  const tem=!!(ccDados&&ccDados.html);
+  const tem=!!(ccDados&&(ccDados.html||ccDados.raw));
   document.getElementById('cc-vazio').hidden=tem;
   document.getElementById('cc-wrap').hidden=!tem;
-  document.getElementById('cc-remover').hidden=!tem;
-  document.getElementById('cc-info').textContent=tem?ccDados.nome+' · anexado em '+new Date(ccDados.em).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})+' · guardado só neste aparelho':'Nenhum relatório anexado neste aparelho.';
+  document.getElementById('cc-remover').hidden=!(tem||ccHier);
+  const quando=x=>new Date(x).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'});
+  const hier=ccHier?'hierarquia de '+Object.keys(ccHier.mapa).length+' colaboradores ('+ccHier.nome+')':'sem hierarquia: anexe o relatório .html';
+  let info='Nenhuma base anexada neste aparelho.'+(ccHier?' Já há '+hier+'.':'');
+  if(tem&&ccDados.raw){
+    const semH=new Set(ccDados.raw.filter(r=>!ccAchar(r[0])).map(r=>ccN(r[0]))).size;
+    info=ccDados.nome+' · base anexada em '+quando(ccDados.em)+' · '+ccDados.raw.length.toLocaleString('pt-BR')+' compras · '+hier+(ccHier&&semH?' · '+semH+' colaborador(es) da base sem hierarquia':'')+' · guardado só neste aparelho';
+  }else if(tem)info=ccDados.nome+' · relatório anexado em '+quando(ccDados.em)+' · para atualizar os números, anexe a base .csv · guardado só neste aparelho';
+  document.getElementById('cc-info').textContent=info;
   if(!tem){f.removeAttribute('srcdoc');delete f.dataset.em;return;}
-  if(activeTab==='consumoColab'&&f.dataset.em!==ccDados.em){f.dataset.em=ccDados.em;f.style.height='70vh';f.srcdoc=ccDocumento(ccDados.html);}
+  const chave=ccDados.em+'|'+(ccDados.raw&&ccHier?ccHier.em:'');
+  if(activeTab==='consumoColab'&&f.dataset.em!==chave){f.dataset.em=chave;f.style.height='70vh';f.srcdoc=ccDocumento(ccDados.raw?ccRelatorio():ccDados.html);}
 }
-async function ccAnexar(input){
+async function ccGuardar(chave,valor){
+  try{await idbSet(chave,valor);return true;}
+  catch(_){_ghToast('Não foi possível guardar neste navegador: vale só até fechar a página.','#ea580c',7000);return false;}
+}
+
+/* ── anexar ── */
+async function ccAnexarHier(input){
   const arq=input.files&&input.files[0];input.value='';if(!arq)return;
   if(arq.size>15*1048576){alert('Arquivo muito grande (limite de 15 MB).');return;}
-  const html=await arq.text();
-  if(!/<html/i.test(html)||!(/var RAW\s*=/.test(html)||/Consumo por colaborador/i.test(html))){alert('Este arquivo não parece o relatório "Consumo por colaborador".');return;}
-  ccDados={html,nome:arq.name,em:new Date().toISOString()};
-  try{await idbSet(CC_KEY,ccDados);_ghToast('Relatório anexado — guardado só neste aparelho ✓','var(--green-dk)',4000);}
-  catch(_){_ghToast('Relatório aberto, mas este navegador não deixou guardar: anexe de novo ao reabrir.','#ea580c',7000);}
+  await ccCarregar();
+  const html=await arq.text(),mapa=/<html/i.test(html)?ccHierDoHtml(html):null;
+  if(!mapa){alert('Este arquivo não parece o relatório "Consumo por colaborador" (.html): não encontrei a hierarquia nele.');return;}
+  ccHier={nome:arq.name,em:new Date().toISOString(),mapa};
+  let ok=await ccGuardar(CC_HIER_KEY,ccHier);
+  /* sem base .csv ainda: mostra o próprio relatório */
+  if(!ccDados||!ccDados.raw){ccDados={html,nome:arq.name,em:ccHier.em};ok=await ccGuardar(CC_KEY,ccDados)&&ok;}
+  if(ok)_ghToast('Hierarquia carregada ('+Object.keys(mapa).length+' colaboradores) — guardada só neste aparelho ✓','var(--green-dk)',4500);
   await ccRender();
 }
+async function ccAnexarCsv(input){
+  const arq=input.files&&input.files[0];input.value='';if(!arq)return;
+  if(!/\.(csv|txt)$/i.test(arq.name)){alert('A base precisa ser um arquivo .csv.');return;}
+  if(arq.size>30*1048576){alert('Arquivo muito grande (limite de 30 MB).');return;}
+  await ccCarregar();
+  const buf=await arq.arrayBuffer();
+  let texto=new TextDecoder('utf-8').decode(buf);
+  if((texto.match(/\ufffd/g)||[]).length)texto=new TextDecoder('windows-1252').decode(buf);
+  const linhas=ccParse(texto.replace(/^\ufeff/,''));
+  if(linhas.length<2){alert('Arquivo vazio ou em formato inesperado.');return;}
+  const ic=ccCabecalho(linhas),cab=linhas[ic];
+  if(cab.length<2){alert('Não consegui separar as colunas deste arquivo (esperado .csv com ; , ou tabulação).');return;}
+  const idx=n=>cab.findIndex(h=>ccN(h)===n),fl=[idx('compra'),idx('aprovada')];
+  const csv={nome:arq.name,cab,linhas:linhas.slice(ic+1),flags:fl[0]>=0&&fl[1]>=0?fl:null};
+  const mapa=ccReconhecer(cab);
+  /* repete as colunas escolhidas na última vez, quando o arquivo tem os mesmos nomes */
+  const conf=ccConfAnterior(cab),antes=conf&&conf.colunas;
+  if(antes)for(const[c]of CC_CAMPOS){if(antes[c]===null)delete mapa[c];else if(antes[c]){const i=cab.indexOf(antes[c]);if(i>=0)mapa[c]=i;}}
+  ccDialogo(csv,mapa);
+}
+/* escolhas da última vez valem só para arquivo com exatamente as mesmas colunas */
+const ccConfAnterior=cab=>ccDados&&ccDados.conf&&ccDados.conf.cab===cab.join('|')?ccDados.conf:null;
+function ccDialogo(csv,mapa){
+  const velho=document.getElementById('cc-mapa');if(velho)velho.remove();
+  const sel={flags:!!csv.flags};
+  const valores=c=>{const m=new Map();csv.linhas.forEach(r=>{const v=String(r[mapa[c]]||'').trim();m.set(v,(m.get(v)||0)+1);});return[...m.entries()].sort((a,b)=>b[1]-a[1]);};
+  const padrao=c=>{
+    if(mapa[c]===undefined){sel[c]=null;return;}
+    const[,,sim,nao]=CC_FILTROS.find(f=>f[0]===c),vs=valores(c).map(x=>x[0]);
+    const conf=ccConfAnterior(csv.cab),antes=conf&&conf.filtros&&conf.filtros[c];
+    let m=antes?vs.filter(v=>antes.includes(v)):[];
+    if(!m.length)m=vs.filter(v=>sim.test(ccN(v))&&!nao.test(ccN(v)));
+    sel[c]=new Set(m.length?m:vs);
+  };
+  CC_FILTROS.forEach(f=>padrao(f[0]));
+  const ov=document.createElement('div');ov.id='cc-mapa';
+  ov.innerHTML='<div class="cc-box" role="dialog" aria-modal="true" aria-label="Conferir a base .csv"><h3>Conferir a base .csv</h3><p class="cc-sub">'+eh(csv.nome)+' · '+csv.linhas.length.toLocaleString('pt-BR')+' linhas. Confira o que o painel reconheceu; campos com * são obrigatórios.</p>'
+    +'<div class="cc-grade">'+CC_CAMPOS.map(([c,rotulo])=>'<label>'+eh(rotulo)+'<select data-campo="'+c+'"><option value="">(não usar)</option>'+csv.cab.map((h,i)=>'<option value="'+i+'"'+(mapa[c]===i?' selected':'')+'>'+eh(h||'coluna '+(i+1))+'</option>').join('')+'</select></label>').join('')+'</div>'
+    +'<div id="cc-filtros"></div><div id="cc-previa"></div><div class="cc-botoes"><button type="button" class="mop-ref-btn" id="cc-cancelar">Cancelar</button><button type="button" class="mop-ref-btn" id="cc-usar">Usar esta base</button></div></div>';
+  document.body.appendChild(ov);
+  const q=s=>ov.querySelector(s);
+  let res={raw:[],fora:{}};
+  const filtros=()=>{
+    let h=csv.flags?'<label class="cc-op"><input type="checkbox" data-flags'+(sel.flags?' checked':'')+'> Só linhas com Compra = Sim e Aprovada = Sim</label>':'';
+    CC_FILTROS.forEach(([c,titulo])=>{
+      if(!sel[c])return;const vs=valores(c);
+      if(vs.length>40){h+='<p class="cc-sub">'+eh(titulo)+': a coluna tem '+vs.length+' valores diferentes; todos entram.</p>';sel[c]=null;return;}
+      h+='<fieldset><legend>'+eh(titulo)+'</legend>'+vs.map(([v,n],i)=>'<label class="cc-op"><input type="checkbox" data-filtro="'+c+'" data-i="'+i+'"'+(sel[c].has(v)?' checked':'')+'> '+eh(v||'(vazio)')+' <small>'+n.toLocaleString('pt-BR')+'</small></label>').join('')+'</fieldset>';
+    });
+    q('#cc-filtros').innerHTML=h;
+  };
+  const previa=()=>{
+    const faltam=['nome','data','valor'].filter(c=>mapa[c]===undefined);
+    res=faltam.length?{raw:[],fora:{}}:ccConverter(csv,mapa,sel);
+    const R=res.raw,total=R.reduce((s,r)=>s+r[8],0),datas=R.map(r=>r[1]).sort(),nomes=new Set(R.map(r=>ccN(r[0]))),semH=ccHier?new Set(R.filter(r=>!ccAchar(r[0])).map(r=>ccN(r[0]))).size:0;
+    const fora=Object.entries(res.fora).map(([m,n])=>n.toLocaleString('pt-BR')+' ('+m+')').join(', ');
+    let h;
+    if(faltam.length)h='<p class="cc-aviso">Escolha a coluna de: '+faltam.map(c=>c==='nome'?'Condutor':c==='data'?'Data':'Valor').join(', ')+'.</p>';
+    else if(!R.length)h='<p class="cc-aviso">Nenhuma compra entra com estas escolhas.'+(fora?' Ficaram de fora: '+eh(fora)+'.':'')+'</p>';
+    else h='<p class="cc-total"><b>'+R.length.toLocaleString('pt-BR')+' compras · R$ '+total.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+'</b> · '+nomes.size+' colaboradores · de '+fapFmtDate(datas[0])+' a '+fapFmtDate(datas[datas.length-1])+'</p>'
+      +(fora?'<p class="cc-sub">De fora: '+eh(fora)+'.</p>':'')
+      +(!ccHier?'<p class="cc-aviso">Sem hierarquia neste aparelho: anexe também o relatório .html para preencher GA e GO.</p>':semH?'<p class="cc-sub">'+semH+' colaborador(es) sem hierarquia no .html.</p>':'')
+      +'<div class="cc-amostra"><table><thead><tr><th>Condutor</th><th>Data</th><th>Placa</th><th>Valor</th><th>Litros</th><th>Km</th><th>Posto</th></tr></thead><tbody>'+R.slice(0,4).map(r=>'<tr><td>'+eh(r[0])+'</td><td>'+fapFmtDate(r[1])+'</td><td>'+eh(r[2])+'</td><td>'+r[8].toLocaleString('pt-BR',{minimumFractionDigits:2})+'</td><td>'+(r[9]?r[9].toLocaleString('pt-BR'):'—')+'</td><td>'+(r[10]?r[10].toLocaleString('pt-BR'):'—')+'</td><td>'+eh(r[6])+'</td></tr>').join('')+'</tbody></table></div>';
+    q('#cc-previa').innerHTML=h;
+    q('#cc-usar').disabled=!R.length;
+  };
+  ov.addEventListener('change',e=>{
+    const t=e.target;
+    if(t.dataset.campo){if(t.value==='')delete mapa[t.dataset.campo];else mapa[t.dataset.campo]=Number(t.value);if(CC_FILTROS.some(f=>f[0]===t.dataset.campo)){padrao(t.dataset.campo);filtros();}}
+    else if(t.hasAttribute('data-flags'))sel.flags=t.checked;
+    else if(t.dataset.filtro){const v=valores(t.dataset.filtro)[Number(t.dataset.i)][0];if(t.checked)sel[t.dataset.filtro].add(v);else sel[t.dataset.filtro].delete(v);}
+    previa();
+  });
+  q('#cc-cancelar').onclick=()=>ov.remove();
+  q('#cc-usar').onclick=async()=>{
+    if(!res.raw.length)return;
+    const colunas={},escolha={};
+    CC_CAMPOS.forEach(([c])=>{colunas[c]=mapa[c]===undefined?null:csv.cab[mapa[c]];});
+    CC_FILTROS.forEach(([c])=>{if(sel[c])escolha[c]=[...sel[c]];});
+    ov.remove();
+    ccDados={nome:csv.nome,em:new Date().toISOString(),raw:res.raw,conf:{cab:csv.cab.join('|'),colunas,filtros:escolha}};
+    if(await ccGuardar(CC_KEY,ccDados))_ghToast('Base anexada: '+res.raw.length.toLocaleString('pt-BR')+' compras — guardada só neste aparelho ✓','var(--green-dk)',4500);
+    await ccRender();
+  };
+  filtros();previa();
+}
 async function ccRemover(){
-  if(!confirm('Remover o relatório de consumo deste aparelho?'))return;
-  ccDados=null;
-  try{await idbSet(CC_KEY,null);}catch(_){}
+  if(!confirm('Remover a base e a hierarquia de consumo deste aparelho?'))return;
+  ccDados=null;ccHier=null;
+  try{await idbSet(CC_KEY,null);await idbSet(CC_HIER_KEY,null);}catch(_){}
   await ccRender();
 }
 window.ccRender=ccRender;
