@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-11-30T22:30:00-03:00';</script>
+window.APP_BUILD_ID='2026-11-30T23:20:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
@@ -28888,6 +28888,9 @@ function _ofsSimRatio(a,b){
   return 1-_ofsLevenshtein(a,b)/maxLen;
 }
 const OFS_FUZZY_CUTOFF=0.85;
+/* código de OS/ID nunca leva texto livre: os comentários da OS trazem endereço, telefone e
+   e-mail de cliente, e a base vai para a sincronização (repositório público) */
+function ofsCodigo(v){const s=String(v==null?'':v).trim();return s.length>60||/[@\r\n]/.test(s)?'':s;}
 function _ofsKnownNameKeys(){
   return[...new Set([...Object.keys(OFS_NAME_ALIASES),...Object.values(OFS_NAME_ALIASES).map(normN),...OFS_UF_NAMES.MA.map(normN),...OFS_UF_NAMES.PA.map(normN),...ofsTecCustom.map(t=>normN(t.nome))])];
 }
@@ -28965,7 +28968,7 @@ function ofsNormalizeRow(r){
   const tecnico=canonicTec(String(r.tecnico||r.Recurso||r['Técnico']||'').trim());
   if(!isOfsRegisteredTec(tecnico))return null;
   const status=ofsStatusKey(r.status||r['Status da Atividade']||'');
-  return{...r,tecnico,status,uf:getOfsUF(tecnico),grupo:getOfsGrupo(tecnico)};
+  return{...r,tecnico,status,uf:getOfsUF(tecnico),grupo:getOfsGrupo(tecnico),ordemServico:ofsCodigo(r.ordemServico),os:ofsCodigo(r.os),idOrdemServico:ofsCodigo(r.idOrdemServico)};
 }
 /* Performance (bug "travamento a cada informação salva", 2026-10-12): ofsNormalizeRow
    faz casamento aproximado (Levenshtein) do nome do técnico contra todo o cadastro e
@@ -28990,7 +28993,7 @@ function ofsSanitizeRows(rows){
     const rawSt=r.status||r['Status da Atividade']||'';
     let status=stMemo.get(rawSt);
     if(status===undefined){status=ofsStatusKey(rawSt);stMemo.set(rawSt,status);}
-    return{...r,tecnico:m.tecnico,status,uf:m.uf,grupo:m.grupo};
+    return{...r,tecnico:m.tecnico,status,uf:m.uf,grupo:m.grupo,ordemServico:ofsCodigo(r.ordemServico),os:ofsCodigo(r.os),idOrdemServico:ofsCodigo(r.idOrdemServico)};
   };
   return ofsDedupeRows((Array.isArray(rows)?rows:[]).map(norm).filter(Boolean));
 }
@@ -29266,12 +29269,19 @@ function ofsReadRows(raw,fname){
     const stRaw=String(r['Status da Atividade']||r['Status']||r['STATUS']||r['status']||r['Situação']||r['SITUACAO']||vals[7]||'').trim();
     const dtPrimary=ofsPrimaryDateValue(r,vals);
     const dtFallback=ofsFallbackDateValue(r,vals);
-    const ordemServico=String(r['Ordem de Serviço']||r['OS']||r['os']||vals[28]||vals[27]||'').trim();
-    const idOrdemServico=String(r['ID da Ordem de Serviço']||vals[44]||vals[43]||'').trim();
+    /* pela posição só quando o arquivo não tem a coluna: com ela vazia, a posição ao lado é
+       "Comentários Gerais" */
+    const temOs=['Ordem de Serviço','OS','os'].some(k=>k in r),temId='ID da Ordem de Serviço' in r;
+    const ordemServico=ofsCodigo(r['Ordem de Serviço']||r['OS']||r['os']||(temOs?'':vals[28]||vals[27]));
+    const idOrdemServico=ofsCodigo(r['ID da Ordem de Serviço']||(temId?'':vals[44]||vals[43]));
     if(!tecRaw||isOfsWeekday(tecRaw)||isOfsExcluded(tipo,stRaw))continue;
     let tecnico=nomes.get(tecRaw);
     if(tecnico===undefined){tecnico=canonicTec(tecRaw);nomes.set(tecRaw,tecnico);}
     if(!isOfsRegisteredTec(tecnico))continue;
+    /* nome só parecido (nem idêntico nem apelido conhecido) vale apenas se a atividade for no
+       estado do técnico: há pessoas de outros estados com nome quase igual */
+    const cru=normN(tecRaw.replace(/_\d+$/,'')),ufTec=getOfsUF(tecnico);
+    if(cru!==normN(tecnico)&&!OFS_NAME_ALIASES[cru]&&ufTec!=='ND'&&('Estado' in r||'UF' in r)&&String(r['Estado']||r['UF']||'').trim().toUpperCase()!==ufTec)continue;
     const rowFileDt=ofsDateFromFilename(r['Arquivo_Origem']||r['Arquivo Origem']||r['sourceFile']||fname)||fileDt;
     const dt=ofsParseDateValue(dtPrimary,rowFileDt)||ofsParseDateValue(dtFallback,rowFileDt)||rowFileDt;
     const dtStr=ofsDateToStr(dt);
@@ -29293,27 +29303,32 @@ function applyOfsRows(out,fname,opts={}){
   const tsEl=document.getElementById('ts-ofs');if(tsEl)tsEl.textContent='Anexado '+_uat;
   saveState();if(!/\(padrão\)/i.test(String(fname||'')))autoSyncAfterBaseUpload('OFS');updateCentralStatus();updateClearBtns();
 }
+/* mesma atividade em dias diferentes: vale o registro do dia mais recente, em qualquer ordem de
+   seleção (o seletor entrega por nome do arquivo: 01/11 vinha antes de 20/10) */
+function ofsJuntar(map,r){const k=ofsRowKey(r),a=map.get(k);if(!a||String(r.dtStr||'')>=String(a.dtStr||''))map.set(k,r);}
 async function procOfsFiles(parsedFiles){
   _ofsTecDisp.clear();
   const files=parsedFiles.filter(f=>f&&f.raw).sort((a,b)=>(ofsIsMasterFile(b)?1:0)-(ofsIsMasterFile(a)?1:0));
   if(!files.length)return;
   const masterFile=files.find(ofsIsMasterFile)||null;
   const csvFiles=files.filter(ofsIsCsvFile);
-  /* regra existente: com planilha .xlsx a base é substituída; só com .csv, acumula na atual */
-  const baseRows=masterFile?[]:ofsRows.slice();
-  const map=new Map();
-  baseRows.forEach(r=>map.set(ofsRowKey(r),r));
   let imported=0;
-  const labels=[],semRegistro=[];
-  files.forEach(file=>{
+  const labels=[],semRegistro=[],lidos=[];
+  for(const [i,file] of files.entries()){
+    /* muitos arquivos: mostra o andamento e devolve a vez à tela entre um e outro */
+    if(files.length>3){_ghToast(`Lendo arquivo ${i+1} de ${files.length}…`,'var(--blue)',60000);await new Promise(r=>setTimeout(r,0));}
     let rows;
     try{rows=ofsReadRows(file.raw,file.name);}catch(e){throw new Error(file.name+': '+e.message);}
     imported+=rows.length;
     if(!rows.length)semRegistro.push(file.name);
-    rows.forEach(r=>map.set(ofsRowKey(r),r));
+    lidos.push(rows);
     labels.push(file.name);
-  });
+  }
   if(!imported)throw new Error('Nenhum registro produtivo de técnico cadastrado em: '+semRegistro.join(', ')+'. Verifique o cadastro de técnicos OFS e se os arquivos têm Recurso, Data, Tipo de Atividade e Status da Atividade.');
+  /* regra existente: com planilha .xlsx a base é substituída; só com .csv, acumula na atual */
+  const map=new Map();
+  if(!masterFile)ofsRows.forEach(r=>ofsJuntar(map,r));
+  lidos.forEach(rows=>rows.forEach(r=>ofsJuntar(map,r)));
   const out=[...map.values()];
   const name=labels.length===1?labels[0]:`${labels.length} arquivos OFS`;
   let aviso=`${out.length} registros (${imported} lidos de ${files.length} arquivo${files.length>1?'s':''})`;
