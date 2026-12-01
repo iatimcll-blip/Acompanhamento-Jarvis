@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-01T10:44:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-01T11:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
@@ -30001,11 +30001,15 @@ const OFS_GRUPO_BTN_ID={'GIGA+ MA':'GIGA_MA','SLN MA':'SLN_MA','SLN PA':'SLN_PA'
 function ofsSetUF(uf){
   if(!uf||uf==='all')ofsFilter.uf=[];
   else ofsFilter.uf=ofsFilter.uf.includes(uf)?ofsFilter.uf.filter(v=>v!==uf):[...ofsFilter.uf,uf];
+  /* grupo sem ninguém nas UFs marcadas deixaria a tela vazia: sai o filtro de grupo */
+  if(ofsFilter.uf.length&&ofsFilter.grupo.length&&!ofsRegisteredTecRecords().some(t=>ofsFilter.uf.includes(t.uf)&&ofsFilter.grupo.includes(t.grupo)))ofsFilter.grupo=[];
   renderOfs();saveOfsState();
 }
+/* um grupo por vez: o botão mostra somente os técnicos dele; clicar de novo volta a mostrar todos
+   (pedido de 01/12/2026: "SLN MA" traz só o Maranhão, "SLN PA" só o Pará) */
 function ofsSetGrupo(g){
   if(!g||g==='all')ofsFilter.grupo=[];
-  else ofsFilter.grupo=ofsFilter.grupo.includes(g)?ofsFilter.grupo.filter(v=>v!==g):[...ofsFilter.grupo,g];
+  else{ofsFilter.grupo=ofsFilter.grupo.length===1&&ofsFilter.grupo[0]===g?[]:[g];ofsFilter.uf=[];}
   renderOfs();saveOfsState();
 }
 function ofsApplyDateFilter(){
@@ -30021,7 +30025,7 @@ function renderOfs(){
   empty.style.display='none';dash.style.display='';
   document.getElementById('ofs-fname').textContent=ofsMeta.fname||'';
   {const el=document.getElementById('ofs-resumo'),com=new Set(ofsRows.map(r=>r.tecnico));
-   const sem=ofsRegisteredTecRecords().map(t=>t.nome).filter(n=>!com.has(n));
+   const sem=ofsPresTecnicos().map(t=>t.nome).filter(n=>!com.has(n));
    const t=[ofsMeta.resumo||'',sem.length?`Sem informações nas bases: ${sem.join(', ')}`:''].filter(Boolean).join(' · ');
    el.textContent=t;el.style.display=t?'':'none';el.style.color=sem.length||t.includes('sem registros')?'var(--orange)':'var(--tx3)';}
   ofsConferirBase();
@@ -30036,8 +30040,8 @@ function renderOfs(){
   {const b=document.getElementById('ofs-gp-all');if(b)b.classList.toggle('active',!ofsFilter.grupo.length);}
   Object.entries(OFS_GRUPO_BTN_ID).forEach(([g,id])=>{const btn=document.getElementById('ofs-gp-'+id);if(btn)btn.classList.toggle('active',ofsFilter.grupo.includes(g));});
   // Show technician counts per group on filter buttons
-  {const allTecs=new Map();ofsRows.forEach(r=>{if(!allTecs.has(r.tecnico))allTecs.set(r.tecnico,r.grupo);});
-  const gCount={};OFS_GRUPOS.forEach(g=>gCount[g]=0);allTecs.forEach(g=>{gCount[g]=(gCount[g]||0)+1;});
+  {const gCount={},mops=userAllowedMops();
+  ofsRegisteredTecRecords().forEach(t=>{if(!mops||mops.includes(t.grupo))gCount[t.grupo]=(gCount[t.grupo]||0)+1;});
   OFS_GRUPOS.forEach(g=>{const btn=document.getElementById('ofs-gp-'+OFS_GRUPO_BTN_ID[g]);if(btn)btn.textContent=`${g} (${gCount[g]||0})`;});}
   // Populate month select
   {const months=[...new Set(ofsRows.filter(r=>r.dtStr).map(r=>r.dtStr.slice(0,7)))].sort();
