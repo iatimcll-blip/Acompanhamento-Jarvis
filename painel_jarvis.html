@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-01T07:19:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-01T09:10:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
@@ -14678,7 +14678,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
     <div id="ofs-empty" class="empty">
       <div class="empty-icon"><i class="ti ti-chart-bar"></i></div>
       <h2 id="ofs-empty-title">Produtividade OFS</h2>
-      <p id="ofs-empty-msg">Anexe as bases do OFS (.csv ou .xlsx, vários de uma vez) e adicione os técnicos. O painel busca nas bases anexadas as informações de cada um.</p>
+      <p id="ofs-empty-msg">Anexe as bases do OFS (.csv ou .xlsx, vários de uma vez) e adicione os técnicos. O painel busca nas bases anexadas as informações de cada um, somente do PA e do MA.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
         <button type="button" class="empty-btn admin-only" onclick="ofsAnexarArquivos()" data-up="ofs" style="background:#f97316;color:#fff;border-color:#f97316" id="ofs-empty-btn"><i class="ti ti-files" style="font-size:14px"></i> Anexar arquivos (vários de uma vez)</button>
         <button type="button" class="empty-btn admin-only" onclick="openOfsTecModal()" id="ofs-empty-tec"><i class="ti ti-user-plus" style="font-size:14px"></i> Adicionar técnicos</button>
@@ -14688,7 +14688,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
       <div class="ofs-hrow">
         <div>
           <div class="ofs-htitle">Produtividade <span>OFS</span></div>
-          <div class="ofs-hsub">Produtividade por data da atividade · Exclui Almoço e Checklist · <span id="ofs-fname" style="color:var(--tx2)"></span></div>
+          <div class="ofs-hsub">Produtividade por data da atividade · Somente PA e MA · Exclui Almoço e Checklist · <span id="ofs-fname" style="color:var(--tx2)"></span></div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <div class="ofs-period"><span class="ofs-period dot"></span>Período&nbsp;<b id="ofs-periodo"></b></div>
@@ -29073,7 +29073,46 @@ function ofsSanitizeRows(rows){
   return ofsDedupeRows((Array.isArray(rows)?rows:[]).map(norm).filter(Boolean));
 }
 
-/* ── base anexada (todos os técnicos), somente neste aparelho ── */
+/* ── UF das atividades: das bases anexadas entram somente PA e MA (pedido de 01/12/2026) ── */
+const OFS_UFS=['MA','PA'],OFS_UF_MARCA='MA,PA';
+const OFS_UF_OUTRAS=/^(AC|AL|AP|AM|BA|CE|DF|ES|GO|MT|MS|MG|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)(?![A-Z])/;
+/* vale a coluna Estado; vazia ou preenchida com outra coisa (rua, porta da OLT), vale o CEP e depois
+   a Área de Trabalho. 'XX' = fora do PA/MA ou sem como saber */
+function ofsUfAtividade(estado,cep,area){
+  const txt=v=>String(v==null?'':v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
+  const e=txt(estado);
+  if(/^(MA|MARANHAO|MARANAO)(?![A-Z])/.test(e))return'MA';
+  if(/^(PA(?![A-Z])|PARA$)/.test(e))return'PA';
+  if(OFS_UF_OUTRAS.test(e))return'XX';
+  const d=String(cep==null?'':cep).replace(/\D/g,'');
+  if(d.length===8){const p=+d.slice(0,5);return p>=65000&&p<=65999?'MA':p>=66000&&p<=68899?'PA':'XX';}
+  const a=txt(area).match(/-\s*(MA|PA)\s*-/);
+  return a?a[1]:'XX';
+}
+/* separa o que é do PA/MA (arquivo sem coluna de Estado nem CEP não tem como ser recortado e entra);
+   do que é de fora, guarda só o de técnico cadastrado: é o que pode estar no painel */
+function ofsSepararUf(linhas){
+  const dentro=[],fora=[],ufs=new Map(),cad=new Map();let nFora=0;
+  for(const l of linhas){
+    let e=l.estado;
+    if(e!==null){e=ufs.get(l.estado);if(e===undefined){e=ofsUfAtividade(l.estado);ufs.set(l.estado,e);}}
+    if(e===null||OFS_UFS.includes(e)){dentro.push(e===l.estado?l:{...l,estado:e});continue;}
+    nFora++;
+    let c=cad.get(l.tec);if(c===undefined){c=!!ofsTecDe(l.tec);cad.set(l.tec,c);}
+    if(c)fora.push(l);
+  }
+  return{dentro,fora,nFora};
+}
+function ofsLinhaChave(l){return ofsRowKey({idOrdemServico:l.idOrdemServico,ordemServico:l.ordemServico,tecnico:l.tec,dtStr:l.dtStr,tipo:l.tipo,status:l.status});}
+/* tira do painel as atividades que só aparecem fora do PA/MA */
+function ofsTirarDeFora(rows,dentro,fora){
+  const sai=new Set(fora.map(ofsLinhaChave));
+  if(!sai.size)return rows;
+  for(const l of dentro)sai.delete(ofsLinhaChave(l));
+  return rows.filter(r=>!sai.has(ofsRowKey(r)));
+}
+
+/* ── base anexada (todos os técnicos do PA e do MA), somente neste aparelho ── */
 let _ofsBase=null,_ofsBaseInfo,_ofsNomes=null,_ofsNomesAt='';
 /* depois de uma limpeza ou substituição, base mais antiga guardada aqui não vale mais */
 function ofsBaseValida(at){return !!at&&at>=String((ofsMeta&&ofsMeta.baseDesde)||'');}
@@ -29097,6 +29136,11 @@ function ofsBaseCompactar(linhas,at){
   return{ger:OFS_GERACAO,at,nomes,tipos,estados,arqs,linhas:comp};
 }
 function ofsBaseLinhas(b){return b.linhas.map(l=>({tec:b.nomes[l[0]],tipo:b.tipos[l[1]],status:l[2],dtStr:l[3],estado:b.estados[l[4]],ordemServico:l[5],idOrdemServico:l[6],sourceFile:b.arqs[l[7]],sourceRow:l[8],abertura:l[9]||'',fechamento:l[10]||''}));}
+function ofsBaseResumo(linhas,at){
+  const nomes=new Set();let de='',ate='';
+  for(const l of linhas){nomes.add(normN(l.tec));if(l.dtStr){if(!de||l.dtStr<de)de=l.dtStr;if(l.dtStr>ate)ate=l.dtStr;}}
+  return{ger:OFS_GERACAO,at,atividades:linhas.length,tecnicos:nomes.size,de,ate,uf:OFS_UF_MARCA};
+}
 async function ofsBaseGravar(base,info){
   _ofsBase=base;_ofsBaseInfo=info;_ofsNomesAt='';
   try{await idbSet(OFS_BASE_KEY,base);await idbSet(OFS_BASE_INFO_KEY,info);}
@@ -29110,7 +29154,7 @@ async function ofsBaseRecuperarInfo(){
   if(ofsBaseAqui())return;
   try{
     const i=await idbGet(OFS_BASE_INFO_KEY);
-    if(i&&i.ger===OFS_GERACAO&&ofsBaseValida(i.at)){_ofsBaseInfo=i;if(activeTab==='ofs')renderOfs();updateClearBtns();}
+    if(i&&i.ger===OFS_GERACAO&&ofsBaseValida(i.at)){_ofsBaseInfo=i;if(activeTab==='ofs')renderOfs();updateClearBtns();ofsConferirUf();}
   }catch(e){console.warn('OFS: resumo da base indisponível:',e);}
 }
 async function ofsBaseApagar(){
@@ -29147,11 +29191,16 @@ function ofsRebuscarDepois(){clearTimeout(_ofsRebT);_ofsRebT=setTimeout(()=>ofsR
 /* busca na base deste aparelho as informações dos técnicos cadastrados e soma ao que já está no painel */
 async function ofsRebuscar(){
   if(!canEdit('ofs'))return false;
-  const base=await ofsBaseCarregar();if(!base||!ofsRegisteredTecRecords().length)return false;
+  let base=await ofsBaseCarregar();if(!base)return false;
+  /* base guardada antes do recorte por UF: fica só PA e MA, e o que era de fora sai do painel */
+  const sep=ofsBaseAqui().uf===OFS_UF_MARCA?null:ofsSepararUf(ofsBaseLinhas(base));
+  if(sep){base=ofsBaseCompactar(sep.dentro,base.at);await ofsBaseGravar(base,ofsBaseResumo(sep.dentro,base.at));}
+  const ficam=sep?ofsTirarDeFora(ofsRows,sep.dentro,sep.fora):ofsRows;
+  if(!ofsRegisteredTecRecords().length)return false;
   /* no empate de dia decide a base, para o resultado não depender da ordem em que os técnicos foram
      cadastrados — salvo se o painel veio de uma base mais nova, anexada em outro aparelho */
   const map=new Map(),achadas=ofsBuscarNaBase(ofsBaseLinhas(base)),baseManda=base.at>=String(ofsMeta.baseAt||'');
-  (baseManda?[ofsRows,achadas]:[achadas,ofsRows]).forEach(l=>l.forEach(r=>ofsJuntar(map,r)));
+  (baseManda?[ficam,achadas]:[achadas,ficam]).forEach(l=>l.forEach(r=>ofsJuntar(map,r)));
   const novo=ofsSanitizeRows([...map.values()]);
   if(ofsAssinatura(novo)===ofsAssinatura(ofsRows))return false;
   ofsRows=novo;
@@ -29165,9 +29214,16 @@ function ofsPeriodoTodo(){
   ofsFilter.dtStart=d[0]||'';ofsFilter.dtEnd=d[d.length-1]||'';ofsFilter.months=[];ofsFilter.weeks=[];
 }
 function ofsAtualizarContador(){const nb=document.getElementById('nb-ofs');if(nb){const n=slnOfsRows().length;nb.textContent=n;nb.style.display=n?'':'none';}}
+let _ofsUfFeita='';
+/* base anexada antes do recorte por UF: refaz uma vez, mesmo sem abrir o painel */
+function ofsConferirUf(){
+  const i=ofsBaseAqui();if(_ofsSemBusca||!i||i.uf===OFS_UF_MARCA||_ofsUfFeita===i.at||!canEdit('ofs'))return;
+  _ofsUfFeita=i.at;ofsRebuscarDepois();
+}
 /* técnico cadastrado ainda sem informações, com a base aqui: busca uma vez */
 function ofsConferirBase(){
   const info=ofsBaseAqui();if(_ofsSemBusca||!info||!canEdit('ofs'))return;
+  if(info.uf!==OFS_UF_MARCA){ofsConferirUf();return;}
   const com=new Set(ofsRows.map(r=>r.tecnico));
   if(!ofsRegisteredTecRecords().some(t=>!com.has(t.nome)))return;
   const ass=info.at+JSON.stringify(ofsTecTodos());
@@ -29176,11 +29232,11 @@ function ofsConferirBase(){
 }
 function ofsInfoTexto(i){
   const br=d=>String(d||'').split('-').reverse().join('/');
-  return `${i.atividades.toLocaleString('pt-BR')} registros de ${i.tecnicos.toLocaleString('pt-BR')} técnicos${i.de?`, de ${br(i.de)} a ${br(i.ate)}`:''}`;
+  return `${i.atividades.toLocaleString('pt-BR')} registros de ${i.tecnicos.toLocaleString('pt-BR')} técnicos${i.uf?' no PA e no MA':''}${i.de?`, de ${br(i.de)} a ${br(i.ate)}`:''}`;
 }
 function ofsRenderVazio(){
   const info=ofsBaseAqui(),n=ofsRegisteredTecRecords().length,msg=document.getElementById('ofs-empty-msg');
-  if(msg)msg.textContent=!info&&!n?'Anexe as bases do OFS (.csv ou .xlsx, vários de uma vez) e adicione os técnicos. O painel busca nas bases anexadas as informações de cada um.'
+  if(msg)msg.textContent=!info&&!n?'Anexe as bases do OFS (.csv ou .xlsx, vários de uma vez) e adicione os técnicos. O painel busca nas bases anexadas as informações de cada um, somente do PA e do MA.'
     :!info?`${n} técnico${n>1?'s':''} cadastrado${n>1?'s':''}. Anexe as bases do OFS neste aparelho para buscar as informações.`
     :!n?`Base anexada neste aparelho: ${ofsInfoTexto(info)}. Adicione os técnicos para o painel buscar as informações deles.`
     :`Nenhuma informação ${n>1?`dos ${n} técnicos cadastrados`:'do técnico cadastrado'} na base deste aparelho (${ofsInfoTexto(info)}). Confira os nomes em Adicionar técnicos.`;
@@ -29510,7 +29566,10 @@ function ofsReadRows(raw,fname){
      quando a coluna Data vier vazia ou incompleta. */
   const fileDt=ofsDateFromFilename(fname);
   const fileTec=ofsTecFromFilename(fname);
-  const out=[],excl=new Map(),sts=new Map();
+  const out=[],excl=new Map(),sts=new Map(),ufMemo=new Map();
+  /* colunas que dizem a UF da atividade */
+  const colunas=Object.keys(rows[0]||{});
+  const colUf=colunas.find(k=>k==='Estado'||k==='UF'),colCep=colunas.find(k=>/^CEP/i.test(k)),colArea=colunas.find(k=>/^.rea de Trabalho$/i.test(k));
   /* na planilha, datas e horas vêm também no valor original (o texto formatado pode omitir a hora) */
   const originais=csv?null:XLSX.utils.sheet_to_json(ws,{defval:'',raw:true});
   const valor=(i,r,nomes)=>{const k=nomes.find(n=>n in r);if(!k)return'';const o=originais&&originais[i]&&originais[i][k];return o instanceof Date||typeof o==='number'?o:r[k];};
@@ -29538,7 +29597,11 @@ function ofsReadRows(raw,fname){
     const idOrdemServico=ofsCodigo(r['ID da Ordem de Serviço']||(temId?'':vals[44]||vals[43]));
     const rowFileDt=ofsDateFromFilename(r['Arquivo_Origem']||r['Arquivo Origem']||r['sourceFile']||fname)||fileDt;
     const dt=ofsParseDateValue(dtPrimary,rowFileDt)||ofsParseDateValue(dtFallback,rowFileDt)||rowFileDt;
-    const estado='Estado' in r||'UF' in r?String(r['Estado']||r['UF']||'').trim().toUpperCase().slice(0,30):null;
+    let estado=null;
+    if(colUf||colCep){
+      const e=colUf?r[colUf]:'',c=colCep?r[colCep]:'',a=colArea?r[colArea]:'',k=e+'\n'+c+'\n'+a;
+      estado=ufMemo.get(k);if(estado===undefined){estado=ofsUfAtividade(e,c,a);ufMemo.set(k,estado);}
+    }
     const abertura=ofsDataHora(valor(rowIndex,r,['Data de Abertura OS','Data Abertura OS','Data de abertura OS','DATA DE ABERTURA OS','data_de_abertura_os']));
     const fechamento=ofsFechamento(ofsDateToStr(ofsParseDateValue(dtPrimary,rowFileDt)),hora(rowIndex,r,['Início','INÍCIO','Inicio']),hora(rowIndex,r,['Fim','FIM']));
     out.push({tec,tipo,status,dtStr:ofsDateToStr(dt),abertura,fechamento,estado,ordemServico,idOrdemServico,sourceFile:fname||'',sourceRow:rowIndex+2});
@@ -29578,34 +29641,38 @@ async function procOfsFiles(parsedFiles){
   const csvFiles=files.filter(ofsIsCsvFile);
   /* regra existente: com planilha .xlsx a base é substituída; só com .csv, acumula na atual */
   const anterior=masterFile?null:await ofsBaseCarregar();
-  const base=new Map();
-  if(anterior)ofsBaseLinhas(anterior).forEach(l=>ofsBaseJuntar(base,l));
-  let imported=0;
+  const base=new Map(),fora=[];
+  const recortar=linhas=>{const s=ofsSepararUf(linhas);for(const l of s.dentro)ofsBaseJuntar(base,l);for(const l of s.fora)fora.push(l);return s;};
+  if(anterior)recortar(ofsBaseLinhas(anterior));
+  let imported=0,lidas=0,foraDaUf=0,semColunaUf=0;
   const labels=[],semRegistro=[];
   for(const [i,file] of files.entries()){
     /* muitos arquivos: mostra o andamento e devolve a vez à tela entre um e outro */
     if(files.length>3){_ghToast(`Lendo arquivo ${i+1} de ${files.length}…`,'var(--blue)',60000);await new Promise(r=>setTimeout(r,0));}
     let rows;
     try{rows=ofsReadRows(file.raw,file.name);}catch(e){throw new Error(file.name+': '+e.message);}
-    imported+=rows.length;
-    if(!rows.length)semRegistro.push(file.name);
-    rows.forEach(l=>ofsBaseJuntar(base,l));
+    lidas+=rows.length;
+    if(rows.length&&rows[0].estado===null)semColunaUf++;
+    const s=recortar(rows);
+    imported+=s.dentro.length;foraDaUf+=s.nFora;
+    if(!s.dentro.length)semRegistro.push(file.name);
     labels.push(file.name);
   }
-  if(!imported)throw new Error('Nenhuma atividade produtiva encontrada em: '+semRegistro.join(', ')+'. Verifique se os arquivos têm Recurso, Data, Tipo de Atividade e Status da Atividade.');
-  const linhas=[...base.values()],at=new Date().toISOString(),nomes=new Set();
-  let de='',ate='';
-  for(const l of linhas){nomes.add(normN(l.tec));if(l.dtStr){if(!de||l.dtStr<de)de=l.dtStr;if(l.dtStr>ate)ate=l.dtStr;}}
-  const info={ger:OFS_GERACAO,at,atividades:linhas.length,tecnicos:nomes.size,de,ate};
+  if(!lidas)throw new Error('Nenhuma atividade produtiva encontrada em: '+semRegistro.join(', ')+'. Verifique se os arquivos têm Recurso, Data, Tipo de Atividade e Status da Atividade.');
+  if(!imported)throw new Error('Nenhuma atividade do PA ou do MA em: '+semRegistro.join(', ')+'. Confira as colunas Estado e CEP.');
+  const linhas=[...base.values()],at=new Date().toISOString();
+  const info=ofsBaseResumo(linhas,at);
   if(masterFile)ofsMeta={...ofsMeta,baseDesde:at};
   const gravou=await ofsBaseGravar(ofsBaseCompactar(linhas,at),info);
   const map=new Map();
-  if(!masterFile)ofsRows.forEach(r=>ofsJuntar(map,r));
+  if(!masterFile)ofsTirarDeFora(ofsRows,linhas,fora).forEach(r=>ofsJuntar(map,r));
   ofsBuscarNaBase(linhas).forEach(r=>ofsJuntar(map,r));
   const out=[...map.values()];
   const name=labels.length===1?labels[0]:`${labels.length} arquivos OFS`;
   const cadastrados=ofsRegisteredTecRecords().length;
   let aviso=`${files.length} arquivo${files.length>1?'s':''} · base com ${ofsInfoTexto(info)}`;
+  if(foraDaUf)aviso+=` · ${foraDaUf.toLocaleString('pt-BR')} registros de outras UFs (ou sem UF) ficaram de fora`;
+  if(semColunaUf)aviso+=` · atenção: ${semColunaUf} arquivo${semColunaUf>1?'s':''} sem coluna de Estado nem CEP entrou inteiro, sem recorte por UF`;
   if(semRegistro.length)aviso+=` · sem registros aproveitados: ${semRegistro.slice(0,4).join(', ')}${semRegistro.length>4?' e mais '+(semRegistro.length-4):''}`;
   if(!gravou)aviso+=' · atenção: a base não coube neste aparelho e vale só até recarregar a página';
   if(out.length>OFS_SYNC_MAX)aviso+=` · a sincronização leva as ${OFS_SYNC_MAX} atividades mais recentes`;
@@ -29641,6 +29708,7 @@ function ofsLegacyAllToArr(v){if(Array.isArray(v))return v;if(!v||v==='all')retu
    buildState() mesmo. */
 function restoreOfsState(){
   ofsBaseRecuperarInfo();
+  setTimeout(ofsConferirUf,1500);
   try{
     const raw=localStorage.getItem(OFS_KEY);
     if(!raw){restoreOfsStateFromIndexedDb();return}
