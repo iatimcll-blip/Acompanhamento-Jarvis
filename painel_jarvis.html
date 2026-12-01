@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-01T06:38:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-01T06:50:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
@@ -179,6 +179,18 @@ body {
 .ofs-tc-taxas div { background:var(--surface2); border-radius:8px; padding:6px 2px; text-align:center; min-width:0; }
 .ofs-tc-taxas b { display:block; font-size:15px; font-variant-numeric:tabular-nums; line-height:1.2; }
 .ofs-tc-taxas span { display:block; font-size:9px; color:var(--tx3); text-transform:uppercase; letter-spacing:.03em; }
+.ofs-prazo-kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:12px; }
+.ofs-prazo-kpis button { text-align:left; background:var(--surface2); border:1.5px solid transparent; border-radius:10px; padding:10px 12px; cursor:pointer; font-family:inherit; color:var(--tx); }
+.ofs-prazo-kpis button.on { border-color:currentColor; }
+.ofs-prazo-kpis b { display:block; font-size:22px; font-variant-numeric:tabular-nums; line-height:1.15; }
+.ofs-prazo-kpis span { display:block; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:var(--tx2); }
+.ofs-prazo-kpis small { display:block; font-size:12px; color:var(--tx3); }
+.ofs-ptab { width:100%; border-collapse:collapse; font-size:13px; }
+.ofs-ptab th { position:sticky; top:0; background:var(--surface); padding:6px 8px; font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--tx3); font-weight:700; text-align:left; white-space:nowrap; border-bottom:.5px solid var(--bd); }
+.ofs-ptab td { padding:6px 8px; border-bottom:.5px solid var(--bd); font-variant-numeric:tabular-nums; }
+.ofs-ptab .n { text-align:right; }
+.ofs-sub { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:14px 0 8px; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:var(--tx3); }
+@media(max-width:900px){.ofs-prazo-kpis{grid-template-columns:1fr 1fr}}
 .ofs-sbar { display:flex; height:6px; border-radius:4px; overflow:hidden; margin:8px 0 6px; background:var(--surface2); }
 .ofs-sbar i { display:block; height:100%; }
 .ofs-leg { display:flex; flex-wrap:wrap; gap:6px; font-size:12px; color:var(--tx3); }
@@ -14659,7 +14671,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
       <div class="ofs-hrow">
         <div>
           <div class="ofs-htitle">Produtividade <span>OFS</span></div>
-          <div class="ofs-hsub">Produtividade por Data de Abertura OS · Exclui Almoço e Checklist · <span id="ofs-fname" style="color:var(--tx2)"></span></div>
+          <div class="ofs-hsub">Produtividade por data da atividade · Exclui Almoço e Checklist · <span id="ofs-fname" style="color:var(--tx2)"></span></div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <div class="ofs-period"><span class="ofs-period dot"></span>Período&nbsp;<b id="ofs-periodo"></b></div>
@@ -14699,6 +14711,23 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
         </div>
       </div>
       <div class="ofs-kpis" id="ofs-kpis"></div>
+      <div class="card" id="ofs-prazo-card" style="margin-bottom:14px">
+        <div class="card-hd"><span class="card-title"><i class="ti ti-clock-check" style="font-size:12px;vertical-align:-1px;margin-right:4px;color:var(--blue)"></i>Prazo de Fechamento</span></div>
+        <div class="pdesc" style="margin-left:0;margin-bottom:12px;font-size:11.5px;color:var(--tx3)">Chamados concluídos · tempo da Data de Abertura OS até a conclusão (Data + Fim), em horas corridas · <span id="ofs-prazo-base"></span></div>
+        <div id="ofs-prazo-aviso" style="display:none;margin-bottom:10px;font-size:13px;color:var(--orange)"></div>
+        <div class="ofs-prazo-kpis" id="ofs-prazo-kpis"></div>
+        <div class="ofs-cw" id="ofs-prazo-cw"><canvas id="ofs-chPrazo"></canvas></div>
+        <div class="ofs-sub">Prazo por
+          <select class="fsel" id="ofs-prazo-grupo" onchange="ofsRenderPrazo()" style="text-transform:none;letter-spacing:0">
+            <option value="tipo">Tipo de atividade</option><option value="uf">UF</option><option value="grupo">Grupo</option>
+          </select>
+        </div>
+        <div style="overflow:auto;max-height:280px"><table class="ofs-ptab"><thead id="ofs-prazo-ghead"></thead><tbody id="ofs-prazo-gbody"></tbody></table></div>
+        <div class="ofs-sub">Chamados concluídos <span id="ofs-prazo-conta" style="text-transform:none;letter-spacing:0;font-weight:500"></span>
+          <button type="button" class="ofs-apply-btn" onclick="ofsPrazoExportar()" style="margin-left:auto"><i class="ti ti-download" style="font-size:12px"></i> Exportar lista (.csv)</button>
+        </div>
+        <div style="overflow:auto;max-height:340px"><table class="ofs-ptab"><thead><tr><th>Chamado</th><th>Técnico</th><th>Tipo de atividade</th><th>Abertura OS</th><th>Conclusão</th><th class="n">Tempo</th><th>Prazo</th></tr></thead><tbody id="ofs-prazo-lista"></tbody></table></div>
+      </div>
       <div class="ofs-grid2">
         <div class="card">
           <div class="card-hd"><span class="card-title"><i class="ti ti-trophy" style="font-size:12px;vertical-align:-1px;margin-right:4px;color:#f97316"></i>Ranking de Produtividade</span></div>
@@ -14724,8 +14753,8 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
         </div>
       </div>
       <div class="card" style="margin-bottom:14px">
-        <div class="card-hd"><span class="card-title"><i class="ti ti-chart-line" style="font-size:12px;vertical-align:-1px;margin-right:4px;color:var(--teal)"></i>Volume Diário por Abertura OS</span></div>
-        <div class="pdesc" style="margin-left:0;margin-bottom:12px;font-size:11.5px;color:var(--tx3)">Atividades produtivas distribuídas pela Data de Abertura OS</div>
+        <div class="card-hd"><span class="card-title"><i class="ti ti-chart-line" style="font-size:12px;vertical-align:-1px;margin-right:4px;color:var(--teal)"></i>Volume Diário</span></div>
+        <div class="pdesc" style="margin-left:0;margin-bottom:12px;font-size:11.5px;color:var(--tx3)">Atividades produtivas distribuídas pela data da atividade</div>
         <div class="ofs-cw sm"><canvas id="ofs-chDia"></canvas></div>
       </div>
       <!-- Resumo por UF e Grupo -->
@@ -14845,6 +14874,10 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
               <th onclick="ofsModalSort('ordemServico')">Chamado</th>
               <th onclick="ofsModalSort('tipo')">Tipo de Atividade</th>
               <th onclick="ofsModalSort('status')">Status</th>
+              <th onclick="ofsModalSort('abertura')">Abertura OS</th>
+              <th onclick="ofsModalSort('fechamento')">Conclusão</th>
+              <th onclick="ofsModalSort('horas')">Tempo</th>
+              <th onclick="ofsModalSort('horas')">Prazo</th>
             </tr></thead>
             <tbody id="ofs-modal-tbody"></tbody>
           </table>
@@ -28826,7 +28859,7 @@ function ofsAnexarArquivos(){
   if(!canEdit('ofs')){alert('Seu usuário possui acesso somente para visualização.');return;}
   const i=document.getElementById('file-ofs');if(i)i.click();
 }
-let ofsChRank=null,ofsChStatus=null,ofsChTaxa=null,ofsChTipo=null,ofsChDia=null;
+let ofsChRank=null,ofsChStatus=null,ofsChTaxa=null,ofsChTipo=null,ofsChDia=null,ofsChPrazo=null;
 let ofsSortCol='total',ofsSortAsc=false;
 let ofsFilter={uf:[],grupo:[],dtStart:'',dtEnd:'',months:[],weeks:[]};
 let ofsAlertFilter='';
@@ -29043,10 +29076,10 @@ function ofsBaseJuntar(map,l){const k=ofsBaseChave(l),a=map.get(k);if(!a)map.set
 function ofsBaseCompactar(linhas,at){
   const nomes=[],tipos=[],estados=[],arqs=[],ix=[new Map(),new Map(),new Map(),new Map()];
   const id=(j,lista,v)=>{let i=ix[j].get(v);if(i===undefined){i=lista.push(v)-1;ix[j].set(v,i);}return i;};
-  const comp=linhas.map(l=>[id(0,nomes,l.tec),id(1,tipos,l.tipo),l.status,l.dtStr,id(2,estados,l.estado),l.ordemServico,l.idOrdemServico,id(3,arqs,l.sourceFile),l.sourceRow]);
+  const comp=linhas.map(l=>[id(0,nomes,l.tec),id(1,tipos,l.tipo),l.status,l.dtStr,id(2,estados,l.estado),l.ordemServico,l.idOrdemServico,id(3,arqs,l.sourceFile),l.sourceRow,l.abertura||'',l.fechamento||'']);
   return{ger:OFS_GERACAO,at,nomes,tipos,estados,arqs,linhas:comp};
 }
-function ofsBaseLinhas(b){return b.linhas.map(l=>({tec:b.nomes[l[0]],tipo:b.tipos[l[1]],status:l[2],dtStr:l[3],estado:b.estados[l[4]],ordemServico:l[5],idOrdemServico:l[6],sourceFile:b.arqs[l[7]],sourceRow:l[8]}));}
+function ofsBaseLinhas(b){return b.linhas.map(l=>({tec:b.nomes[l[0]],tipo:b.tipos[l[1]],status:l[2],dtStr:l[3],estado:b.estados[l[4]],ordemServico:l[5],idOrdemServico:l[6],sourceFile:b.arqs[l[7]],sourceRow:l[8],abertura:l[9]||'',fechamento:l[10]||''}));}
 async function ofsBaseGravar(base,info){
   _ofsBase=base;_ofsBaseInfo=info;_ofsNomesAt='';
   try{await idbSet(OFS_BASE_KEY,base);await idbSet(OFS_BASE_INFO_KEY,info);}
@@ -29087,11 +29120,11 @@ function ofsBuscarNaBase(linhas){
     let t=memo.get(l.tec);
     if(t===undefined){t=ofsCasarTecnico(l.tec);memo.set(l.tec,t);}
     if(!t||(t.parecido&&l.estado!==null&&l.estado!==t.uf))continue;
-    ofsJuntar(map,{tecnico:t.nome,tipo:l.tipo,status:l.status,dtStr:l.dtStr,uf:t.uf,grupo:t.grupo,ordemServico:l.ordemServico,os:l.ordemServico,idOrdemServico:l.idOrdemServico,sourceFile:l.sourceFile,sourceRow:l.sourceRow});
+    ofsJuntar(map,{tecnico:t.nome,tipo:l.tipo,status:l.status,dtStr:l.dtStr,uf:t.uf,grupo:t.grupo,ordemServico:l.ordemServico,os:l.ordemServico,idOrdemServico:l.idOrdemServico,sourceFile:l.sourceFile,sourceRow:l.sourceRow,abertura:l.abertura||'',fechamento:l.fechamento||''});
   }
   return[...map.values()];
 }
-function ofsAssinatura(l){return l.map(r=>[ofsRowKey(r),r.tecnico,r.dtStr,r.status,r.uf,r.grupo].join('¦')).sort().join('\n');}
+function ofsAssinatura(l){return l.map(r=>[ofsRowKey(r),r.tecnico,r.dtStr,r.status,r.uf,r.grupo,r.abertura||'',r.fechamento||''].join('¦')).sort().join('\n');}
 let _ofsRebT=null,_ofsBuscaFeita='';
 function ofsRebuscarDepois(){clearTimeout(_ofsRebT);_ofsRebT=setTimeout(()=>ofsRebuscar().catch(e=>console.warn('OFS: busca na base falhou:',e)),400);}
 /* busca na base deste aparelho as informações dos técnicos cadastrados e soma ao que já está no painel */
@@ -29340,7 +29373,7 @@ function ofsBuildUpdatedWorkbook(masterFile,csvFiles){
   masterRows.forEach(r=>map.set(ofsWorkbookRowKey(r),ofsEnrichWorkbookRow(r,r['Arquivo_Origem']||masterFile.name||'Relatorio_OFS_MOP-EPS.xlsx',r['Tipo_Atualização']||'Original')));
   const novos=[];
   csvFiles.forEach(file=>{
-    const csvWb=XLSX.read(ofsCsvUtf8(file.raw,file.name),{type:'array',cellDates:true});
+    const csvWb=XLSX.read(ofsCsvUtf8(file.raw,file.name),{type:'array',raw:true});
     const csvWs=csvWb.Sheets[csvWb.SheetNames[0]];
     const rows=XLSX.utils.sheet_to_json(csvWs,{defval:''});
     rows.forEach(r=>{
@@ -29401,6 +29434,38 @@ function ofsFallbackDateValue(row,vals){
 function ofsDateToStr(dt){
   return dt?`${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`:'';
 }
+/* "dd/mm/aa hh:mm" (texto do OFS), "aaaa-mm-dd hh:mm" ou data da planilha → "aaaa-mm-dd hh:mm";
+   sem a hora não há prazo a medir */
+function ofsDataHora(v){
+  let y,m,d,h,mi;
+  if(typeof v==='number'){if(!(v>20000&&v<80000&&v%1))return'';v=new Date(Math.round((v-25569)*1440)*60000);y=v.getUTCFullYear();m=v.getUTCMonth()+1;d=v.getUTCDate();h=v.getUTCHours();mi=v.getUTCMinutes();}
+  else if(v instanceof Date){if(isNaN(v))return'';const x=new Date(Math.round(v.getTime()/60000)*60000);y=x.getFullYear();m=x.getMonth()+1;d=x.getDate();h=x.getHours();mi=x.getMinutes();if(!h&&!mi)return'';}
+  else{
+    const t=String(v||'').trim();
+    let a=t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ T]+(\d{1,2}):(\d{2})/);
+    if(a){y=+a[1];m=+a[2];d=+a[3];}
+    else{a=t.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4}|\d{2})\s+(\d{1,2}):(\d{2})/);if(!a)return'';d=+a[1];m=+a[2];y=+a[3]+(a[3].length===2?2000:0);}
+    h=+a[4];mi=+a[5];
+  }
+  const c=new Date(Date.UTC(y,m-1,d));
+  if(c.getUTCMonth()!==m-1||c.getUTCDate()!==d||h>23||mi>59)return'';
+  const p=n=>String(n).padStart(2,'0');
+  return`${y}-${p(m)}-${p(d)} ${p(h)}:${p(mi)}`;
+}
+/* hora do dia em minutos: "hh:mm", fração de dia da planilha ou data */
+function ofsMinutos(v){
+  if(v instanceof Date)return isNaN(v)?null:v.getHours()*60+v.getMinutes();
+  if(typeof v==='number')return v>=0?Math.round((v%1)*1440)%1440:null;
+  const a=String(v||'').trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  return a&&+a[1]<24&&+a[2]<60?+a[1]*60+(+a[2]):null;
+}
+/* conclusão = data da atividade + hora de Fim; se o Fim for menor que o Início, virou a meia-noite */
+function ofsFechamento(dia,inicio,fim){
+  const f=ofsMinutos(fim),i=ofsMinutos(inicio);
+  if(!dia||f===null)return'';
+  const x=new Date(dia+'T00:00:00Z');if(i!==null&&f<i)x.setUTCDate(x.getUTCDate()+1);
+  return`${x.toISOString().slice(0,10)} ${String(Math.floor(f/60)).padStart(2,'0')}:${String(f%60).padStart(2,'0')}`;
+}
 function ofsTecFromFilename(fname){
   const base=String(fname||'').split(/[\\/]/).pop();
   const m=base.match(/^Atividades-(.+?)_\d{1,2}_\d{1,2}_\d{2,4}(?:\s*\(\d+\))?\.csv$/i);
@@ -29417,7 +29482,10 @@ function ofsCsvUtf8(raw,fname){
 /* lê todas as atividades produtivas do arquivo, de todos os técnicos (o filtro pelo cadastro é
    feito depois, na busca) */
 function ofsReadRows(raw,fname){
-  const wb=XLSX.read(ofsCsvUtf8(raw,fname),{type:'array',cellDates:true});
+  /* .csv é lido como texto: convertendo sozinho, o leitor tratava dd/mm como mm/dd e descartava a
+     hora da Data de Abertura OS */
+  const csv=/\.csv$/i.test(fname||'');
+  const wb=XLSX.read(ofsCsvUtf8(raw,fname),csv?{type:'array',raw:true}:{type:'array',cellDates:true});
   const ws=wb.Sheets['Dados Completos']||wb.Sheets[wb.SheetNames.find(n=>n.toLowerCase().includes('dados completos'))]||wb.Sheets[wb.SheetNames[0]];
   const rows=XLSX.utils.sheet_to_json(ws,{defval:'',raw:false});
   /* Produtividade do dia: a data oficial vem da coluna Data da base (Coluna A
@@ -29426,6 +29494,11 @@ function ofsReadRows(raw,fname){
   const fileDt=ofsDateFromFilename(fname);
   const fileTec=ofsTecFromFilename(fname);
   const out=[],excl=new Map(),sts=new Map();
+  /* na planilha, datas e horas vêm também no valor original (o texto formatado pode omitir a hora) */
+  const originais=csv?null:XLSX.utils.sheet_to_json(ws,{defval:'',raw:true});
+  const valor=(i,r,nomes)=>{const k=nomes.find(n=>n in r);if(!k)return'';const o=originais&&originais[i]&&originais[i][k];return o instanceof Date||typeof o==='number'?o:r[k];};
+  /* hora: o texto "hh:mm" é mais confiável que a data de 1899 que a planilha cria */
+  const hora=(i,r,nomes)=>{const k=nomes.find(n=>n in r),t=k?String(r[k]).trim():'';return /^\d{1,2}:\d{2}(:\d{2})?$/.test(t)?t:valor(i,r,nomes);};
   for(const [rowIndex,r] of rows.entries()){
     const vals=Object.values(r);
     const temNome=['Recurso','Técnico','TECNICO','tecnico','RECURSO'].some(k=>k in r);
@@ -29449,7 +29522,9 @@ function ofsReadRows(raw,fname){
     const rowFileDt=ofsDateFromFilename(r['Arquivo_Origem']||r['Arquivo Origem']||r['sourceFile']||fname)||fileDt;
     const dt=ofsParseDateValue(dtPrimary,rowFileDt)||ofsParseDateValue(dtFallback,rowFileDt)||rowFileDt;
     const estado='Estado' in r||'UF' in r?String(r['Estado']||r['UF']||'').trim().toUpperCase().slice(0,30):null;
-    out.push({tec,tipo,status,dtStr:ofsDateToStr(dt),estado,ordemServico,idOrdemServico,sourceFile:fname||'',sourceRow:rowIndex+2});
+    const abertura=ofsDataHora(valor(rowIndex,r,['Data de Abertura OS','Data Abertura OS','Data de abertura OS','DATA DE ABERTURA OS','data_de_abertura_os']));
+    const fechamento=ofsFechamento(ofsDateToStr(ofsParseDateValue(dtPrimary,rowFileDt)),hora(rowIndex,r,['Início','INÍCIO','Inicio']),hora(rowIndex,r,['Fim','FIM']));
+    out.push({tec,tipo,status,dtStr:ofsDateToStr(dt),abertura,fechamento,estado,ordemServico,idOrdemServico,sourceFile:fname||'',sourceRow:rowIndex+2});
   }
   return out;
 }
@@ -29467,7 +29542,18 @@ function applyOfsRows(out,fname,opts={}){
 }
 /* mesma atividade em dias diferentes: vale o registro do dia mais recente, em qualquer ordem de
    seleção (o seletor entrega por nome do arquivo: 01/11 vinha antes de 20/10) */
-function ofsJuntar(map,r){const k=ofsRowKey(r),a=map.get(k);if(!a||String(r.dtStr||'')>=String(a.dtStr||''))map.set(k,r);}
+function ofsJuntar(map,r){
+  const k=ofsRowKey(r),a=map.get(k);
+  if(!a)map.set(k,r);
+  else if(String(r.dtStr||'')>=String(a.dtStr||''))map.set(k,ofsHerdarHorarios(r,a));
+  else map.set(k,ofsHerdarHorarios(a,r));
+}
+/* o mesmo registro vindo sem horários (anexo antigo) não apaga os que já se conhecem */
+function ofsHerdarHorarios(vale,outro){
+  if(vale.dtStr!==outro.dtStr||vale.tecnico!==outro.tecnico||vale.status!==outro.status)return vale;
+  if((vale.abertura||!outro.abertura)&&(vale.fechamento||!outro.fechamento))return vale;
+  return{...vale,abertura:vale.abertura||outro.abertura||'',fechamento:vale.fechamento||outro.fechamento||''};
+}
 async function procOfsFiles(parsedFiles){
   const files=parsedFiles.filter(f=>f&&f.raw).sort((a,b)=>(ofsIsMasterFile(b)?1:0)-(ofsIsMasterFile(a)?1:0));
   if(!files.length)return;
@@ -29578,8 +29664,8 @@ async function clearOfs(){
   ofsRows=[];ofsMeta={ger:OFS_GERACAO,fname:'',loaded:false,cleared:true,clearedAt:_agora,uploadedAt:'',uploadedAtIso:_agora,baseDesde:_agora};ofsFilter={uf:[],grupo:[],dtStart:'',dtEnd:'',months:[],weeks:[]};
   await ofsBaseApagar();
   saveOfsState();
-  [ofsChRank,ofsChStatus,ofsChTaxa,ofsChTipo,ofsChDia].forEach(c=>{try{if(c)c.destroy();}catch(e){}});
-  ofsChRank=ofsChStatus=ofsChTaxa=ofsChTipo=ofsChDia=null;
+  [ofsChRank,ofsChStatus,ofsChTaxa,ofsChTipo,ofsChDia,ofsChPrazo].forEach(c=>{try{if(c)c.destroy();}catch(e){}});
+  ofsChRank=ofsChStatus=ofsChTaxa=ofsChTipo=ofsChDia=ofsChPrazo=null;
   const nb=document.getElementById('nb-ofs');if(nb){nb.textContent='0';nb.style.display='none';}
   const tsEl=document.getElementById('ts-ofs');if(tsEl)tsEl.textContent='';
   const fnEl=document.getElementById('ofs-fname');if(fnEl)fnEl.textContent='';
@@ -29600,6 +29686,75 @@ function ofsSeparar(st,total){
 function ofsDemaisTexto(st){return Object.entries(st).filter(([k,v])=>v&&!['concluído','pendente','não concluído'].includes(k)).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${k} ${v}`).join(' · ');}
 function ofsCelTaxa(pct,n,cor){return`<td style="padding:7px 8px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums"><span style="font-weight:700;color:${cor}">${ofsPctTxt(pct)}</span> <span style="font-size:11px;color:var(--tx3)">(${n})</span></td>`;}
 function ofsCelTaxas(s){return OFS_TAXAS.map(x=>ofsCelTaxa(s.t[x.k],s.n[x.k],x.k==='concl'?ofsCorConclusao(s.t.concl):s.n[x.k]?x.cor:'var(--tx3)')).join('');}
+/* Prazo de fechamento: da Data de Abertura OS até a conclusão (data da atividade + hora de Fim), em
+   horas corridas. Mesmas faixas do B2B Encerrados (encBucket): até 8h, até 12h e acima de 12h */
+const OFS_PRAZOS=[{k:'prazo',lbl:'Dentro do prazo',faixa:'até 8h',cor:'#22c55e'},{k:'intermediario',lbl:'Fora do prazo',faixa:'de 8h a 12h',cor:'#f59e0b'},{k:'outlier',lbl:'Outlier',faixa:'acima de 12h',cor:'#ef4444'},{k:'semdado',lbl:'Sem horário',faixa:'não dá para medir',cor:'#64748b'}];
+let ofsPrazoFiltro='';
+const OFS_LISTA_MAX=300;
+function ofsInstante(s){const m=String(s||'').match(/^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)$/);return m?Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5]):null;}
+function ofsHoras(r){const a=ofsInstante(r.abertura),f=ofsInstante(r.fechamento);return a===null||f===null||f<a?null:(f-a)/3600000;}
+/* só atividade concluída tem prazo */
+function ofsPrazoDe(r){if(r.status!=='concluído')return'';const h=ofsHoras(r);return h===null?'semdado':encBucket(h);}
+function ofsPrazoInfo(k){return OFS_PRAZOS.find(p=>p.k===k);}
+function ofsTempoTxt(h){if(h===null)return'—';const m=Math.round(h*60),H=Math.floor(m/60),r=String(m%60).padStart(2,'0');return H>=48?`${Math.floor(H/24)}d ${H%24}h`:`${H}h${r}`;}
+function ofsQuandoTxt(s){const m=String(s||'').match(/^(\d{4})-(\d\d)-(\d\d) (\d\d:\d\d)$/);return m?`${m[3]}/${m[2]}/${m[1].slice(2)} ${m[4]}`:'—';}
+function ofsPrazoSelo(r){const p=ofsPrazoInfo(ofsPrazoDe(r));return p?`<span class="ofs-st-pill" style="color:${p.cor};background:${p.cor}1a;white-space:nowrap">${p.lbl}</span>`:'<span style="color:var(--tx3)">—</span>';}
+/* contagem por faixa; os percentuais usam somente as concluídas que têm horário */
+function ofsPrazoContar(rows){
+  const n={prazo:0,intermediario:0,outlier:0,semdado:0};
+  rows.forEach(r=>{const k=ofsPrazoDe(r);if(k)n[k]++;});
+  const medidas=n.prazo+n.intermediario+n.outlier;
+  return{n,medidas,concl:medidas+n.semdado,t:{prazo:ofsTaxa(n.prazo,medidas),intermediario:ofsTaxa(n.intermediario,medidas),outlier:ofsTaxa(n.outlier,medidas)}};
+}
+function ofsPrazoCelulas(c){return OFS_PRAZOS.map(p=>p.k==='semdado'?`<td class="n" style="color:var(--tx3)">${c.n.semdado}</td>`:`<td class="n"><b style="color:${c.n[p.k]?p.cor:'var(--tx3)'}">${ofsPctTxt(c.t[p.k])}</b> <span style="font-size:11px;color:var(--tx3)">(${c.n[p.k]})</span></td>`).join('');}
+function ofsPrazoCabecalho(primeira){return`<tr><th>${primeira}</th><th class="n">Concluídas</th>${OFS_PRAZOS.map(p=>`<th class="n" style="color:${p.cor}" title="${p.faixa}">${p.lbl}</th>`).join('')}</tr>`;}
+function ofsPrazoConcluidas(rows){
+  return rows.filter(r=>r.status==='concluído'&&(!ofsPrazoFiltro||ofsPrazoDe(r)===ofsPrazoFiltro))
+    .map(r=>({r,h:ofsHoras(r)})).sort((a,b)=>(b.h===null?-1:b.h)-(a.h===null?-1:a.h)||String(b.r.dtStr).localeCompare(String(a.r.dtStr)));
+}
+function ofsPrazoFiltrar(k){ofsPrazoFiltro=ofsPrazoFiltro===k?'':k;ofsRenderPrazo();}
+function ofsRenderPrazo(rows){
+  const kp=document.getElementById('ofs-prazo-kpis');if(!kp)return;
+  if(!rows)rows=ofsFilteredRows();
+  const c=ofsPrazoContar(rows);
+  document.getElementById('ofs-prazo-base').textContent=`percentuais sobre ${c.medidas} concluída${c.medidas===1?'':'s'} com horário`;
+  const aviso=document.getElementById('ofs-prazo-aviso'),antigas=rows.filter(r=>r.status==='concluído'&&!r.abertura&&!r.fechamento).length;
+  aviso.style.display=antigas?'':'none';
+  aviso.textContent=antigas?`${antigas} concluída${antigas>1?'s':''} sem horário: anexe os arquivos novamente no aparelho que tem a base (os anexos anteriores não guardavam os horários).`:'';
+  kp.innerHTML=OFS_PRAZOS.map(p=>`<button type="button" class="${ofsPrazoFiltro===p.k?'on':''}" style="color:${p.cor}" onclick="ofsPrazoFiltrar('${p.k}')" title="Clique para listar somente estes chamados">
+    <b>${p.k==='semdado'?c.n.semdado:ofsPctTxt(c.t[p.k])}</b><span>${p.lbl}</span><small>${p.k==='semdado'?p.faixa:`${c.n[p.k]} chamado${c.n[p.k]===1?'':'s'} · ${p.faixa}`}</small></button>`).join('');
+  /* gráfico por técnico */
+  const porTec=new Map();rows.forEach(r=>{if(!porTec.has(r.tecnico))porTec.set(r.tecnico,[]);porTec.get(r.tecnico).push(r);});
+  const lista=[...porTec].map(([nome,l])=>({nome,...ofsPrazoContar(l)})).filter(x=>x.medidas).sort((a,b)=>b.t.prazo-a.t.prazo||b.medidas-a.medidas||a.nome.localeCompare(b.nome,'pt-BR'));
+  const cw=document.getElementById('ofs-prazo-cw');cw.style.display=lista.length?'':'none';cw.style.height=Math.max(180,lista.length*34+70)+'px';
+  ofsDestroyChart(ofsChPrazo);ofsChPrazo=null;
+  const ctx=lista.length&&document.getElementById('ofs-chPrazo')?.getContext('2d'),DL=typeof ChartDataLabels!=='undefined'?ChartDataLabels:null,faixas=OFS_PRAZOS.slice(0,3);
+  if(ctx)ofsChPrazo=new Chart(ctx,{type:'bar',plugins:DL?[DL]:[],data:{labels:lista.map(x=>`${x.nome} · ${x.medidas}`),datasets:faixas.map(p=>({label:`${p.lbl} (${p.faixa})`,data:lista.map(x=>x.t[p.k]),backgroundColor:p.cor+'e6',borderRadius:3,borderSkipped:false}))},
+    options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,layout:{padding:{right:12,top:2,bottom:2}},plugins:{legend:{position:'top',labels:{color:'var(--tx2)',font:{size:11},boxWidth:11,padding:10}},
+      tooltip:{callbacks:{label:i=>{const x=lista[i.dataIndex],k=faixas[i.datasetIndex].k;return`${faixas[i.datasetIndex].lbl}: ${x.n[k]} de ${x.medidas} (${ofsPctTxt(x.t[k])})`;}}},
+      datalabels:DL?{color:'#fff',font:{size:10,weight:'700'},formatter:v=>v>=8?ofsPctTxt(v):''}:{display:false}},
+      scales:{x:{stacked:true,max:100,grid:{color:'rgba(128,128,128,.1)'},ticks:{color:'var(--tx2)',font:{size:10},callback:v=>v+'%'}},y:{stacked:true,grid:{display:false},ticks:{color:'var(--tx2)',font:{size:11}}}}}});
+  /* resumo por tipo, UF ou grupo */
+  const campo=document.getElementById('ofs-prazo-grupo').value,g=new Map();
+  rows.forEach(r=>{if(r.status!=='concluído')return;const k=r[campo]||'—';if(!g.has(k))g.set(k,[]);g.get(k).push(r);});
+  document.getElementById('ofs-prazo-ghead').innerHTML=ofsPrazoCabecalho(campo==='tipo'?'Tipo de atividade':campo==='uf'?'UF':'Grupo');
+  document.getElementById('ofs-prazo-gbody').innerHTML=[...g].sort((a,b)=>b[1].length-a[1].length).map(([k,l])=>`<tr><td><b>${eh(k)}</b></td><td class="n">${l.length}</td>${ofsPrazoCelulas(ofsPrazoContar(l))}</tr>`).join('')||'<tr><td colspan="6" style="color:var(--tx3);text-align:center">Nenhuma atividade concluída no filtro.</td></tr>';
+  /* lista dos chamados */
+  const itens=ofsPrazoConcluidas(rows),sel=ofsPrazoInfo(ofsPrazoFiltro);
+  document.getElementById('ofs-prazo-conta').textContent=`· ${itens.length}${sel?' — '+sel.lbl.toLowerCase():''}${itens.length>OFS_LISTA_MAX?` · mostrando os ${OFS_LISTA_MAX} mais demorados (a exportação leva todos)`:' · do mais demorado ao mais rápido'}`;
+  document.getElementById('ofs-prazo-lista').innerHTML=itens.slice(0,OFS_LISTA_MAX).map(({r,h})=>`<tr><td style="white-space:nowrap">${eh(r.ordemServico||r.os||r.idOrdemServico||'—')}</td><td style="white-space:nowrap">${eh(r.tecnico)}</td><td>${eh(r.tipo||'—')}</td><td style="white-space:nowrap">${eh(ofsQuandoTxt(r.abertura))}</td><td style="white-space:nowrap">${eh(ofsQuandoTxt(r.fechamento))}</td><td class="n" style="white-space:nowrap">${ofsTempoTxt(h)}</td><td>${ofsPrazoSelo(r)}</td></tr>`).join('')||'<tr><td colspan="7" style="color:var(--tx3);text-align:center">Nenhum chamado nesta faixa.</td></tr>';
+}
+function ofsPrazoCsv(rows){
+  const campo=v=>{let t=String(v==null?'':v);if(/^[=+\-@\t]/.test(t))t="'"+t;return'"'+t.replace(/"/g,'""')+'"';};
+  const cab=['Chamado','ID da Ordem de Serviço','Técnico','UF','Grupo','Tipo de atividade','Abertura OS','Conclusão','Horas','Prazo','Faixa'];
+  return[cab,...ofsPrazoConcluidas(rows).map(({r,h})=>{const p=ofsPrazoInfo(ofsPrazoDe(r));return[r.ordemServico||r.os||'',r.idOrdemServico||'',r.tecnico,r.uf,r.grupo,r.tipo,r.abertura?ofsQuandoTxt(r.abertura):'',r.fechamento?ofsQuandoTxt(r.fechamento):'',h===null?'':h.toFixed(2).replace('.',','),p.lbl,p.faixa];})].map(l=>l.map(campo).join(';')).join('\r\n');
+}
+function ofsPrazoExportar(){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['\ufeff'+ofsPrazoCsv(ofsFilteredRows())],{type:'text/csv;charset=utf-8'}));
+  a.download=`prazo_ofs${ofsPrazoFiltro?'_'+ofsPrazoFiltro:''}_${new Date().toISOString().slice(0,10)}.csv`;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+}
 function ofsCalcTecnicos(rows){
   if(!rows)rows=ofsFilteredRows();
   const map=new Map();
@@ -29688,7 +29843,7 @@ function renderOfs(){
     {label:'Taxa Pendente',val:ofsPctTxt(sep.t.pend),sub:`${sep.n.pend} de ${total}`,icon:'ti-clock',color:'#f59e0b'},
     {label:'Taxa Não Concluída',val:ofsPctTxt(sep.t.nconc),sub:`${sep.n.nconc} de ${total}`,icon:'ti-x',color:'#ef4444'},
     {label:'Demais Status',val:ofsPctTxt(sep.t.demais),sub:sep.n.demais?ofsDemaisTexto(stCounts):'nenhuma',icon:'ti-info-circle',color:'#64748b'},
-    {label:'Dias Abertura OS',val:dias,sub:'com atividade',icon:'ti-calendar',color:'#8b5cf6'}
+    {label:'Dias com Atividade',val:dias,sub:'com atividade',icon:'ti-calendar',color:'#8b5cf6'}
   ].map(k=>`<div class="ofs-kpi"><div class="ofs-kpi-icon" style="color:${k.color};background:${k.color}18"><i class="ti ${k.icon}"></i></div><div class="ofs-kpi-val">${k.val}</div><div class="ofs-kpi-lbl">${k.label}</div><div class="ofs-kpi-sub">${eh(k.sub)}</div></div>`).join('');
   // UF summary
   const ufSumEl=document.getElementById('ofs-uf-summary');
@@ -29745,7 +29900,7 @@ function renderOfs(){
   if(ctxDia){ofsChDia=new Chart(ctxDia,{type:'line',plugins:DL?[DL]:[],data:{labels:diaK.map(d=>{const p=d.split('-');return`${p[2]}/${p[1]}`;}),datasets:[{data:diaK.map(d=>diaMap[d]),borderColor:'#06b6d4',backgroundColor:'rgba(6,182,212,.12)',fill:true,tension:0.4,pointRadius:4,pointHoverRadius:6,clip:false}]},options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:24,right:10,bottom:4}},plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>`${ctx.raw} atividades`}},datalabels:DL?{anchor:'top',align:'top',color:'#1e40af',font:{size:9,weight:'700'},formatter:v=>v,clip:false}:{display:false}},scales:{x:{grid:{color:'rgba(128,128,128,.1)'},ticks:{color:'#1e40af',font:{size:10,weight:'600'}}},y:{grid:{color:'rgba(128,128,128,.1)'},ticks:{color:'var(--tx2)',font:{size:10}}}}}})}
   const selTec=document.getElementById('ofs-selTec');
   if(selTec){const prev=selTec.value;selTec.innerHTML='<option value="">Todos os técnicos</option>'+sorted.map(t=>`<option value="${t.nome}">${t.nome} [${t.uf}]</option>`).join('');if(prev&&sorted.find(t=>t.nome===prev))selTec.value=prev;}
-  ofsRenderCards(rows);ofsRenderAlerts(tecs);updateClearBtns();
+  ofsRenderPrazo(rows);ofsRenderCards(rows);ofsRenderAlerts(tecs);updateClearBtns();
 }
 function ofsRenderCards(rows){
   if(!rows)rows=ofsFilteredRows();
@@ -29760,6 +29915,7 @@ function ofsRenderCards(rows){
     const barItems=Object.entries(t.statusCounts||{}).map(([s,v])=>({s,v})).filter(x=>x.v>0).sort((a,b)=>(OFS_STATUS_ORDER.indexOf(a.s)<0?99:OFS_STATUS_ORDER.indexOf(a.s))-(OFS_STATUS_ORDER.indexOf(b.s)<0?99:OFS_STATUS_ORDER.indexOf(b.s))||a.s.localeCompare(b.s,'pt-BR'));
     const bar=barItems.map(x=>`<div style="width:${Math.round(x.v/t.total*100)}%;background:${OFS_STATUS_COLORS[x.s]||'#94a3b8'};height:100%;transition:width .3s" title="${eh(x.s)}: ${x.v}"></div>`).join('');
     const semSt=t.semStatus||0;
+    const pz=ofsPrazoContar(rows.filter(r=>r.tecnico===t.nome));
     return`<div class="ofs-tcard" data-tec="${eh(t.nome)}" onclick="ofsOpenTec(this.dataset.tec)" title="Clique para ver os chamados de ${eh(t.nome)}">
       <div class="ofs-tc-head">
         <div class="ofs-tc-rank">#${i+1}</div>
@@ -29773,6 +29929,7 @@ function ofsRenderCards(rows){
         </div>
       </div>
       <div class="ofs-tc-taxas">${OFS_TAXAS.map(x=>{const v=x.k==='concl'?t.taxa:x.k==='pend'?t.taxaPend:x.k==='nconc'?t.taxaNconc:t.taxaDemais;return`<div><b style="color:${x.k==='concl'?ofsCorConclusao(v):v?x.cor:'var(--tx3)'}">${ofsPctTxt(v)}</b><span>${x.k==='nconc'?'Não concl.':x.lbl}</span></div>`;}).join('')}</div>
+      <div class="ofs-tc-prazo" style="font-size:12px;color:var(--tx3);margin:-4px 0 10px">Prazo: ${pz.medidas?OFS_PRAZOS.slice(0,3).map(p=>`<b style="color:${pz.n[p.k]?p.cor:'var(--tx3)'}">${ofsPctTxt(pz.t[p.k])}</b> ${p.k==='prazo'?'até 8h':p.k==='intermediario'?'8–12h':'acima de 12h'}`).join(' · '):'sem concluídas com horário'}</div>
       <div class="ofs-tc-stats">
         <div><span style="color:#22c55e;font-weight:700">${t.concluido}</span><br><span style="font-size:9px;color:var(--tx3)">Concl.</span></div>
         <div><span style="color:#f59e0b;font-weight:700">${t.pendente}</span><br><span style="font-size:9px;color:var(--tx3)">Pend.</span></div>
@@ -29941,10 +30098,11 @@ function ofsOpenTec(nome){
         <div style="padding:6px 8px 0;font-size:12px;font-weight:700;color:var(--tx3);text-transform:uppercase;letter-spacing:.05em" id="ofs-gx-count-${i}">${t.total} chamado${t.total!==1?'s':''}</div>
         <table style="width:100%;border-collapse:collapse;font-size:13px">
           <thead><tr style="border-bottom:.5px solid var(--bd)">
-            <th style="padding:5px 8px;font-size:9px;text-transform:uppercase;letter-spacing:.05em;color:var(--tx3);font-weight:700;text-align:left;white-space:nowrap">Abertura OS</th>
+            <th style="padding:5px 8px;font-size:9px;text-transform:uppercase;letter-spacing:.05em;color:var(--tx3);font-weight:700;text-align:left;white-space:nowrap">Data</th>
             <th style="padding:5px 8px;font-size:9px;text-transform:uppercase;letter-spacing:.05em;color:var(--tx3);font-weight:700;text-align:left;white-space:nowrap">Chamado</th>
             <th style="padding:5px 8px;font-size:9px;text-transform:uppercase;letter-spacing:.05em;color:var(--tx3);font-weight:700;text-align:left">Tipo de Atividade</th>
             <th style="padding:5px 8px;font-size:9px;text-transform:uppercase;letter-spacing:.05em;color:var(--tx3);font-weight:700;text-align:left;white-space:nowrap">Status</th>
+            <th style="padding:5px 8px;font-size:9px;text-transform:uppercase;letter-spacing:.05em;color:var(--tx3);font-weight:700;text-align:left;white-space:nowrap">Tempo · Prazo</th>
           </tr></thead>
           <tbody id="ofs-gx-tbody-${i}"></tbody>
         </table>
@@ -29992,8 +30150,9 @@ function ofsGrpExpand(tr,idx){
         <td style="padding:4px 8px;color:var(--tx1);white-space:nowrap">${eh(chamado)}</td>
         <td style="padding:4px 8px;color:var(--tx1)">${eh(r.tipo||'—')}</td>
         <td style="padding:4px 8px"><span class="ofs-st-pill" style="color:${sc};background:${sc}1a">${eh(r.status.charAt(0).toUpperCase()+r.status.slice(1))}</span></td>
+        <td style="padding:4px 8px;white-space:nowrap">${r.status==='concluído'?ofsTempoTxt(ofsHoras(r))+' ':''}${ofsPrazoSelo(r)}</td>
       </tr>`;
-    }).join('')||`<tr><td colspan="4" style="padding:8px 8px;text-align:center;color:var(--tx3)">Sem atividades no filtro atual</td></tr>`;
+    }).join('')||`<tr><td colspan="5" style="padding:8px 8px;text-align:center;color:var(--tx3)">Sem atividades no filtro atual</td></tr>`;
   }
   expRow.style.display='';
   const icon=document.getElementById('ofs-gx-icon-'+idx);
@@ -30013,7 +30172,7 @@ function ofsModalSort(col){
 function ofsModalRender(){
   let rows=_ofsMdFilter==='all'?_ofsMdRows:_ofsMdRows.filter(r=>r.status===_ofsMdFilter);
   const {col,asc}=_ofsMdSort;
-  rows=[...rows].sort((a,b)=>{const va=a[col]||'',vb=b[col]||'';return asc?va.localeCompare(vb):vb.localeCompare(va);});
+  rows=[...rows].sort((a,b)=>{if(col==='horas'){const x=ofsHoras(a),y=ofsHoras(b);return((x===null)-(y===null))||(asc?x-y:y-x);}const va=a[col]||'',vb=b[col]||'';return asc?va.localeCompare(vb):vb.localeCompare(va);});
   const tbody=document.getElementById('ofs-modal-tbody');
   if(!tbody)return;
   tbody.innerHTML=rows.map((r,i)=>{
@@ -30026,6 +30185,10 @@ function ofsModalRender(){
       <td style="font-size:14px;color:var(--tx1);white-space:nowrap;font-variant-numeric:tabular-nums">${eh(chamado)}</td>
       <td style="color:var(--tx1)">${r.tipo||'—'}</td>
       <td><span class="ofs-st-pill" style="color:${sc};background:${bg}">${r.status.charAt(0).toUpperCase()+r.status.slice(1)}</span></td>
+      <td style="white-space:nowrap">${eh(ofsQuandoTxt(r.abertura))}</td>
+      <td style="white-space:nowrap">${eh(ofsQuandoTxt(r.fechamento))}</td>
+      <td style="white-space:nowrap">${r.status==='concluído'?ofsTempoTxt(ofsHoras(r)):'—'}</td>
+      <td>${ofsPrazoSelo(r)}</td>
     </tr>`;
   }).join('');
   const tot=_ofsMdRows.length,vis=rows.length;
@@ -31295,11 +31458,15 @@ function rptBuildOfs(){
     <td style="text-align:right;color:#8b5cf6">${t.susp||0}</td>
     <td style="font-size:13px;color:#636366">${t._r.motivo}</td>
   </tr>`);
+  const prazoGeral=ofsPrazoContar(rows);
+  const prazoLinhas=scored.map(t=>{const c=ofsPrazoContar(rows.filter(r=>r.tecnico===t.nome));return`<tr><td style="font-weight:600;white-space:nowrap">${eh(t.nome)}</td><td style="text-align:right">${c.concl}</td>${OFS_PRAZOS.map(p=>p.k==='semdado'?`<td style="text-align:right">${c.n.semdado}</td>`:`<td style="text-align:right;color:${p.cor};font-weight:700">${ofsPctTxt(c.t[p.k])} (${c.n[p.k]})</td>`).join('')}</tr>`;});
   const body=`
   <div class="ofs-kpis-wrap">${_rptCap('ofs-kpis')}</div>
+  <div class="stit">Prazo de fechamento — ${OFS_PRAZOS.slice(0,3).map(p=>`${p.lbl} (${p.faixa}): ${ofsPctTxt(prazoGeral.t[p.k])} · ${prazoGeral.n[p.k]}`).join(' | ')} | sem horário: ${prazoGeral.n.semdado}</div>
+  ${_rT(['Técnico','Concluídas','Dentro do prazo','Fora do prazo','Outlier','Sem horário'],prazoLinhas,'')}
   <div class="chart-grid">${_rI(ofsChRank,'Ranking por Técnico')}${_rI(ofsChStatus,'Distribuição por Status')}</div>
   <div class="chart-grid">${_rI(ofsChTaxa,'Taxas por Técnico (Concluída, Pendente, Não concluída)')}${_rI(ofsChTipo,'Por Tipo de Atividade')}</div>
-  ${ofsChDia?`<div class="chart-grid">${_rI(ofsChDia,'Atividades por Data de Abertura OS')}</div>`:''}
+  ${ofsChDia?`<div class="chart-grid">${_rI(ofsChDia,'Atividades por Data')}</div>`:''}
   <div class="stit">Análise de Risco por Técnico — ${tecs.length} técnicos · ${total} atividades</div>
   ${_rT(['Técnico','UF','Grupo','Nível','Total','Concl.','% Concl.','Pend.','% Pend.','N/Concl.','% N/Concl.','Inic.','Susp.','Observação'],tecRows,'')}`;
   return _rSec('📊','Produtividade OFS',`${total} atividades · ${tecs.length} técnicos`,body,true);
