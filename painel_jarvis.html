@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-02T06:31:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-02T06:54:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
@@ -42380,13 +42380,15 @@ function ofsPptSlideProprio(k,d,kick,a){
 /* Presença por técnico no período: dias com presença por mês x dias da base naquele mês (pedido de 02/12/2026).
    Dias da base = dias em que algum cadastrado teve atividade (mesmo critério da tela de presença). */
 function ofsPresResumoMes(pres){
-  const base={};pres.dias.forEach(d=>{const m=d.dia.slice(0,7);base[m]=(base[m]||0)+1;});
+  /* denominador = todos os dias do mês (30 ou 31); dia sem atividade do técnico conta como ocioso, fora da presença */
+  const base={};pres.dias.forEach(d=>{const m=d.dia.slice(0,7);if(!base[m])base[m]=new Date(+m.slice(0,4),+m.slice(5,7),0).getDate();});
+  const totalDias=Object.values(base).reduce((t,x)=>t+x,0);
   const meses=Object.keys(base).sort();
   const tecs=pres.tecs.map(t=>{const byM={};let p=0,ult='';
     pres.dias.forEach(d=>{const x=d.linhas.find(y=>y.t.nome===t.nome);if(!x||!x.total)return;const m=d.dia.slice(0,7);byM[m]=(byM[m]||0)+1;p++;if(d.dia>ult)ult=d.dia;});
-    return{t,byM,p,pct:ofsTaxa(p,pres.dias.length),ult};});
+    return{t,byM,p,pct:ofsTaxa(p,totalDias),ult};});
   tecs.sort((a,b)=>b.pct-a.pct||a.t.nome.localeCompare(b.t.nome,'pt-BR'));
-  return{meses,base,tecs,dias:pres.dias.length};
+  return{meses,base,tecs,dias:totalDias};
 }
 let _ofsPptGerando=false;
 async function ofsGerarApresentacao(modo){
