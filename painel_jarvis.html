@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-01T11:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-02T05:12:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
@@ -199,6 +199,8 @@ body {
 .ofs-tipos { margin-top:10px; padding-top:10px; border-top:.5px solid var(--bd); }
 .ofs-tipo-row { display:flex; justify-content:space-between; font-size:13px; margin-bottom:4px; color:var(--tx3); }
 .ofs-tipo-row b { color:var(--tx2); font-weight:600; }
+.ofs-exec-tiles { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:14px; }
+@media(max-width:900px){.ofs-exec-tiles{grid-template-columns:1fr 1fr}}
 .ofs-cards { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
 .ofs-period { display:inline-flex; align-items:center; gap:6px; background:var(--surface); border:.5px solid var(--bd); padding:6px 12px; border-radius:99px; font-size:14px; color:var(--tx3); font-weight:600; }
 .ofs-period b { color:#f97316; }
@@ -14742,8 +14744,8 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
       </div>
       <div class="ofs-kpis" id="ofs-kpis"></div>
       <div class="card" id="ofs-pres-card" style="margin-bottom:14px">
-        <div class="card-hd"><span class="card-title"><i class="ti ti-user-check" style="font-size:12px;vertical-align:-1px;margin-right:4px;color:#22c55e"></i>Presença e Ociosidade por Dia</span></div>
-        <div class="pdesc" style="margin-left:0;margin-bottom:12px;font-size:11.5px;color:var(--tx3)">A presença é dada pela produção do dia: técnico cadastrado sem nenhuma atividade não marca presença · Baixando = concluiu ao menos 1 atividade · Ocioso = marcou presença e não concluiu nenhuma</div>
+        <div class="card-hd"><span class="card-title"><i class="ti ti-chart-dots" style="font-size:12px;vertical-align:-1px;margin-right:4px;color:#22c55e"></i>Presença × Produtividade por Dia</span></div>
+        <div class="pdesc" style="margin-left:0;margin-bottom:12px;font-size:11.5px;color:var(--tx3)">Presença = técnico com alguma atividade no dia (sem atividade, não marca presença) · Produtividade = atividades concluídas por técnico presente</div>
         <div id="ofs-pres-vazio" style="display:none;color:var(--tx3);font-size:13px">Sem técnicos ou atividades no filtro atual.</div>
         <div id="ofs-pres-corpo">
           <div class="ofs-sub" style="margin-top:0">Dia
@@ -14752,11 +14754,13 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
             <button type="button" class="ofs-apply-btn" id="ofs-pres-prox" onclick="ofsPresPasso(1)" title="Dia seguinte"><i class="ti ti-chevron-right"></i></button>
             <button type="button" class="ofs-apply-btn" onclick="ofsPresExportar()" style="margin-left:auto"><i class="ti ti-download" style="font-size:12px"></i> Exportar presença (.csv)</button>
           </div>
+          <div class="ofs-exec-tiles" id="ofs-pres-exec"></div>
+          <div class="ofs-cw" style="height:clamp(200px,30vh,300px)"><canvas id="ofs-chPres"></canvas></div>
+          <div class="ofs-sub">Por dia <span style="text-transform:none;letter-spacing:0;font-weight:500">· clique em um dia para ver os técnicos</span></div>
+          <div style="overflow:auto;max-height:300px"><table class="ofs-ptab"><thead id="ofs-pres-rhead"></thead><tbody id="ofs-pres-rbody"></tbody></table></div>
+          <div class="ofs-sub">Técnicos do dia</div>
           <div class="ofs-prazo-kpis" id="ofs-pres-kpis"></div>
           <div style="overflow:auto;max-height:340px"><table class="ofs-ptab"><thead id="ofs-pres-thead"></thead><tbody id="ofs-pres-tbody"></tbody></table></div>
-          <div class="ofs-sub">Todos os dias do período <span style="text-transform:none;letter-spacing:0;font-weight:500">· clique em um dia para ver os técnicos</span></div>
-          <div class="ofs-cw"><canvas id="ofs-chPres"></canvas></div>
-          <div style="overflow:auto;max-height:340px;margin-top:10px"><table class="ofs-ptab"><thead id="ofs-pres-rhead"></thead><tbody id="ofs-pres-rbody"></tbody></table></div>
         </div>
       </div>
       <div class="card" id="ofs-prazo-card" style="margin-bottom:14px">
@@ -29940,29 +29944,47 @@ function ofsRenderPresenca(){
   document.getElementById('ofs-pres-corpo').style.display=vazio?'none':'';
   ofsDestroyChart(ofsChPres);ofsChPres=null;
   if(vazio)return;
-  const atual=ofsPresAtual(dias),sel=ofsPresInfo(ofsPresFiltro),total=tecs.length,i=dias.indexOf(atual);
+  const total=tecs.length,atual=ofsPresAtual(dias),i=dias.indexOf(atual),sel=ofsPresInfo(ofsPresFiltro),br=d=>d.split('-').reverse().join('/');
+  /* presentes = marcaram presença (têm atividade no dia); produtividade = concluídas por presente */
+  const dia=d=>{const pres=d.n.baixa+d.n.ocioso,conc=d.linhas.reduce((t,x)=>t+x.baixas,0);return{pres,conc,pct:ofsTaxa(pres,total),prod:pres?Math.round(conc*10/pres)/10:0,ocio:pres?ofsTaxa(d.n.ocioso,pres):0};};
+  const M=dias.map(dia),A=M[i],mediaPct=ofsTaxa(M.reduce((t,x)=>t+x.pres,0),total*dias.length);
   document.getElementById('ofs-pres-dia').innerHTML=dias.slice().reverse().map(d=>`<option value="${d.dia}"${d===atual?' selected':''}>${ofsPresDiaTxt(d.dia)}</option>`).join('');
   document.getElementById('ofs-pres-ant').disabled=i<=0;
   document.getElementById('ofs-pres-prox').disabled=i>=dias.length-1;
-  kp.innerHTML=`<button type="button" onclick="ofsPresFiltrar('')" title="Mostrar todos os técnicos"><b>${total}</b><span>Técnicos cadastrados</span><small>${atual.n.baixa+atual.n.ocioso} com presença no dia</small></button>`
+  /* resumo executivo do dia escolhido */
+  const ex=document.getElementById('ofs-pres-exec');
+  if(ex)ex.innerHTML=[
+    ['b',ofsPctTxt(A.pct),'Taxa de presença',`${A.pres} de ${total} técnicos no dia`],
+    ['g',String(A.prod).replace('.',','),'Produtividade do dia',`${A.conc} concluída${A.conc===1?'':'s'} · por técnico presente`],
+    ['w',ofsPctTxt(A.ocio),'Ociosidade',`${atual.n.ocioso} de ${A.pres} presentes sem concluir`],
+    ['b',ofsPctTxt(mediaPct),'Presença média',`em ${dias.length} dia${dias.length>1?'s':''} do período`]
+  ].map(([c,v,l,s])=>`<div class="ofs-kpi ${c}"><div class="ofs-kpi-val">${v}</div><div class="ofs-kpi-lbl">${l}</div><div class="ofs-kpi-sub">${eh(s)}</div></div>`).join('');
+  /* gráfico: presença (%) em barras e produtividade em linha */
+  const ctx=document.getElementById('ofs-chPres')?.getContext('2d'),DL=typeof ChartDataLabels!=='undefined'?ChartDataLabels:null;
+  if(ctx)ofsChPres=new Chart(ctx,{type:'bar',plugins:DL?[DL]:[],data:{labels:dias.map(d=>d.dia.slice(8)+'/'+d.dia.slice(5,7)),datasets:[
+    {type:'bar',label:'Taxa de presença (%)',data:M.map(x=>x.pct),backgroundColor:M.map((x,k)=>dias[k]===atual?'#22c55e':'#22c55e66'),borderRadius:4,borderSkipped:false,yAxisID:'y',order:2},
+    {type:'line',label:'Produtividade (concluídas por presente)',data:M.map(x=>x.prod),borderColor:'#3b82f6',backgroundColor:'#3b82f6',pointRadius:3,tension:.3,yAxisID:'y1',order:1}]},
+    options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
+      onClick:(e,el)=>{if(el.length){const d=dias[el[0].index].dia;setTimeout(()=>ofsPresEscolher(d),0);}},
+      plugins:{legend:{position:'top',labels:{color:'var(--tx2)',font:{size:11},boxWidth:11,padding:10}},
+        tooltip:{callbacks:{title:it=>ofsPresDiaTxt(dias[it[0].dataIndex].dia),label:it=>it.datasetIndex===0?`Presença: ${ofsPctTxt(it.raw)} (${M[it.dataIndex].pres} de ${total})`:`Produtividade: ${String(it.raw).replace('.',',')} concluídas por presente`}},
+        datalabels:DL?{display:c=>c.datasetIndex===0,anchor:'end',align:'top',color:'var(--tx2)',font:{size:10,weight:'700'},formatter:v=>ofsPctTxt(v)}:{display:false}},
+      scales:{x:{grid:{display:false},ticks:{color:'var(--tx2)',font:{size:10},maxRotation:60}},
+        y:{beginAtZero:true,max:100,grid:{color:'rgba(128,128,128,.1)'},ticks:{color:'var(--tx2)',font:{size:10},callback:v=>v+'%'}},
+        y1:{position:'right',beginAtZero:true,grid:{drawOnChartArea:false},ticks:{color:'var(--tx2)',font:{size:10}}}}}});
+  /* botões de situação do dia escolhido */
+  kp.innerHTML=`<button type="button" onclick="ofsPresFiltrar('')" title="Mostrar todos os técnicos"><b>${total}</b><span>Técnicos cadastrados</span><small>${A.pres} com presença no dia</small></button>`
     +OFS_PRES_ORDEM.map(ofsPresInfo).map(p=>`<button type="button" data-k="${p.k}" class="${ofsPresFiltro===p.k?'on':''}" style="color:${p.cor}" onclick="ofsPresFiltrar('${p.k}')" title="Clique para ver somente esta situação"><b>${atual.n[p.k]}</b><span>${p.lbl}</span><small>${ofsPctTxt(ofsTaxa(atual.n[p.k],total))} · ${p.desc}</small></button>`).join('');
   /* técnicos do dia */
-  const lista=ofsPresOrdenar(atual.linhas.slice()),br=d=>d.split('-').reverse().join('/');
+  const lista=ofsPresOrdenar(atual.linhas.slice()),brD=d=>d.split('-').reverse().join('/');
   document.getElementById('ofs-pres-thead').innerHTML='<tr><th>Técnico</th><th>UF</th><th>Grupo</th><th>Situação no dia</th><th class="n">Atividades</th><th class="n">Baixadas</th><th>Sem baixa</th><th>1ª baixa</th><th>Última baixa</th></tr>';
   document.getElementById('ofs-pres-tbody').innerHTML=lista.map(x=>{const p=ofsPresInfo(x.sit);
-    const resto=x.sit==='ausente'?(x.anterior?'última atividade em '+br(x.anterior):'sem atividade anterior na base'):x.sobra||'—';
-    return`<tr data-tec="${eh(x.t.nome)}" data-sit="${x.sit}"><td style="white-space:nowrap"><b>${eh(x.t.nome)}</b></td><td>${eh(x.t.uf)}</td><td style="white-space:nowrap">${eh(x.t.grupo)}</td><td><span class="ofs-st-pill" style="color:${p.cor};background:${p.cor}1a;white-space:nowrap">${p.um}</span></td><td class="n">${x.total}</td><td class="n"><b style="color:${x.baixas?'#22c55e':'var(--tx3)'}">${x.baixas}</b></td><td style="color:var(--tx2)">${eh(resto)}</td><td style="white-space:nowrap">${x.primeira||'—'}</td><td style="white-space:nowrap">${x.ultima||'—'}</td></tr>`;}).join('')
-    ||`<tr><td colspan="9" style="color:var(--tx3);text-align:center">${sel?'Ninguém nesta situação em '+br(atual.dia)+'.':'Sem técnicos.'}</td></tr>`;
-  /* todos os dias: quantidades e quem */
-  const series=(sel?[sel]:OFS_PRES_ORDEM.map(ofsPresInfo)),colNomes=sel?[sel]:OFS_PRES.filter(p=>p.k!=='baixa');
-  document.getElementById('ofs-pres-rhead').innerHTML=`<tr><th>Dia</th>${series.map(p=>`<th class="n" style="color:${p.cor}">${p.um}</th>`).join('')}${colNomes.map(p=>`<th>${p.quem}</th>`).join('')}</tr>`;
-  document.getElementById('ofs-pres-rbody').innerHTML=dias.slice().reverse().map(d=>`<tr data-dia="${d.dia}" onclick="ofsPresEscolher(this.dataset.dia)" style="cursor:pointer${d===atual?';background:rgba(34,197,94,.09)':''}"><td style="white-space:nowrap"><b>${ofsPresDiaTxt(d.dia)}</b></td>${series.map(p=>`<td class="n"><b style="color:${d.n[p.k]?p.cor:'var(--tx3)'}">${d.n[p.k]}</b></td>`).join('')}${colNomes.map(p=>`<td style="font-size:12px;color:var(--tx2)">${eh(d.linhas.filter(x=>x.sit===p.k).map(x=>x.t.nome+(p.k==='baixa'?' ('+x.baixas+')':'')).join(', '))||'—'}</td>`).join('')}</tr>`).join('');
-  const ctx=document.getElementById('ofs-chPres')?.getContext('2d'),DL=typeof ChartDataLabels!=='undefined'?ChartDataLabels:null;
-  if(ctx)ofsChPres=new Chart(ctx,{type:'bar',plugins:DL?[DL]:[],data:{labels:dias.map(d=>d.dia.slice(8)+'/'+d.dia.slice(5,7)),datasets:series.map(p=>({label:p.lbl,data:dias.map(d=>d.n[p.k]),backgroundColor:dias.map(d=>p.cor+(d===atual?'':'a6')),borderRadius:3,borderSkipped:false}))},
-    options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:6}},onClick:(e,el)=>{if(el.length){const d=dias[el[0].index].dia;setTimeout(()=>ofsPresEscolher(d),0);}},
-      plugins:{legend:{position:'top',labels:{color:'var(--tx2)',font:{size:11},boxWidth:11,padding:10}},tooltip:{mode:'index',intersect:false,callbacks:{title:i=>ofsPresDiaTxt(dias[i[0].dataIndex].dia),label:i=>`${i.dataset.label}: ${i.raw} de ${total}`}},
-        datalabels:DL?{color:'#fff',font:{size:10,weight:'700'},formatter:v=>v&&v/total>=.08&&dias.length<=45?v:''}:{display:false}},
-      scales:{x:{stacked:true,grid:{display:false},ticks:{color:'var(--tx2)',font:{size:10},maxRotation:60}},y:{stacked:true,beginAtZero:true,grid:{color:'rgba(128,128,128,.1)'},ticks:{color:'var(--tx2)',font:{size:10},precision:0}}}}});
+    const resto=x.sit==='ausente'?(x.anterior?'última atividade em '+brD(x.anterior):'sem atividade anterior na base'):x.sobra||'—';
+    return `<tr data-tec="${eh(x.t.nome)}" data-sit="${x.sit}"><td style="white-space:nowrap"><b>${eh(x.t.nome)}</b></td><td>${eh(x.t.uf)}</td><td style="white-space:nowrap">${eh(x.t.grupo)}</td><td><span class="ofs-st-pill" style="color:${p.cor};background:${p.cor}1a;white-space:nowrap">${p.um}</span></td><td class="n">${x.total}</td><td class="n"><b style="color:${x.baixas?'#22c55e':'var(--tx3)'}">${x.baixas}</b></td><td style="color:var(--tx2)">${eh(resto)}</td><td style="white-space:nowrap">${x.primeira||'—'}</td><td style="white-space:nowrap">${x.ultima||'—'}</td></tr>`;}).join('')
+    ||`<tr><td colspan="9" style="color:var(--tx3);text-align:center">${sel?'Ninguém nesta situação em '+brD(atual.dia)+'.':'Sem técnicos.'}</td></tr>`;
+  /* todos os dias: uma linha por dia, com presença e produtividade */
+  document.getElementById('ofs-pres-rhead').innerHTML='<tr><th>Dia</th><th class="n">Presença</th><th class="n">Presentes</th><th class="n">Produtividade</th><th class="n">Baixando</th><th class="n">Ociosos</th><th class="n">Sem presença</th><th>Quem está ocioso</th></tr>';
+  document.getElementById('ofs-pres-rbody').innerHTML=dias.map((d,k)=>({d,x:M[k]})).reverse().map(({d,x})=>`<tr data-dia="${d.dia}" onclick="ofsPresEscolher(this.dataset.dia)" style="cursor:pointer${d===atual?';background:rgba(34,197,94,.09)':''}"><td style="white-space:nowrap"><b>${ofsPresDiaTxt(d.dia)}</b></td><td class="n"><b style="color:${ofsCorConclusao(x.pct)}">${ofsPctTxt(x.pct)}</b></td><td class="n">${x.pres}</td><td class="n"><b>${String(x.prod).replace('.',',')}</b></td><td class="n" style="color:#22c55e">${d.n.baixa}</td><td class="n" style="color:#f59e0b">${d.n.ocioso}</td><td class="n" style="color:#ef4444">${d.n.ausente}</td><td style="font-size:12px;color:var(--tx2)">${eh(d.linhas.filter(y=>y.sit==='ocioso').map(y=>y.t.nome).join(', '))||'—'}</td></tr>`).join('');
 }
 function ofsPresCsv(){
   const campo=v=>{let t=String(v==null?'':v);if(/^[=+\-@\t]/.test(t))t="'"+t;return'"'+t.replace(/"/g,'""')+'"';};
