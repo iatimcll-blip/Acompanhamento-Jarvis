@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-02T05:12:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-02T06:31:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
@@ -42213,6 +42213,9 @@ const OFS_PPT_ITENS=[
   {k:'pofs_prazo',g:'Tabelas',l:'Prazo de fechamento (até 8h, 8h a 12h, acima de 12h)',padrao:true},
   {k:'pofs_tec',g:'Tabelas',l:'Por técnico — taxas e prazo',padrao:true},
   {k:'alertas',g:'Tabelas',l:'Alertas por técnico',padrao:true},
+  {k:'pres_dia',g:'Presença',l:'Presença — último dia (indicadores e técnicos)',padrao:true},
+  {k:'pres_tec',g:'Presença',l:'Presença por técnico — dias do mês x dias de presença',padrao:true},
+  {k:'g_pres',g:'Presença',l:'Presença × produtividade por dia (gráfico)',cv:['ofs-chPres'],padrao:true},
   {k:'g_rank',g:'Gráficos',l:'Ranking de produtividade e status geral',cv:['ofs-chRank','ofs-chStatus'],padrao:true},
   {k:'g_taxas',g:'Gráficos',l:'Taxas e prazo por técnico',cv:['ofs-chTaxa','ofs-chPrazo'],padrao:true},
   {k:'g_tipo',g:'Gráficos',l:'Tipos de atividade',cv:['ofs-chTipo'],padrao:true},
@@ -42238,9 +42241,10 @@ function ofsPptSalvar(){try{localStorage.setItem(OFS_PPT_KEY,JSON.stringify([...
 /* o recorte da tela: atividades filtradas e, com faixa escolhida, os chamados dela */
 function ofsPptDados(){
   const rows=ofsFilteredRows(),faixa=ofsPrazoInfo(ofsPrazoFiltro);
-  return{rows,faixa,geral:rows.length?ofsSnapshotDe(rows):null,lista:faixa?ofsPrazoConcluidas(rows):[]};
+  return{rows,faixa,geral:rows.length?ofsSnapshotDe(rows):null,lista:faixa?ofsPrazoConcluidas(rows):[],pres:ofsPresCalc()};
 }
 function ofsPptDisponivel(it,d){
+  if(it.k.startsWith('pres_')||it.k==='g_pres')return!d.faixa&&d.pres.dias.length>0&&(it.k==='g_pres'||d.pres.tecs.length>0);
   if(d.faixa)return d.lista.length>0;
   const p=d.geral;if(!p)return false;
   return it.k==='pofs_prazo'?p.prazo.medidas>0:it.k==='pofs_atrasados'?p.atrasados.length>0:true;
@@ -42320,7 +42324,32 @@ function ofsPptSlideProprio(k,d,kick,a){
     execPptPaginar(a,kick,'Produtividade OFS — alertas por técnico'+(rot?' ('+rot+')':''),['Técnico','UF','Grupo','Nível','Total','Concluída','Pend.','Não concl.','Observação'],
       lista.map(t=>[td(corte(t.nome,34),{bold:true}),td(t.uf),td(t.grupo),td(t._r.label,{bold:true,color:corNivel[t._r.level]}),td(t.total),td(ofsPctTxt(t.taxa),{bold:true,color:corPct(t.taxa)}),td(t.pendente),td(t.nconc),td(corte(t._r.motivo,52),{color:GREY})]),
       [2.75,0.5,1.15,1.1,0.65,0.95,0.65,0.95,3.8],14,9);
-  }else if(k.startsWith('fx_')){
+  }else if(k==='pres_dia'){
+    const P=d.pres,ult=P.dias[P.dias.length-1];if(!ult)return;
+    const pres=ult.n.baixa+ult.n.ocioso,conc=ult.linhas.reduce((t,x)=>t+x.baixas,0),tot=P.tecs.length;
+    const sl=slide(kick,'Presença — último dia ('+ofsPresDiaTxt(ult.dia)+')');
+    [['TAXA DE PRESENÇA',ofsPctTxt(ofsTaxa(pres,tot)),pres+' de '+tot+' técnicos',GREEN],['PRODUTIVIDADE',String(pres?Math.round(conc*10/pres)/10:0).replace('.',','),conc+' concluídas · por presente',BLUE],
+      ['OCIOSIDADE',ofsPctTxt(pres?ofsTaxa(ult.n.ocioso,pres):0),ult.n.ocioso+' de '+pres+' presentes',ORANGE],['SEM PRESENÇA',String(ult.n.ausente),'nenhuma atividade no dia',RED]]
+      .forEach(([l,v,sb,cor],ix)=>kpi(sl,0.4+ix*3.15,1.9,3.0,l,v,sb,cor));
+    const nomes=sit=>ult.linhas.filter(x=>x.sit===sit).map(x=>x.t.nome).join(', ')||'—';
+    a.card(sl,0.4,3.3,6.1,2.9,'OCIOSOS (PRESENTES SEM CONCLUIR)',nomes('ocioso'),ORANGE,11);
+    a.card(sl,6.8,3.3,6.1,2.9,'SEM PRESENÇA (NENHUMA ATIVIDADE)',nomes('ausente'),RED,11);
+    const o={ocioso:0,ausente:1,baixa:2};
+    execPptPaginar(a,kick,'Presença do último dia — técnicos',['Técnico','UF','Grupo','Situação','Atividades','Baixadas','1ª baixa','Última baixa'],
+      ult.linhas.slice().sort((x,y)=>o[x.sit]-o[y.sit]||x.t.nome.localeCompare(y.t.nome,'pt-BR')).map(x=>{const p=ofsPresInfo(x.sit);
+        return[td(corte(x.t.nome,34),{bold:true}),td(x.t.uf),td(x.t.grupo),td(p.um,{bold:true,color:p.cor}),td(x.total),td(x.baixas,{bold:true,color:x.baixas?GREEN:GREY}),td(x.primeira||'—'),td(x.ultima||'—')];}),
+      [3.2,0.6,1.8,1.8,1.3,1.3,1.25,1.25],14,9.5);
+  }else if(k==='pres_tec'){
+    const R=ofsPresResumoMes(d.pres);if(!R.tecs.length)return;
+    const MESES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'],nomeMes=m=>MESES[+m.slice(5,7)-1]+'/'+m.slice(0,4);
+    const cel=(p,b)=>b?p+' de '+b+' · '+ofsPctTxt(ofsTaxa(p,b)):'—';
+    const nM=Math.max(1,R.meses.length),wM=(12.5-2.6-0.6-2.2-1.6)/nM;
+    const cab=['Técnico','UF',...R.meses.map(m=>'Presença '+nomeMes(m)),'Total do período','Última presença'];
+    execPptPaginar(a,kick,'Presença por técnico — dias do mês x dias de presença',cab,
+      R.tecs.map(x=>[td(corte(x.t.nome,30),{bold:true}),td(x.t.uf),...R.meses.map(m=>{const c=x.byM[m]||0;return td(cel(c,R.base[m]),{bold:true,color:ofsCorConclusao(ofsTaxa(c,R.base[m]))});}),
+        td(cel(x.p,R.dias),{bold:true,color:ofsCorConclusao(x.pct)}),td(x.ult?x.ult.split('-').reverse().join('/'):'—')]),
+      [2.6,0.6,...R.meses.map(()=>wM),2.2,1.6],14,9);
+    }else if(k.startsWith('fx_')){
     const f=d.faixa,x=f.k,nome=f.lbl+' ('+f.faixa+')',cor=x==='outlier'?RED:x==='intermediario'?YEL:x==='prazo'?GREEN:GREY,medir=x!=='semdado';
     const media=l=>{const h=l.map(i=>i.h).filter(v=>v!==null);return h.length?h.reduce((t,v)=>t+v,0)/h.length:null;};
     const grupos=campo=>{const m=new Map();d.rows.forEach(r=>{if(r.status!=='concluído')return;const c=r[campo]||'—';if(!m.has(c))m.set(c,[]);m.get(c).push(r);});
@@ -42347,6 +42376,17 @@ function ofsPptSlideProprio(k,d,kick,a){
         [2.1,2.9,3.6,1.45,1.45,1.0],14,9);
     }
   }
+}
+/* Presença por técnico no período: dias com presença por mês x dias da base naquele mês (pedido de 02/12/2026).
+   Dias da base = dias em que algum cadastrado teve atividade (mesmo critério da tela de presença). */
+function ofsPresResumoMes(pres){
+  const base={};pres.dias.forEach(d=>{const m=d.dia.slice(0,7);base[m]=(base[m]||0)+1;});
+  const meses=Object.keys(base).sort();
+  const tecs=pres.tecs.map(t=>{const byM={};let p=0,ult='';
+    pres.dias.forEach(d=>{const x=d.linhas.find(y=>y.t.nome===t.nome);if(!x||!x.total)return;const m=d.dia.slice(0,7);byM[m]=(byM[m]||0)+1;p++;if(d.dia>ult)ult=d.dia;});
+    return{t,byM,p,pct:ofsTaxa(p,pres.dias.length),ult};});
+  tecs.sort((a,b)=>b.pct-a.pct||a.t.nome.localeCompare(b.t.nome,'pt-BR'));
+  return{meses,base,tecs,dias:pres.dias.length};
 }
 let _ofsPptGerando=false;
 async function ofsGerarApresentacao(modo){
