@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-02T06:54:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-02T07:47:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
@@ -29824,7 +29824,8 @@ function ofsPrazoContar(rows){
   const n={prazo:0,intermediario:0,outlier:0,semdado:0};
   rows.forEach(r=>{const k=ofsPrazoDe(r);if(k)n[k]++;});
   const medidas=n.prazo+n.intermediario+n.outlier;
-  return{n,medidas,concl:medidas+n.semdado,t:{prazo:ofsTaxa(n.prazo,medidas),intermediario:ofsTaxa(n.intermediario,medidas),outlier:ofsTaxa(n.outlier,medidas)}};
+  const ent=rows.filter(r=>{const h=ofsHoras(r);return r.status==='concluído'&&h!==null&&h>12&&h<24;}).length;
+  return{n,medidas,concl:medidas+n.semdado,t:{prazo:ofsTaxa(n.prazo,medidas),intermediario:ofsTaxa(n.intermediario,medidas),outlier:ofsTaxa(n.outlier,medidas)},e24:{n:ent,pct:ofsTaxa(ent,medidas)}};
 }
 function ofsPrazoCelulas(c,faixas=OFS_PRAZOS){return faixas.map(p=>p.k==='semdado'?`<td class="n" style="color:var(--tx3)">${c.n.semdado}</td>`:`<td class="n"><b style="color:${c.n[p.k]?p.cor:'var(--tx3)'}">${ofsPctTxt(c.t[p.k])}</b> <span style="font-size:11px;color:var(--tx3)">(${c.n[p.k]})</span></td>`).join('');}
 function ofsPrazoCabecalho(primeira,faixas=OFS_PRAZOS){return`<tr><th>${primeira}</th><th class="n">Concluídas</th>${faixas.map(p=>`<th class="n" style="color:${p.cor}" title="${p.faixa}">${p.lbl}</th>`).join('')}</tr>`;}
@@ -29843,6 +29844,8 @@ function ofsRenderPrazo(rows){
   aviso.textContent=antigas?`${antigas} concluída${antigas>1?'s':''} sem horário: anexe os arquivos novamente no aparelho que tem a base (os anexos anteriores não guardavam os horários).`:'';
   kp.innerHTML=OFS_PRAZOS.map(p=>`<button type="button" class="${ofsPrazoFiltro===p.k?'on':''}" style="color:${p.cor}" onclick="ofsPrazoFiltrar('${p.k}')" title="Clique para listar somente estes chamados">
     <b>${p.k==='semdado'?c.n.semdado:ofsPctTxt(c.t[p.k])}</b><span>${p.lbl}</span><small>${p.k==='semdado'?p.faixa:`${c.n[p.k]} chamado${c.n[p.k]===1?'':'s'} · ${p.faixa}`}</small></button>`).join('');
+  kp.style.gridTemplateColumns='repeat(auto-fit,minmax(150px,1fr))';
+  kp.insertAdjacentHTML('beforeend',`<div style="text-align:left;background:var(--surface2);border-radius:10px;padding:10px 12px;border:1.5px solid transparent"><b style="display:block;font-size:22px;font-variant-numeric:tabular-nums;line-height:1.15;color:#a855f7">${ofsPctTxt(c.e24.pct)}</b><span style="display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--tx2)">Entre 12h e 24h</span><small style="display:block;font-size:12px;color:var(--tx3)">${c.e24.n} chamado${c.e24.n===1?'':'s'} · dentro dos outliers</small></div>`);
   /* gráfico por técnico */
   const porTec=new Map();rows.forEach(r=>{if(!porTec.has(r.tecnico))porTec.set(r.tecnico,[]);porTec.get(r.tecnico).push(r);});
   /* com uma faixa escolhida, o gráfico mostra a quantidade só dela; sem escolha, as três em 100% */
@@ -42186,8 +42189,8 @@ function execPofsSlide(k,pofs,kick,a){
     sl.addTable(uf,{x:0.4,y:3.45+0.25*gr.length,w:12.5,colW:W,rowH:0.25,border:borda,autoPage:false,fontSize:9.5});
   }else if(k==='pofs_prazo'){
     const sl=slide(kick,'Produtividade OFS — prazo de fechamento');
-    [['DENTRO DO PRAZO (ATÉ 8H)','prazo',GREEN],['FORA DO PRAZO (8H A 12H)','intermediario',ORANGE],['OUTLIER (ACIMA DE 12H)','outlier',RED]].forEach(([l,c,cor],ix)=>kpi(sl,0.4+ix*3.15,1.9,3.0,l,ofsPctTxt(pofs.prazo.t[c]),pofs.prazo.n[c]+' de '+pofs.prazo.medidas+' concluídas',cor));
-    kpi(sl,9.85,1.9,3.05,'SEM HORÁRIO',pofs.prazo.n.semdado,'fora dos percentuais',GREY);
+    [['DENTRO DO PRAZO (ATÉ 8H)','prazo',GREEN],['FORA DO PRAZO (8H A 12H)','intermediario',ORANGE],['OUTLIER (ACIMA DE 12H)','outlier',RED],['ENTRE 12H E 24H','e24',RED]].forEach(([l,c,cor],ix)=>{const e=c==='e24';kpi(sl,0.4+ix*2.6,1.9,2.45,l,e?ofsPctTxt(pofs.prazo.e24.pct):ofsPctTxt(pofs.prazo.t[c]),(e?pofs.prazo.e24.n:pofs.prazo.n[c])+' de '+pofs.prazo.medidas+' concluídas',cor);});
+    kpi(sl,10.85,1.9,2.05,'SEM HORÁRIO',pofs.prazo.n.semdado,'fora dos percentuais',GREY);
     const lista=pofs.tipos.filter(t=>t.prazo.concl).sort((a,b)=>b.prazo.concl-a.prazo.concl),vis=lista.slice(0,10);
     sl.addTable([[th('Tipo de atividade'),th('Concluídas'),th('Até 8h'),th('8h a 12h'),th('Acima de 12h')],...vis.map(t=>[td(corte(t.nome,52),{bold:true}),td(t.prazo.concl),cPz(t,'prazo',GREEN),cPz(t,'intermediario',YEL),cPz(t,'outlier',RED)])],
       {x:0.4,y:3.25,w:12.5,colW:[4.9,1.6,2.0,2.0,2.0],rowH:0.27,border:borda,autoPage:false,fontSize:9.5});
@@ -42289,8 +42292,8 @@ function ofsPptSlideProprio(k,d,kick,a){
     const c=p.sep.t.concl;
     linhas.push([td('Produtividade (concluída)',{bold:true}),td(ofsPctTxt(c),{bold:true,color:corPct(c)}),td(p.sep.n.concl+' de '+p.total),td('80% ou mais'),selo(c>=80?'No esperado':c>=60?'Atenção':'Crítico',corPct(c))]);
     [['Taxa pendente','pend'],['Taxa não concluída','nconc'],['Demais status','demais']].forEach(([l,x])=>linhas.push([td(l,{bold:true}),td(ofsPctTxt(p.sep.t[x]),{bold:true}),td(p.sep.n[x]+' de '+p.total),traco,traco]));
-    [['Dentro do prazo (até 8h)','prazo',GREEN],['Fora do prazo (8h a 12h)','intermediario',YEL],['Outlier (acima de 12h)','outlier',RED]].forEach(([l,x,cor])=>
-      linhas.push([td(l,{bold:true}),td(p.prazo.medidas?ofsPctTxt(p.prazo.t[x]):'—',{bold:true,color:cor}),td(p.prazo.n[x]+' de '+p.prazo.medidas+' concluídas com horário'),traco,traco]));
+    [['Dentro do prazo (até 8h)','prazo',GREEN],['Fora do prazo (8h a 12h)','intermediario',YEL],['Outlier (acima de 12h)','outlier',RED],['Entre 12h e 24h (dos outliers)','e24',RED]].forEach(([l,x,cor])=>{const e=x==='e24';
+      linhas.push([td(l,{bold:true}),td(p.prazo.medidas?ofsPctTxt(e?p.prazo.e24.pct:p.prazo.t[x]):'—',{bold:true,color:cor}),td((e?p.prazo.e24.n:p.prazo.n[x])+' de '+p.prazo.medidas+' concluídas com horário'),traco,traco]);});
     [['Técnicos no esperado','ok','No esperado'],['Técnicos em atenção','atencao','Atenção'],['Técnicos críticos','critico','Crítico']].forEach(([l,x,rot])=>{
       const n=tecs.filter(t=>t._r.level===x).length;
       linhas.push([td(l,{bold:true}),td(n,{bold:true,color:n?corNivel[x]:GREY}),td(n+' de '+tecs.length+' técnicos'),td('régua dos alertas do painel'),n?selo(rot,corNivel[x]):traco]);
