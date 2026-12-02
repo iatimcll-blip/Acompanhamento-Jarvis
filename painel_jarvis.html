@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-02T07:47:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-02T11:41:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
@@ -21432,29 +21432,39 @@ function procPop(matrix,fname){
      podendo ficar presos de um upload anterior sem o usuário perceber. */
   selPopUf=[];selPopCidade=[];selPopRegime=[];selPopTier=[];
   const srchPop0=document.getElementById('f-srch-pop');if(srchPop0)srchPop0.value='';
+  /* colunas pelo NOME do cabeçalho, não por posição: a planilha Oficial ganhou colunas no início
+     (ACURACIDADE, CONTRATO, VISTORIA LINK, C. IBGE) e as posições fixas deslocavam tudo — o painel
+     mostrava UF = código IBGE e nome = "VISTORIADO", e a tela ficava com 0 POPs. */
+  const norm=t=>String(t==null?'':t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9]/g,'').toUpperCase();
+  const H=((matrix&&matrix[0])||[]).map(norm);
+  const ix=(...nomes)=>{for(const n of nomes){const k=norm(n);const i=H.findIndex(h=>h===k||(k.length>5&&h.startsWith(k)));if(i>=0)return i;}return -1;};
+  const C={nome:ix('NOMENCLATURA'),cidade:ix('CIDADE'),sigla:ix('SIGLA CIDADE'),pop:ix('POP'),apelido:ix('APELIDO/BAIRRO'),uf:ix('UF'),
+    lat:ix('LATITUDE'),lon:ix('LONGITUDE'),bairro:ix('BAIRRO'),endereco:ix('ENDEREÇO'),tier:ix('TIER'),bateria:ix('BATERIA'),ar:ix('AR'),
+    regime:ix('REGIME'),collocation:ix('TIPO DE COLLOCATION')};
+  const v=(row,k)=>C[k]>=0?row[C[k]]:'';
   dPop=(matrix||[]).slice(1).map((row,i)=>{
-    const endereco=String(row[14]||'').trim();
-    const bairroBase=titleCasePT(repairPtBR(String(row[13]||'').trim()));
+    const endereco=String(v(row,'endereco')||'').trim();
+    const bairroBase=titleCasePT(repairPtBR(String(v(row,'bairro')||'').trim()));
     const bairroInferido=!bairroBase;
     const bairro=bairroBase||popExtractBairroFromEndereco(endereco);
     return{
       rowKey:i,
-      nome:String(row[4]||'').trim(),
-      cidade:titleCasePT(repairPtBR(String(row[5]||'').trim())),
-      sigla:String(row[6]||'').trim().toUpperCase(),
-      pop:String(row[8]||'').trim(),
-      apelido:repairPtBR(String(row[9]||'').trim()),
-      uf:String(row[10]||'').trim().toUpperCase(),
-      lat:String(row[11]||'').trim(),
-      lon:String(row[12]||'').trim(),
+      nome:String(v(row,'nome')||'').trim(),
+      cidade:titleCasePT(repairPtBR(String(v(row,'cidade')||'').trim())),
+      sigla:String(v(row,'sigla')||'').trim().toUpperCase(),
+      pop:String(v(row,'pop')||'').trim(),
+      apelido:repairPtBR(String(v(row,'apelido')||'').trim()),
+      uf:String(v(row,'uf')||'').trim().toUpperCase(),
+      lat:String(v(row,'lat')||'').trim(),
+      lon:String(v(row,'lon')||'').trim(),
       bairro,
       bairroInferido:bairroInferido&&!!bairro,
       endereco,
-      tier:String(row[15]||'').trim(),
-      bateria:String(row[16]||'').trim(),
-      ar:String(row[17]||'').trim(),
-      regime:String(row[23]||'').trim().toUpperCase(),
-      collocation:String(row[29]||'').trim(),
+      tier:String(v(row,'tier')||'').trim(),
+      bateria:String(v(row,'bateria')||'').trim(),
+      ar:String(v(row,'ar')||'').trim(),
+      regime:String(v(row,'regime')||'').trim().toUpperCase(),
+      collocation:String(v(row,'collocation')||'').trim(),
     };
   }).filter(p=>p.nome);
   lastPopFile=fname||'';
