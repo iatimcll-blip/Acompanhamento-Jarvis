@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-03T15:52:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-03T16:04:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
@@ -45170,6 +45170,15 @@ function rsDraftFor(r){const m=rsDraftsMap();if(!m.has(r.id))m.set(r.id,Object.f
 function rsReady(d,sp,c,r){const falta=RS_FIELDS.filter(([f])=>!String(d[f]||'').trim()).map(x=>x[1]);sp.className='rs-ready'+(falta.length?'':' ok');sp.textContent=falta.length?'Faltam: '+falta.join(', '):'✔ FCA completo';
   if(c){const p=!falta.length?'ok':falta.length<RS_FIELDS.length?'warn':(RS_ENT[r&&r.entrega]||'bad');c.classList.remove('p-ok','p-warn','p-bad');c.classList.add('p-'+p);}}
 const rsQ=s=>'"'+String(s||'').replace(/"/g,'""')+'"';
+/* grupo da base geral (coluna Grupo) de um card; sem grupo na linha, usa o do mesmo indicador */
+function rsGrupoDe(r,D){
+  const ok=g=>!!g&&!/^Fora da meta/i.test(String(g));
+  if(ok(r.grupo))return String(r.grupo).trim();
+  const x=((D&&D.fca)||[]).find(f=>f.indicador===r.indicador&&ok(f.grupo));
+  if(x)return String(x.grupo).trim();
+  const fam=rsFamiliaDe('',r.indicador);
+  return fam!=='Outros'?fam:'Sem grupo';
+}
 function rsDrawJust(){
   const D=rsDados();if(!D)return;const sem=rsF.sem,clu=rsF.clu,prev=rsPrev(D,sem);
   const list=document.getElementById('rs-jlist'),bar=document.getElementById('rs-jbar');list.innerHTML='';
@@ -45182,9 +45191,9 @@ function rsDrawJust(){
   if(!rs.length){list.innerHTML='<div class="rs-vazio">'+(total?'Todos os FCAs estão completos.':'Nenhum FCA exigido na semana.')+'</div>';return;}
   /* famílias da base padrão: B2C (Reparo e Altas/Mudança), Escritório de Serviços, B2B (Alto Valor), Rede Externa */
   const FAM_ORD=['B2C','Escritório de Serviços','B2B','Rede Externa','Outros'];
-  const famOf=r=>{const g=String(r.grupo||''),i=String(r.indicador||'');const t=g+' | '+i;if(/^B2C/i.test(g)||/B2C/i.test(i))return'B2C';if(/^B2B/i.test(g)||/B2B/i.test(i))return'B2B';if(/escrit/i.test(t))return'Escritório de Serviços';if(/rede externa/i.test(g)||/RE|rede externa/i.test(i))return'Rede Externa';return'Outros';};
+  const famOf=r=>rsGrupoDe(r,D);
   const fams=new Map();for(const r of rs){const f=famOf(r);if(!fams.has(f))fams.set(f,[]);fams.get(f).push(r);}
-  for(const fam of FAM_ORD){
+  for(const fam of [...fams.keys()].sort((a,b)=>(FAM_ORD.indexOf(rsFamiliaDe(a,''))-FAM_ORD.indexOf(rsFamiliaDe(b,'')))||a.localeCompare(b,'pt-BR'))){
   const famRs=fams.get(fam);if(!famRs)continue;
   const hfam=document.createElement('h2');hfam.className='rs-fam';hfam.textContent=fam+' · '+famRs.length+' indicador'+(famRs.length>1?'es':'');list.appendChild(hfam);
   const grp=new Map();for(const r of famRs){if(!grp.has(r.cluster))grp.set(r.cluster,[]);grp.get(r.cluster).push(r);}
