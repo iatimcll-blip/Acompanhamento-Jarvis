@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-03T16:34:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-03T16:38:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
@@ -2415,6 +2415,8 @@ body:not(.is-admin):not(.sr-edit) #rde-meta-cfg{display:none}
 #panel-redir-sem .rs-ofgrid{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
 #panel-redir-sem #rs-memoria{display:none;margin-bottom:14px}
 #panel-redir-sem .rs-mem-fam td{background:var(--surface2);font-size:12px;padding-top:8px}
+#panel-redir-sem .rs-mem-pend td{background:color-mix(in srgb,var(--red) 14%,var(--surface))}
+#panel-redir-sem .rs-mem-pend td:first-child{box-shadow:inset 3px 0 0 var(--red)}
 #panel-redir-sem.rs-mem-on #rs-memoria{display:block}
 #panel-redir-sem.rs-mem-on>:not(#rs-subbar):not(#rs-memoria){display:none!important}
 #panel-redir-sem .rs-subbar{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
@@ -45290,8 +45292,12 @@ async function rsMemRender(){
     tb.innerHTML='<tr><td colspan="6" style="color:var(--tx3);text-align:center">Carregue a base do Redir (Semanal) para listar os indicadores.</td></tr>';
     if(meta)meta.textContent='';return;
   }
+  /* precisa de justificativa: FCA exigido na semana e ainda não completo */
+  const pendSet=new Set();const D=(typeof rsDados==="function")?rsDados():null;
+  try{if(!D)throw new Error("sem base");const sem=rsF.sem||(D.meta.semanas||[]).slice(-1)[0];(rsFcaComVirtuais(D,sem)||[]).forEach(r=>{if(r.semana===sem&&r.situacao==='Exigido'&&r.entrega!=='Completo')pendSet.add(r.indicador);});}catch(e){console.warn('Mémoria: pendências',e);}
   const comBase=inds.filter(x=>lista.some(y=>y.ind===x.ind)).length;
-  if(meta)meta.textContent=comBase+' de '+inds.length+' indicadores com base padrão';
+  const npend=inds.filter(x=>pendSet.has(x.ind)).length;
+  if(meta)meta.textContent=comBase+' de '+inds.length+' indicadores com base padrão · '+npend+' precisam de justificativa';
   let html='',fam='';
   for(const x of inds){
     if(x.fam!==fam){fam=x.fam;html+='<tr class="rs-mem-fam"><td colspan="6"><b>'+eh(fam)+'</b></td></tr>';}
@@ -45300,7 +45306,7 @@ async function rsMemRender(){
     const mod=rsModeloDe(x.ind),auto=!!(mod&&mod.painel==='enc');
     const acoes=auto?'<span class="rs-note">automático · Painel B2B Encerrados</span>':pode?'<button type="button" class="rs-btn" onclick="rsMemAnexar(\''+eh(x.ind)+'\')"><i class="ti ti-paperclip"></i> '+(b?'Trocar':'Anexar')+'</button>'
       +(b?' <button type="button" class="rs-btn rs-btn-del" onclick="rsMemRemover(\''+eh(x.ind)+'\')" title="Remover a base padrão"><i class="ti ti-trash"></i></button>':''):'';
-    html+='<tr><td style="white-space:nowrap">'+eh(x.fam)+'</td><td><b>'+eh(x.ind)+'</b></td><td>'+(b?eh(b.nome):'<span style="color:var(--tx3)">sem base</span>')+'</td><td style="white-space:nowrap">'+eh(quando)+'</td><td class="rs-num">'+(b?b.linhas.toLocaleString('pt-BR'):'—')+'</td><td style="white-space:nowrap">'+acoes+'</td></tr>';
+    html+='<tr class="'+(pendSet.has(x.ind)?'rs-mem-pend':'')+'"><td style="white-space:nowrap">'+eh(x.fam)+'</td><td><b>'+eh(x.ind)+'</b></td><td>'+(b?eh(b.nome):'<span style="color:var(--tx3)">sem base</span>')+'</td><td style="white-space:nowrap">'+eh(quando)+'</td><td class="rs-num">'+(b?b.linhas.toLocaleString('pt-BR'):'—')+'</td><td style="white-space:nowrap">'+acoes+'</td></tr>';
   }
   tb.innerHTML=html||'<tr><td colspan="6" style="color:var(--tx3);text-align:center">Nenhum indicador na base do Redir.</td></tr>';
 }
