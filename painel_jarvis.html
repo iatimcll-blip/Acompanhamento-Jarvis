@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-03T15:46:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-03T15:52:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
@@ -2408,6 +2408,7 @@ body:not(.is-admin):not(.sr-edit) #rde-meta-cfg{display:none}
 #panel-redir-sem .rs-of-hd b{font-size:13px}
 #panel-redir-sem .rs-ofgrid{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
 #panel-redir-sem #rs-memoria{display:none;margin-bottom:14px}
+#panel-redir-sem .rs-mem-fam td{background:var(--surface2);font-size:12px;padding-top:8px}
 #panel-redir-sem.rs-mem-on #rs-memoria{display:block}
 #panel-redir-sem.rs-mem-on>:not(#rs-subbar):not(#rs-memoria){display:none!important}
 #panel-redir-sem .rs-subbar{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
@@ -15534,10 +15535,10 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
     </div>
     <div id="rs-memoria" class="tsec">
       <div class="tsec-hd"><span class="tsec-title">Mémoria — bases padrão de análise</span><span class="tsec-meta" id="rs-mem-meta"></span></div>
-      <p class="rs-note" style="margin:0 0 10px">Anexe aqui as bases que servem de padrão para as análises do Redir. Ficam guardadas neste aparelho. Anexar um arquivo com o mesmo nome substitui o anterior.</p>
-      <div class="fbar"><button type="button" class="rs-btn pri" id="rs-mem-add" onclick="rsMemAnexar()"><i class="ti ti-paperclip"></i> Anexar base padrão</button><span class="rs-note" id="rs-mem-msg"></span></div>
-      <input type="file" id="rs-mem-file" accept=".xlsx,.xlsm,.xls,.csv" multiple hidden onchange="rsMemOnFile(this)">
-      <div class="tw" style="margin-top:10px"><table><thead><tr><th>Arquivo</th><th>Anexado em</th><th>Abas</th><th class="rs-num">Linhas (1ª aba)</th><th>Colunas</th><th></th></tr></thead><tbody id="rs-mem-tbody"></tbody></table></div>
+      <p class="rs-note" style="margin:0 0 10px">Uma base padrão por indicador do Redir. Anexe a base de cada um; ela fica guardada neste aparelho. Trocar substitui a base anterior do mesmo indicador.</p>
+      <div class="fbar"><span class="rs-note" id="rs-mem-msg"></span></div>
+      <input type="file" id="rs-mem-file" accept=".xlsx,.xlsm,.xls,.csv" hidden onchange="rsMemOnFile(this)">
+      <div class="tw" style="margin-top:10px"><table><thead><tr><th>Família</th><th>Indicador</th><th>Base padrão</th><th>Anexada em</th><th class="rs-num">Linhas</th><th></th></tr></thead><tbody id="rs-mem-tbody"></tbody></table></div>
     </div>
     <input id="rs-file" type="file" accept=".xlsx,.xlsm,.xls,.html,.htm" hidden onchange="rsOnFile(this)">
     <div id="rs-video" hidden role="dialog" aria-modal="true" aria-label="Vídeo explicativo do Redir (Semanal)" onclick="if(event.target===this)rsVideoFechar()">
@@ -45207,8 +45208,18 @@ function rsColAdd(c,id){
   b.onclick=e=>{e.stopPropagation();const st=rsColSet();if(st.has(id))st.delete(id);else st.add(id);try{localStorage.setItem(RS_COL_LS,JSON.stringify([...st]));}catch(_){}aplica();};
   hd.appendChild(b);aplica();
 }
-/* ─── Mémoria: bases padrão de análise do Redir (pedido 2026-12-03) ─── */
-const RS_MEM_KEY='rs_memoria_v1';let rsMemLista=null;
+/* ─── Mémoria: base padrão de análise por indicador do Redir (pedido 2026-12-03) ─── */
+const RS_MEM_KEY='rs_memoria_v1';let rsMemLista=null,rsMemInd='';
+const RS_FAM_ORD=['B2C','Escritório de Serviços','B2B','Rede Externa','Outros'];
+/* família da base padrão: B2C (Reparo e Altas/Mudança), Escritório de Serviços, B2B (Alto Valor), Rede Externa */
+function rsFamiliaDe(g,i){
+  g=String(g||'');i=String(i||'');const t=g+' | '+i;
+  if(/^B2C/i.test(g)||/B2C/i.test(i))return'B2C';
+  if(/^B2B/i.test(g)||/B2B/i.test(i))return'B2B';
+  if(/escrit/i.test(t))return'Escritório de Serviços';
+  if(/rede externa/i.test(g)||/\bRE\b|rede externa/i.test(i))return'Rede Externa';
+  return'Outros';
+}
 async function rsMemCarregar(){if(rsMemLista)return rsMemLista;try{rsMemLista=(await idbGet(RS_MEM_KEY))||[];}catch(e){rsMemLista=[];}return rsMemLista;}
 async function rsMemSalvar(){try{await idbSet(RS_MEM_KEY,rsMemLista);}catch(e){console.warn('Mémoria: não salvou',e);}}
 function rsSubView(v){
@@ -45218,41 +45229,64 @@ function rsSubView(v){
   document.getElementById('rs-sub-mem').classList.toggle('pri',v==='mem');
   if(v==='mem')rsMemRender();
 }
-function rsMemAnexar(){if(!canEdit('redirSemanal')){alert('Seu usuário não pode anexar bases neste painel.');return;}document.getElementById('rs-mem-file').click();}
+/* indicadores da base do Redir, por família */
+function rsMemIndicadores(){
+  const D=(typeof rsDados==='function')?rsDados():null;if(!D)return null;
+  const mapa=new Map();
+  const add=(ind,g)=>{if(!ind)return;const k=String(ind),f=rsFamiliaDe(g,k),e=mapa.get(k);
+    if(!e)mapa.set(k,{ind:k,fam:f});else if(e.fam==='Outros'&&f!=='Outros')e.fam=f;};
+  (D.fca||[]).forEach(r=>add(r.indicador,r.grupo));
+  (D.matriz||[]).forEach(r=>add(r.indicador,''));
+  return[...mapa.values()].sort((a,b)=>RS_FAM_ORD.indexOf(a.fam)-RS_FAM_ORD.indexOf(b.fam)||a.ind.localeCompare(b.ind,'pt-BR'));
+}
+function rsMemAnexar(ind){
+  if(!canEdit('redirSemanal')){alert('Seu usuário não pode anexar bases neste painel.');return;}
+  rsMemInd=ind||'';document.getElementById('rs-mem-file').click();
+}
 async function rsMemOnFile(inp){
-  const files=[...(inp.files||[])];inp.value='';if(!files.length)return;
-  const lista=await rsMemCarregar(),msg=document.getElementById('rs-mem-msg');
-  const erros=[];
-  for(const f of files){
-    try{
-      const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});
-      const primeira=wb.Sheets[wb.SheetNames[0]];
-      const ref=primeira['!ref']?XLSX.utils.decode_range(primeira['!ref']):null;
-      /* só a primeira linha para o cabeçalho (planilhas com muitas colunas vazias travam se lidas inteiras) */
-      const cab=(XLSX.utils.sheet_to_json(primeira,{header:1,defval:'',range:{s:{r:0,c:0},e:{r:0,c:300}}})[0]||[]).map(x=>String(x).trim()).filter(Boolean);
-      const entrada={id:Date.now()+'-'+Math.random().toString(36).slice(2,7),nome:f.name,at:new Date().toISOString(),tam:f.size,
-        abas:wb.SheetNames.slice(),linhas:ref?Math.max(0,ref.e.r):0,colunas:cab,buf:await f.arrayBuffer()};
-      const i=lista.findIndex(x=>x.nome===f.name);if(i>=0)lista.splice(i,1);
-      lista.unshift(entrada);
-    }catch(e){erros.push(f.name+': '+(e&&e.message||e));}
-  }
-  await rsMemSalvar();
-  if(msg)msg.textContent=erros.length?'Não foi possível ler: '+erros.join(' · '):files.length+' base(s) anexada(s).';
+  const f=(inp.files||[])[0];inp.value='';if(!f||!rsMemInd)return;
+  const ind=rsMemInd,msg=document.getElementById('rs-mem-msg');
+  try{
+    const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});
+    const primeira=wb.Sheets[wb.SheetNames[0]];
+    const ref=primeira['!ref']?XLSX.utils.decode_range(primeira['!ref']):null;
+    /* só a primeira linha para o cabeçalho (planilhas com muitas colunas vazias travam se lidas inteiras) */
+    const cab=(XLSX.utils.sheet_to_json(primeira,{header:1,defval:'',range:{s:{r:0,c:0},e:{r:0,c:300}}})[0]||[]).map(x=>String(x).trim()).filter(Boolean);
+    const entrada={id:Date.now()+'-'+Math.random().toString(36).slice(2,7),ind,nome:f.name,at:new Date().toISOString(),tam:f.size,
+      abas:wb.SheetNames.slice(),linhas:ref?Math.max(0,ref.e.r):0,colunas:cab,buf:await f.arrayBuffer()};
+    const lista=await rsMemCarregar();
+    rsMemLista=lista.filter(x=>x.ind!==ind);rsMemLista.unshift(entrada);
+    await rsMemSalvar();
+    if(msg)msg.textContent='Base padrão anexada para '+ind+'.';
+  }catch(e){if(msg)msg.textContent='Não foi possível ler '+f.name+': '+(e&&e.message||e);}
   rsMemRender();
 }
-async function rsMemRemover(id){
+async function rsMemRemover(ind){
   if(!canEdit('redirSemanal'))return;
-  const lista=await rsMemCarregar(),x=lista.find(y=>y.id===id);if(!x)return;
-  if(!confirm('Remover "'+x.nome+'" da Mémoria? A base sai das análises padrão deste aparelho.'))return;
-  rsMemLista=lista.filter(y=>y.id!==id);await rsMemSalvar();rsMemRender();
+  const lista=await rsMemCarregar(),x=lista.find(y=>y.ind===ind);if(!x)return;
+  if(!confirm('Remover a base padrão de "'+ind+'"?'))return;
+  rsMemLista=lista.filter(y=>y.ind!==ind);await rsMemSalvar();rsMemRender();
 }
 async function rsMemRender(){
   const tb=document.getElementById('rs-mem-tbody');if(!tb)return;
-  const lista=await rsMemCarregar(),pode=canEdit('redirSemanal');
-  const meta=document.getElementById('rs-mem-meta');if(meta)meta.textContent=lista.length+' base(s) na Mémoria';
-  const bt=document.getElementById('rs-mem-add');if(bt)bt.disabled=!pode;
-  tb.innerHTML=lista.length?lista.map(x=>`<tr><td><b>${eh(x.nome)}</b></td><td style="white-space:nowrap">${eh(new Date(x.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}))}</td><td>${eh(x.abas.join(', '))}</td><td class="rs-num">${x.linhas.toLocaleString('pt-BR')}</td><td style="font-size:12px;color:var(--tx2)">${eh(x.colunas.slice(0,8).join(' · '))}${x.colunas.length>8?' … (+'+(x.colunas.length-8)+')':''}</td><td>${pode?`<button type="button" class="rs-btn rs-btn-del" onclick="rsMemRemover('${eh(x.id)}')" title="Remover da Mémoria"><i class="ti ti-trash"></i></button>`:''}</td></tr>`).join('')
-    :'<tr><td colspan="6" style="color:var(--tx3);text-align:center">Nenhuma base padrão anexada ainda.</td></tr>';
+  const lista=await rsMemCarregar(),pode=canEdit('redirSemanal'),meta=document.getElementById('rs-mem-meta');
+  const inds=rsMemIndicadores();
+  if(!inds){
+    tb.innerHTML='<tr><td colspan="6" style="color:var(--tx3);text-align:center">Carregue a base do Redir (Semanal) para listar os indicadores.</td></tr>';
+    if(meta)meta.textContent='';return;
+  }
+  const comBase=inds.filter(x=>lista.some(y=>y.ind===x.ind)).length;
+  if(meta)meta.textContent=comBase+' de '+inds.length+' indicadores com base padrão';
+  let html='',fam='';
+  for(const x of inds){
+    if(x.fam!==fam){fam=x.fam;html+='<tr class="rs-mem-fam"><td colspan="6"><b>'+eh(fam)+'</b></td></tr>';}
+    const b=lista.find(y=>y.ind===x.ind);
+    const quando=b?new Date(b.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'—';
+    const acoes=pode?'<button type="button" class="rs-btn" onclick="rsMemAnexar(\''+eh(x.ind)+'\')"><i class="ti ti-paperclip"></i> '+(b?'Trocar':'Anexar')+'</button>'
+      +(b?' <button type="button" class="rs-btn rs-btn-del" onclick="rsMemRemover(\''+eh(x.ind)+'\')" title="Remover a base padrão"><i class="ti ti-trash"></i></button>':''):'';
+    html+='<tr><td style="white-space:nowrap">'+eh(x.fam)+'</td><td><b>'+eh(x.ind)+'</b></td><td>'+(b?eh(b.nome):'<span style="color:var(--tx3)">sem base</span>')+'</td><td style="white-space:nowrap">'+eh(quando)+'</td><td class="rs-num">'+(b?b.linhas.toLocaleString('pt-BR'):'—')+'</td><td style="white-space:nowrap">'+acoes+'</td></tr>';
+  }
+  tb.innerHTML=html||'<tr><td colspan="6" style="color:var(--tx3);text-align:center">Nenhum indicador na base do Redir.</td></tr>';
 }
 function rsJustCard(r,pr,sem,prev,D){
   const c=_rsJustCardOrig(r,pr,sem,prev,D);
