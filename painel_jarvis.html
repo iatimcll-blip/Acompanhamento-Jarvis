@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-04T12:53:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-04T12:58:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -21902,56 +21902,121 @@ function ftthSetTeste(nome,res){const t=ftthTestes();if(res)t[nome]={res,at:new 
 function ftthBotoesTeste(nome){
   const q="decodeURIComponent('"+encodeURIComponent(nome)+"')";
   const btn=(res,txt,cor)=>'<button type="button" onclick="ftthSetTeste('+q+',\''+res+'\')" style="border:0;border-radius:6px;padding:4px 9px;background:'+cor+';color:#fff;font-weight:700;cursor:pointer;margin-right:4px">'+txt+'</button>';
-  return '<div style="margin-top:8px;border-top:.5px solid #e5e7eb;padding-top:6px"><div style="font-size:11px;color:#6b7280;margin-bottom:4px">Teste desta CTO</div>'
+  return '<div style="margin-top:8px;border-top:.5px solid #e5e7eb;padding-top:6px"><div style="font-size:11px;color:#6b7280;margin-bottom:4px">Teste desta CTO</div>'+ftthNotaLig(nome)
     +btn('UP','✓ UP','#16a34a')+btn('LOSS','✗ LOSS','#dc2626')+btn('','Limpar','#6b7280')+'</div>';
 }
+/* ─── Status da CTO: UP padrão, LOSS manual e LOSS por ligação (sem caminho até o POP) ─── */
+const FTTH_TOL_LIG=15;   /* m: ponto considerado sobre a linha */
+const FTTH_TOL_NO=10;    /* m: extremos de linhas considerados o mesmo nó */
+var ftthLigSet=new Set();
+var ftthLigRaizes=0;
 function ftthBadgeTeste(f){
   if(!ftthEhCto(f.nome))return'';
-  const r=ftthTesteDe(f.nome);if(!r)return'';
-  return' <span style="font-weight:700;color:'+(r==='UP'?'#16a34a':'#dc2626')+'">'+(r==='UP'?'✓ UP':'✗ LOSS')+'</span>';
+  const r=ftthResCto(f.nome);
+  const txt=r==='UP'?'✓ UP':r==='LIG'?'✗ LOSS (ligação)':'✗ LOSS';
+  return' <span style="font-weight:700;color:'+(r==='UP'?'#16a34a':'#dc2626')+'">'+txt+'</span>';
+}
+function ftthResCto(nome){const r=ftthTesteDe(nome);if(r==='UP'&&ftthLigSet&&ftthLigSet.has(nome))return'LIG';return r;}
+function ftthNotaLig(nome){
+  if(ftthResCto(nome)!=='LIG')return'';
+  return '<div style="color:#dc2626;font-size:12px;margin-bottom:4px">✗ LOSS por ligação: sem caminho até o POP sem passar por CTO em LOSS</div>';
 }
 function ftthIconeCtoRes(cor,res){
-  const bg=res==='UP'?'#16a34a':res==='LOSS'?'#dc2626':cor,t=res==='UP'?'✓':res==='LOSS'?'✗':'C';
-  return L.divIcon({className:'ftth-cto',iconSize:[46,46],iconAnchor:[23,23],html:'<div style="width:44px;height:44px;background:'+bg+';border:2px solid #fff;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;color:#fff;font:700 22px sans-serif">'+t+'</div>'});
+  const perda=res==='LOSS'||res==='LIG';
+  const bg=res==='UP'?'#16a34a':perda?'#dc2626':cor,t=res==='UP'?'✓':perda?'✗':'C';
+  const bd=res==='LIG'?'2px dashed #fff':'2px solid #fff';
+  return L.divIcon({className:'ftth-cto',iconSize:[46,46],iconAnchor:[23,23],html:'<div style="width:44px;height:44px;background:'+bg+';border:'+bd+';border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;color:#fff;font:700 22px sans-serif">'+t+'</div>'});
+}
+/* Calcula quais CTOs ficam sem caminho até o POP quando as CTOs em LOSS manual são cortadas.
+   Grafo: cada linha liga seus extremos e os pontos sobre ela, em ordem; extremos próximos são o mesmo nó.
+   POP = ponto cujo nome começa com POP e que não é CTO. */
+function ftthCalcLig(vis){
+  const ligados=new Set();ftthLigSet=ligados;ftthLigRaizes=0;
+  const adj=new Map();
+  const add=(a,b)=>{if(a===b)return;if(!adj.has(a))adj.set(a,new Set());if(!adj.has(b))adj.set(b,new Set());adj.get(a).add(b);adj.get(b).add(a);};
+  const pts=[],lines=[];
+  (vis||[]).forEach((x,ci)=>x.feats.forEach((f,fi)=>{
+    if(f.tipo==='Ponto')pts.push({id:ci+':P'+fi,nome:f.nome,c:f.coords});
+    else if(f.tipo==='Linha'&&f.coords.length>1)lines.push({id:ci+':L'+fi,c:f.coords});
+  }));
+  const ext=[];
+  lines.forEach(L=>{
+    const V=L.c,o=V[0],cs=Math.cos(o[0]*Math.PI/180)*111320;
+    const xy=q=>[(q[1]-o[1])*cs,(q[0]-o[0])*110574];
+    const cum=[0];for(let i=1;i<V.length;i++)cum.push(cum[i-1]+ftthDistM(V[i-1],V[i]));
+    const att=[];
+    pts.forEach(P=>{
+      const p=xy(P.c);let best=Infinity,pos=0;
+      for(let i=0;i<V.length-1;i++){
+        const a=xy(V[i]),b=xy(V[i+1]),dx=b[0]-a[0],dy=b[1]-a[1],L2=dx*dx+dy*dy;
+        let t=L2?((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L2:0;t=Math.max(0,Math.min(1,t));
+        const d=Math.hypot(a[0]+t*dx-p[0],a[1]+t*dy-p[1]);
+        if(d<best){best=d;pos=cum[i]+t*(cum[i+1]-cum[i]);}
+      }
+      if(best<=FTTH_TOL_LIG)att.push({id:P.id,pos});
+    });
+    att.sort((u,v)=>u.pos-v.pos);
+    const A=L.id+':A',B=L.id+':B';
+    let prev=A;att.forEach(u=>{add(prev,u.id);prev=u.id;});add(prev,B);
+    ext.push({id:A,c:V[0]},{id:B,c:V[V.length-1]});
+  });
+  for(let i=0;i<ext.length;i++)for(let j=i+1;j<ext.length;j++)if(ftthDistM(ext[i].c,ext[j].c)<=FTTH_TOL_NO)add(ext[i].id,ext[j].id);
+  const raizes=pts.filter(P=>/^POP/i.test(P.nome)&&!ftthEhCto(P.nome)).map(P=>P.id);
+  ftthLigRaizes=raizes.length;
+  if(!raizes.length)return ligados;
+  const alcance=ban=>{
+    const seen=new Set(raizes.filter(r=>!ban.has(r)));const fila=[...seen];
+    while(fila.length){const n=fila.shift();(adj.get(n)||new Set()).forEach(m=>{if(!ban.has(m)&&!seen.has(m)){seen.add(m);fila.push(m);}});}
+    return seen;
+  };
+  const base=alcance(new Set());
+  const cortes=new Set(pts.filter(P=>ftthEhCto(P.nome)&&(ftthTestes()[P.nome]||{}).res==='LOSS').map(P=>P.id));
+  const ok=alcance(cortes);
+  pts.forEach(P=>{if(ftthEhCto(P.nome)&&base.has(P.id)&&!cortes.has(P.id)&&!ok.has(P.id))ligados.add(P.nome);});
+  return ligados;
 }
 /* ─── Relatório dos testes de CTO ─── */
 function ftthEhCto(nome){return /(^|[^A-Za-z])CTO|-C\d{2}\s*$/i.test(nome);}
 function ftthRelDados(lista){
-  const tests=ftthTestes(),porCidade=[],loss=[];let total=0,up=0,lo=0,man=0;
-  lista.forEach(x=>{
+  const vis=(lista||[]).filter(x=>!ftthOcultasSet().has(x.cidade));
+  ftthCalcLig(vis);
+  const tests=ftthTestes(),porCidade=[],loss=[];let total=0,up=0,lo=0,man=0,lig=0;
+  (lista||[]).forEach(x=>{
     const c={cidade:x.cidade,total:0,up:0,loss:0,man:0};
     x.feats.forEach(f=>{
       if(f.tipo!=='Ponto'||!ftthEhCto(f.nome))return;
       c.total++;total++;
       const t=tests[f.nome];
       if(t){c.man++;man++;}
-      const r=t?t.res:'UP';
+      const r=ftthResCto(f.nome);
       if(r==='UP'){c.up++;up++;}
-      else{c.loss++;lo++;loss.push({cidade:x.cidade,nome:f.nome,at:t.at});}
+      else if(r==='LIG'){c.loss++;lo++;lig++;loss.push({cidade:x.cidade,nome:f.nome,at:null,lig:true});}
+      else{c.loss++;lo++;loss.push({cidade:x.cidade,nome:f.nome,at:t?t.at:null,lig:false});}
     });
     porCidade.push(c);
   });
-  return{total,man,sem:total-man,up,loss:lo,pctUp:total?Math.round(up*1000/total)/10:0,porCidade,lossLista:loss};
+  return{total,man,sem:total-man,up,loss:lo,lig,manual:lo-lig,pctUp:total?Math.round(up*1000/total)/10:0,porCidade,lossLista:loss};
 }
 function ftthDataCurta(at){return at?new Date(at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'—';}
 function ftthRenderRelatorio(lista){
   const box=document.getElementById('ftth-rel');if(!box)return;
   const R=ftthRelDados(lista);
   if(!R.total){box.innerHTML='<div style="color:var(--tx3);font-size:13px;padding:6px 0">Nenhuma CTO nos KMZ anexados.</div>';return;}
-  const kp=[['CTOs',R.total,'nos KMZ anexados'],['Testadas',R.man,'teste manual UP/LOSS'],['UP',R.up,'✓ verde (inclui padrão)'],['LOSS',R.loss,'✗ vermelho'],['% UP',R.pctUp.toLocaleString('pt-BR')+'%','sobre todas as CTOs'],['Sem teste',R.sem,'UP por padrão']];
+  const kp=[['CTOs',R.total,'nos KMZ anexados'],['Testadas',R.man,'teste manual UP/LOSS'],['UP',R.up,'✓ verde (inclui padrão)'],['LOSS',R.loss,'✗ vermelho (manual + ligação)'],['LOSS ligação',R.lig,'sem caminho até o POP'],['% UP',R.pctUp.toLocaleString('pt-BR')+'%','sobre todas as CTOs']];
   box.innerHTML='<div class="mrow" style="margin-bottom:10px">'+kp.map(([l,v,sb])=>'<div class="mc"><div class="mc-label">'+l+'</div><div class="mc-val"><b>'+eh(String(v))+'</b></div><div class="mc-sub">'+sb+'</div></div>').join('')+'</div>'
+    +(ftthLigRaizes?'':'<div style="color:#b45309;font-size:12px;margin-bottom:8px">Sem POP identificado nos KMZ habilitados (ponto com nome começando em POP): LOSS por ligação não calculado.</div>')
     +'<div class="tw" style="margin-bottom:10px"><table><thead><tr><th>Cidade</th><th class="rs-num">CTOs</th><th class="rs-num">Testadas</th><th class="rs-num">UP</th><th class="rs-num">LOSS</th><th class="rs-num">% UP</th></tr></thead><tbody>'
     +R.porCidade.map(c=>'<tr><td><b>'+eh(c.cidade)+'</b></td><td class="rs-num">'+c.total+'</td><td class="rs-num">'+c.man+'</td><td class="rs-num" style="color:#16a34a;font-weight:700">'+c.up+'</td><td class="rs-num" style="color:#dc2626;font-weight:700">'+c.loss+'</td><td class="rs-num">'+(c.total?Math.round(c.up*1000/c.total)/10:0).toLocaleString('pt-BR')+'%</td></tr>').join('')
     +'</tbody></table></div>'
     +'<div style="font-size:12px;font-weight:700;color:var(--tx3);margin:6px 0">CTOs em LOSS ('+R.loss+')</div>'
-    +(R.lossLista.length?'<div class="tw" style="max-height:260px;overflow:auto"><table><thead><tr><th>Cidade</th><th>CTO</th><th>Data do teste</th></tr></thead><tbody>'+R.lossLista.map(x=>'<tr><td>'+eh(x.cidade)+'</td><td><b>'+eh(x.nome)+'</b></td><td>'+eh(ftthDataCurta(x.at))+'</td></tr>').join('')+'</tbody></table></div>':'<div style="color:var(--tx3);font-size:13px">Nenhuma CTO em LOSS.</div>');
+    +(R.lossLista.length?'<div class="tw" style="max-height:260px;overflow:auto"><table><thead><tr><th>Cidade</th><th>CTO</th><th>Motivo</th><th>Data do teste</th></tr></thead><tbody>'+R.lossLista.map(x=>'<tr><td>'+eh(x.cidade)+'</td><td><b>'+eh(x.nome)+'</b></td><td>'+(x.lig?'ligação ao POP':'teste manual')+'</td><td>'+(x.lig?'—':eh(ftthDataCurta(x.at)))+'</td></tr>').join('')+'</tbody></table></div>':'<div style="color:var(--tx3);font-size:13px">Nenhuma CTO em LOSS.</div>');
 }
 function ftthExportarRelatorio(){
   ftthCarregar().then(lista=>{
     const R=ftthRelDados(lista),q=v=>{let t=String(v==null?'':v);if(/^[=+\-@\t]/.test(t))t="'"+t;return'"'+t.replace(/"/g,'""')+'"';};
-    const linhas=[['Resumo'],['CTOs',R.total],['Testadas (manual)',R.man],['UP',R.up],['LOSS',R.loss],['% UP',R.pctUp],['Sem teste manual (UP por padrão)',R.sem],[],['Cidade','CTO','Resultado','Data do teste']];
+    const linhas=[['Resumo'],['CTOs',R.total],['Testadas (manual)',R.man],['UP',R.up],['LOSS (manual + ligação)',R.loss],['LOSS por ligação',R.lig],['% UP',R.pctUp],['Sem teste manual (UP por padrão)',R.sem],[],['Cidade','CTO','Resultado','Data do teste']];
     const tests=ftthTestes();
-    lista.forEach(x=>x.feats.forEach(f=>{if(f.tipo==='Ponto'&&ftthEhCto(f.nome)){const t=tests[f.nome];linhas.push([x.cidade,f.nome,t?t.res:'UP (padrão)',t?ftthDataCurta(t.at):'']);}}));
+    lista.forEach(x=>x.feats.forEach(f=>{if(f.tipo==='Ponto'&&ftthEhCto(f.nome)){const t=tests[f.nome],r=ftthResCto(f.nome);const res=r==='LIG'?'LOSS (ligação)':(r==='UP'&&!t?'UP (padrão)':(t?t.res:r));linhas.push([x.cidade,f.nome,res,t?ftthDataCurta(t.at):'']);}}));
     const csv='﻿'+linhas.map(l=>l.map(q).join(';')).join('\r\n');
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
     a.download='relatorio_ctos_ftth_'+new Date().toISOString().slice(0,10)+'.csv';
@@ -22038,6 +22103,7 @@ async function ftthRender(){
 /* ponto de CTO: quadrado com a letra C, na cor da cidade */
 function ftthIconeCto(cor){return L.divIcon({className:'ftth-cto',iconSize:[46,46],iconAnchor:[23,23],html:'<div style="width:44px;height:44px;background:'+cor+';border:2px solid #fff;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;color:#fff;font:700 15px sans-serif">C</div>'});}
 async function ftthMapaDesenhar(vis,lista){
+  ftthCalcLig(vis);
   const aviso=document.getElementById('ftth-aviso');
   try{await popLeafletCarregar();}catch(e){if(aviso)aviso.textContent='Não foi possível carregar o mapa.';return;}
   const box=document.getElementById('ftth-map');if(!box)return;
@@ -22053,7 +22119,7 @@ async function ftthMapaDesenhar(vis,lista){
     x.feats.forEach(f=>{
       let pop='<b>'+eh(f.nome)+'</b> · '+eh(f.tipo)+'<br>'+eh(x.cidade)+(f.pasta?'<br><span style="color:#6b7280">'+eh(f.pasta)+'</span>':'')+(f.desc?'<br>'+eh(f.desc.slice(0,300)):'');
       let g;
-      if(f.tipo==='Ponto'){const cto=ftthEhCto(f.nome);g=cto?L.marker(f.coords,{icon:ftthIconeCtoRes(cor,ftthTesteDe(f.nome)),zIndexOffset:2000}):L.circleMarker(f.coords,{radius:9,color:'#fff',weight:2,fillColor:cor,fillOpacity:.95});lim.push(f.coords);}
+      if(f.tipo==='Ponto'){const cto=ftthEhCto(f.nome);g=cto?L.marker(f.coords,{icon:ftthIconeCtoRes(cor,ftthResCto(f.nome)),zIndexOffset:2000}):L.circleMarker(f.coords,{radius:9,color:'#fff',weight:2,fillColor:cor,fillOpacity:.95});lim.push(f.coords);}
       else if(f.tipo==='Linha'){g=L.polyline(f.coords,{color:cor,weight:3,opacity:.85});f.coords.forEach(c=>lim.push(c));}
       else{g=L.polygon(f.coords,{color:cor,weight:2,fillColor:cor,fillOpacity:.2});f.coords.forEach(c=>lim.push(c));}
       if(ftthEhCto(f.nome))pop+=ftthBotoesTeste(f.nome);
