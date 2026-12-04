@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-04T10:51:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-04T11:37:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -15672,6 +15672,15 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
       <div id="ftth-map" style="height:460px;border-radius:10px;overflow:hidden;border:.5px solid var(--bd)"></div>
     </div>
     <div class="tsec">
+      <div class="tsec-hd"><span class="tsec-title">Calculadora de distância por perna (rompimentos)</span></div>
+      <div class="fbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <select class="fsel" id="ftth-calc-linha" style="min-width:340px"></select>
+        <input class="finput" id="ftth-calc-dist" type="number" min="0" step="1" placeholder="Distância do início (m)" style="width:210px;max-width:none">
+        <button type="button" class="mop-ref-btn" onclick="ftthCalcular()" style="margin-bottom:0"><i class="ti ti-ruler-measure"></i> Localizar rompimento</button>
+      </div>
+      <div id="ftth-calc-res" style="margin-top:8px;font-size:13px;color:var(--tx2)"></div>
+    </div>
+    <div class="tsec">
       <div class="tsec-hd"><span class="tsec-title">Relatório de testes de CTO (UP / LOSS)</span><div class="tsec-meta"><button type="button" class="mop-ref-btn" onclick="ftthExportarRelatorio()" style="margin-bottom:0"><i class="ti ti-download"></i> Exportar relatório (.csv)</button></div></div>
       <div id="ftth-rel"></div>
     </div>
@@ -21953,6 +21962,50 @@ function ftthIrPorNome(nome){
   if(i>=0)ftthIrPara(i);
   else alert('Este elemento não está no mapa (cidade desabilitada ou filtro ativo).');
 }
+/* ─── Calculadora de distância por perna ─── */
+let ftthRompLayer=null;
+function ftthFmtM(m){return m>=1000?(m/1000).toFixed(2).replace('.',',')+' km':Math.round(m)+' m';}
+function ftthComprimento(coords){let t=0;for(let i=0;i<coords.length-1;i++)t+=ftthDistM(coords[i],coords[i+1]);return t;}
+/* ponto a d metros do início da linha (interpolação entre os vértices) */
+function ftthPontoNaLinha(coords,d){
+  if(d<=0)return coords[0];
+  let acc=0;
+  for(let i=0;i<coords.length-1;i++){
+    const seg=ftthDistM(coords[i],coords[i+1]);
+    if(acc+seg>=d){const t=seg?(d-acc)/seg:0;return[coords[i][0]+(coords[i+1][0]-coords[i][0])*t,coords[i][1]+(coords[i+1][1]-coords[i][1])*t];}
+    acc+=seg;
+  }
+  return coords[coords.length-1];
+}
+/* pernas (linhas) das cidades habilitadas */
+function ftthLinhasDisp(){
+  const out=[];
+  (ftthLista||[]).forEach(x=>{if(ftthOcultasSet().has(x.cidade))return;
+    x.feats.forEach((f,i)=>{if(f.tipo==='Linha'&&f.coords.length>1){const t=ftthComprimento(f.coords);out.push({id:x.id+'|'+i,label:x.cidade+' · '+f.nome+' ('+ftthFmtM(t)+')',nome:f.nome,cidade:x.cidade,coords:f.coords,total:t});}});});
+  return out;
+}
+function ftthPreencherCalc(){
+  const sel=document.getElementById('ftth-calc-linha');if(!sel)return;
+  const atual=sel.value,ls=ftthLinhasDisp();
+  sel.innerHTML=ls.length?ls.map(l=>'<option value="'+eh(l.id)+'"'+(l.id===atual?' selected':'')+'>'+eh(l.label)+'</option>').join(''):'<option value="">Nenhuma perna (linha) nos KMZ habilitados</option>';
+}
+function ftthCalcular(){
+  const sel=document.getElementById('ftth-calc-linha'),inp=document.getElementById('ftth-calc-dist'),out=document.getElementById('ftth-calc-res');
+  const ln=ftthLinhasDisp().find(x=>x.id===sel.value);
+  const d=parseFloat(String(inp.value).replace(',','.'));
+  if(!ln){out.textContent='Escolha uma perna (linha) dos KMZ anexados.';return;}
+  if(!(d>=0)){out.textContent='Informe a distância em metros a partir do início da perna.';return;}
+  if(d>ln.total){out.textContent='A distância passa do comprimento da perna ('+ftthFmtM(ln.total)+').';return;}
+  const p=ftthPontoNaLinha(ln.coords,d),fim=ln.total-d;
+  out.innerHTML='<b>'+eh(ln.nome)+'</b> ('+eh(ln.cidade)+'): comprimento '+ftthFmtM(ln.total)+' · rompimento estimado a <b>'+ftthFmtM(d)+' do início</b> e <b>'+ftthFmtM(fim)+' do fim</b>'
+    +' · <a href="https://www.google.com/maps?q='+p[0].toFixed(6)+','+p[1].toFixed(6)+'" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">abrir no Google Maps</a>'
+    +' <span style="color:var(--tx3)">('+p[0].toFixed(6)+', '+p[1].toFixed(6)+')</span>';
+  if(!ftthMapa)return;
+  if(!ftthRompLayer)ftthRompLayer=L.layerGroup().addTo(ftthMapa);
+  ftthRompLayer.clearLayers();
+  L.circleMarker(p,{radius:9,color:'#fff',weight:2,fillColor:'#dc2626',fillOpacity:.95}).bindTooltip('Rompimento estimado · '+ftthFmtM(d)+' do início').addTo(ftthRompLayer);
+  ftthMapa.setView(p,Math.max(ftthMapa.getZoom(),16));
+}
 function ftthFiltrarCidade(v){ftthCidadeSel=v||'';ftthRender();}
 function ftthBuscar(v){ftthBusca=String(v||'');ftthRender();}
 async function ftthRender(){
@@ -21973,9 +22026,10 @@ async function ftthRender(){
   const busca=ftthBusca.toLowerCase(),linhas=[];
   vis.forEach(x=>x.feats.forEach(f=>{if(!busca||(f.nome+' '+f.desc+' '+f.pasta+' '+x.cidade).toLowerCase().includes(busca))linhas.push([x,f]);}));
   const fb=document.getElementById('ftth-ftbody');
-  if(fb)fb.innerHTML=linhas.slice(0,300).map(([x,f])=>'<tr><td>'+eh(x.cidade)+'</td><td><b data-n="'+encodeURIComponent(f.nome)+'" style="cursor:pointer;text-decoration:underline" title="Localizar no mapa" onclick="ftthIrPorNome(decodeURIComponent(this.dataset.n))">'+eh(f.nome)+'</b>'+ftthBadgeTeste(f)+'</td><td>'+eh(f.tipo)+'</td><td style="color:var(--tx2)">'+(eh(f.pasta)||'—')+'</td>'+ftthCelPop(f)+'<td style="color:var(--tx2)">'+(eh(f.desc)||'—')+'</td></tr>').join('')
+  if(fb)fb.innerHTML=linhas.slice(0,300).map(([x,f])=>'<tr><td>'+eh(x.cidade)+'</td><td><b data-n="'+encodeURIComponent(f.nome)+'" style="cursor:pointer;text-decoration:underline" title="Localizar no mapa" onclick="ftthIrPorNome(decodeURIComponent(this.dataset.n))">'+eh(f.nome)+'</b>'+ftthBadgeTeste(f)+'</td><td>'+eh(f.tipo)+(f.tipo==='Linha'?' <span style="color:var(--tx3)">· '+ftthFmtM(ftthComprimento(f.coords))+'</span>':'')+'</td><td style="color:var(--tx2)">'+(eh(f.pasta)||'—')+'</td>'+ftthCelPop(f)+'<td style="color:var(--tx2)">'+(eh(f.desc)||'—')+'</td></tr>').join('')
     ||'<tr><td colspan="6" style="color:var(--tx3);text-align:center">Nada para o filtro atual.</td></tr>';
   const cn=document.getElementById('ftth-cnt');if(cn)cn.textContent=linhas.length+' elemento(s)'+(linhas.length>300?' · mostrando 300':'');
+  ftthPreencherCalc();
   ftthRenderRelatorio(lista);
   await ftthMapaDesenhar(vis,lista);
 }
