@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-04T10:41:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-04T10:51:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -21947,6 +21947,12 @@ function ftthExportarRelatorio(){
     document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1500);
   });
 }
+/* localiza um elemento no mapa pelo nome (a partir da tabela) */
+function ftthIrPorNome(nome){
+  const i=ftthIdx.findIndex(x=>x.nome===nome);
+  if(i>=0)ftthIrPara(i);
+  else alert('Este elemento não está no mapa (cidade desabilitada ou filtro ativo).');
+}
 function ftthFiltrarCidade(v){ftthCidadeSel=v||'';ftthRender();}
 function ftthBuscar(v){ftthBusca=String(v||'');ftthRender();}
 async function ftthRender(){
@@ -21967,7 +21973,7 @@ async function ftthRender(){
   const busca=ftthBusca.toLowerCase(),linhas=[];
   vis.forEach(x=>x.feats.forEach(f=>{if(!busca||(f.nome+' '+f.desc+' '+f.pasta+' '+x.cidade).toLowerCase().includes(busca))linhas.push([x,f]);}));
   const fb=document.getElementById('ftth-ftbody');
-  if(fb)fb.innerHTML=linhas.slice(0,300).map(([x,f])=>'<tr><td>'+eh(x.cidade)+'</td><td><b>'+eh(f.nome)+'</b>'+ftthBadgeTeste(f)+'</td><td>'+eh(f.tipo)+'</td><td style="color:var(--tx2)">'+(eh(f.pasta)||'—')+'</td>'+ftthCelPop(f)+'<td style="color:var(--tx2)">'+(eh(f.desc)||'—')+'</td></tr>').join('')
+  if(fb)fb.innerHTML=linhas.slice(0,300).map(([x,f])=>'<tr><td>'+eh(x.cidade)+'</td><td><b data-n="'+encodeURIComponent(f.nome)+'" style="cursor:pointer;text-decoration:underline" title="Localizar no mapa" onclick="ftthIrPorNome(decodeURIComponent(this.dataset.n))">'+eh(f.nome)+'</b>'+ftthBadgeTeste(f)+'</td><td>'+eh(f.tipo)+'</td><td style="color:var(--tx2)">'+(eh(f.pasta)||'—')+'</td>'+ftthCelPop(f)+'<td style="color:var(--tx2)">'+(eh(f.desc)||'—')+'</td></tr>').join('')
     ||'<tr><td colspan="6" style="color:var(--tx3);text-align:center">Nada para o filtro atual.</td></tr>';
   const cn=document.getElementById('ftth-cnt');if(cn)cn.textContent=linhas.length+' elemento(s)'+(linhas.length>300?' · mostrando 300':'');
   ftthRenderRelatorio(lista);
@@ -21991,7 +21997,7 @@ async function ftthMapaDesenhar(vis,lista){
     x.feats.forEach(f=>{
       let pop='<b>'+eh(f.nome)+'</b> · '+eh(f.tipo)+'<br>'+eh(x.cidade)+(f.pasta?'<br><span style="color:#6b7280">'+eh(f.pasta)+'</span>':'')+(f.desc?'<br>'+eh(f.desc.slice(0,300)):'');
       let g;
-      if(f.tipo==='Ponto'){const cto=/\bCTO\b/i.test(f.nome);g=cto?L.marker(f.coords,{icon:ftthIconeCtoRes(cor,ftthTesteDe(f.nome))}):L.circleMarker(f.coords,{radius:5,color:'#fff',weight:1,fillColor:cor,fillOpacity:.9});lim.push(f.coords);}
+      if(f.tipo==='Ponto'){const cto=/\bCTO\b/i.test(f.nome);g=cto?L.marker(f.coords,{icon:ftthIconeCtoRes(cor,ftthTesteDe(f.nome)),zIndexOffset:2000}):L.circleMarker(f.coords,{radius:5,color:'#fff',weight:1,fillColor:cor,fillOpacity:.9});lim.push(f.coords);}
       else if(f.tipo==='Linha'){g=L.polyline(f.coords,{color:cor,weight:3,opacity:.85});f.coords.forEach(c=>lim.push(c));}
       else{g=L.polygon(f.coords,{color:cor,weight:2,fillColor:cor,fillOpacity:.2});f.coords.forEach(c=>lim.push(c));}
       if(/\bCTO\b/i.test(f.nome))pop+=ftthBotoesTeste(f.nome);
@@ -22005,7 +22011,7 @@ async function ftthMapaDesenhar(vis,lista){
   if(ftthMostrarPop)[...vinc.values()].forEach(p=>{
     const la=popCoord(p.lat),lo=popCoord(p.lon);if(la===null||lo===null)return;
     const ann=popAcAnn[p.nome]||{},col=(ann.tipo||p.regime)==='COLLOCATION'?'#8b5cf6':'#003BD6';
-    {const mk=L.marker([la,lo],{icon:popIconeMapa(col)});ftthIdx.push({nome:'POP '+p.nome,tipo:'POP',cidade:p.cidade,ll:[la,lo],layer:mk,busca:('pop '+p.nome+' '+(p.cidade||'')+' '+(p.endereco||'')).toLowerCase(),i:ftthIdx.length});
+    {const mk=L.marker([la,lo],{icon:popIconeMapa(col),zIndexOffset:-1000});ftthIdx.push({nome:'POP '+p.nome,tipo:'POP',cidade:p.cidade,ll:[la,lo],layer:mk,busca:('pop '+p.nome+' '+(p.cidade||'')+' '+(p.endereco||'')).toLowerCase(),i:ftthIdx.length});
       mk.bindPopup(ftthPopHtml(p,'painel POP')).bindTooltip('POP '+eh(p.nome),{direction:'top',offset:[0,-30]}).addTo(ftthCamada);}
   });
   if(lim.length)ftthMapa.fitBounds(lim,{padding:[30,30],maxZoom:14});
