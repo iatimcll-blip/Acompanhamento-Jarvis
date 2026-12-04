@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-04T05:15:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-04T05:17:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
@@ -45178,8 +45178,25 @@ function rsDraftFor(r){const m=rsDraftsMap();if(!m.has(r.id))m.set(r.id,Object.f
 function rsReady(d,sp,c,r){const falta=RS_FIELDS.filter(([f])=>!String(d[f]||'').trim()).map(x=>x[1]);sp.className='rs-ready'+(falta.length?'':' ok');sp.textContent=falta.length?'Faltam: '+falta.join(', '):'✔ FCA completo';
   if(c){const p=!falta.length?'ok':falta.length<RS_FIELDS.length?'warn':(RS_ENT[r&&r.entrega]||'bad');c.classList.remove('p-ok','p-warn','p-bad');c.classList.add('p-'+p);}}
 const rsQ=s=>'"'+String(s||'').replace(/"/g,'""')+'"';
+/* grupos dos indicadores (lista do usuário, 2026-12-04): cards e Mémoria seguem esta ordem */
+const RS_GRUPOS_LISTA=[
+  {g:'B2C – Reparo',inds:['IRT','IRT (DU)','Prazo 24h','MAX','IRR']},
+  {g:'B2C – Altas e Mudança de Endereço',inds:['Eficiência Vendas','Eficiência Limpa','Aging Altas 48h','IFI Altas','Eficiência ME','Aging ME 2D','IFI ME']},
+  {g:'Escritório de Serviços',inds:['Presença MOP B2C','Presença MOP Rede/Infra','Produtividade MOP']},
+  {g:'Agenda',inds:['Cumprimento de Agenda','Cumprimento Agenda Ativação','Cumprimento Agenda ME','Cumprimento Agenda Mud. Cômodo']},
+  {g:'B2B – Alto Valor',inds:['Efetividade de Reparos','Prazo de Reparos B2B','Outlier B2B']},
+  {g:'Rede Externa',inds:['MTTR 6H','Outlier RE','Prazo de Eventos']}];
+function rsNormGrupo(t){return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();}
+function rsGrupoIndicador(ind){
+  const k=rsNormGrupo(ind);
+  for(const G of RS_GRUPOS_LISTA)for(const n of G.inds)if(rsNormGrupo(n)===k)return G.g;
+  if(/cumprimento/i.test(k))return'Agenda';
+  return null;
+}
+function rsGrupoOrd(g){const i=RS_GRUPOS_LISTA.findIndex(G=>G.g===g);return i<0?99:i;}
 /* grupo da base geral (coluna Grupo) de um card; sem grupo na linha, usa o do mesmo indicador */
 function rsGrupoDe(r,D){
+  const gl=rsGrupoIndicador(r.indicador);if(gl)return gl;
   const ok=g=>!!g&&!/^Fora da meta/i.test(String(g));
   if(ok(r.grupo))return String(r.grupo).trim();
   const x=((D&&D.fca)||[]).find(f=>f.indicador===r.indicador&&ok(f.grupo));
@@ -45201,7 +45218,7 @@ function rsDrawJust(){
   const FAM_ORD=['B2C','Escritório de Serviços','B2B','Rede Externa','Outros'];
   const famOf=r=>rsGrupoDe(r,D);
   const fams=new Map();for(const r of rs){const f=famOf(r);if(!fams.has(f))fams.set(f,[]);fams.get(f).push(r);}
-  for(const fam of [...fams.keys()].sort((a,b)=>(FAM_ORD.indexOf(rsFamiliaDe(a,''))-FAM_ORD.indexOf(rsFamiliaDe(b,'')))||a.localeCompare(b,'pt-BR'))){
+  for(const fam of [...fams.keys()].sort((a,b)=>(rsGrupoOrd(a)-rsGrupoOrd(b))||a.localeCompare(b,'pt-BR'))){
   const famRs=fams.get(fam);if(!famRs)continue;
   const hfam=document.createElement('h2');hfam.className='rs-fam';hfam.textContent=fam+' · '+famRs.length+' indicador'+(famRs.length>1?'es':'');list.appendChild(hfam);
   const grp=new Map();for(const r of famRs){if(!grp.has(r.cluster))grp.set(r.cluster,[]);grp.get(r.cluster).push(r);}
@@ -45250,11 +45267,11 @@ function rsSubView(v){
 function rsMemIndicadores(){
   const D=(typeof rsDados==='function')?rsDados():null;if(!D)return null;
   const mapa=new Map();
-  const add=(ind,g)=>{if(!ind)return;const k=String(ind),f=rsFamiliaDe(g,k),e=mapa.get(k);
+  const add=(ind,g)=>{if(!ind)return;const k=String(ind),f=rsGrupoIndicador(k)||rsFamiliaDe(g,k),e=mapa.get(k);
     if(!e)mapa.set(k,{ind:k,fam:f});else if(e.fam==='Outros'&&f!=='Outros')e.fam=f;};
   (D.fca||[]).forEach(r=>add(r.indicador,r.grupo));
   (D.matriz||[]).forEach(r=>add(r.indicador,''));
-  return[...mapa.values()].sort((a,b)=>RS_FAM_ORD.indexOf(a.fam)-RS_FAM_ORD.indexOf(b.fam)||a.ind.localeCompare(b.ind,'pt-BR'));
+  return[...mapa.values()].sort((a,b)=>(rsGrupoOrd(a.fam)-rsGrupoOrd(b.fam))||a.ind.localeCompare(b.ind,'pt-BR'));
 }
 function rsMemAnexar(ind){
   if(!canEdit('redirSemanal')){alert('Seu usuário não pode anexar bases neste painel.');return;}
