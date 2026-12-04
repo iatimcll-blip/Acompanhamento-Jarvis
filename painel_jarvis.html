@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-04T16:21:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-04T16:32:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -38289,11 +38289,13 @@ function rdeListaChamadosCidade(lst){
 function rdeExportChamadosXlsx(){
   if(typeof XLSX==='undefined'){_ghToast('Biblioteca de Excel não carregou — recarregue a página (F5).','var(--red)',6000);return;}
   try{
-    const lista=rdeGetDisplayRecs().map(r=>{
+    let lista=rdeGetDisplayRecs().map(r=>{
       const ac=r._scope==='ac';
       const det=(r._raw&&typeof r._raw[ac?8:7]==='object')?r._raw[ac?8:7]:{};
       return{id:String(det.os||det.id||'—'),titulo:String(det.titulo||'').replace(/\s+/g,' ').trim()||rdeTituloFallback(det),cidade:r.cidade||'Não informada',uf:String(det.uf||'—'),cl:RDE_CL_NM[r.cl]||r.cl||'—',origem:ac?'Acesso':'Backbone',fech:String(det.dataFechamento||'—'),cli:ac?(+r.cli||0):null,prazo:r.p===1?'No prazo':'Fora do prazo',outlier:r.o===1?'Sim':'Não'};
     });
+    const bb=lista.filter(c=>c.cli===null).length;
+    lista=lista.filter(c=>c.cli!==null);
     const cidades=new Map();let cliTotal=0;
     lista.forEach(c=>{
       if(!cidades.has(c.cidade))cidades.set(c.cidade,{cidade:c.cidade,uf:c.uf,chamados:0,cli:0,lst:[]});
@@ -38301,12 +38303,11 @@ function rdeExportChamadosXlsx(){
       if(c.cli!==null){g.cli+=c.cli;cliTotal+=c.cli;}
     });
     const porCidade=[...cidades.values()].sort((a,b)=>b.cli-a.cli||b.chamados-a.chamados||a.cidade.localeCompare(b.cidade));
-    const bb=lista.filter(c=>c.cli===null).length;
     const periodo=(rdeGran==='all'?'acumulado':rdePeriod.join(', ')||'—')+' · '+(rdeYear.length?'ano '+rdeYear.join(', '):'todos os anos');
     const cluster=rdeCluster.length?rdeCluster.map(c=>RDE_CL_NM[c]||c).join(', '):'todos os clusters';
     const origem=rdeTab==='AMBOS'?'Backbone + Acesso':rdeTab==='BACKBONE'?'Backbone':'Acesso';
     const wb=XLSX.utils.book_new();
-    const resumo=[['Chamados do período — Painel Rede'],['Período',periodo],['Cluster',cluster],['Origem',origem],[],['Chamados',lista.length],['Clientes afetados',cliTotal],['Cidades',cidades.size],['Chamados Backbone (sem contagem de clientes)',bb]];
+    const resumo=[['Chamados do período — Painel Rede'],['Período',periodo],['Cluster',cluster],['Origem',origem],[],['Chamados (Acesso, com contagem de clientes)',lista.length],['Clientes afetados',cliTotal],['Cidades',cidades.size],['Chamados Backbone (fora desta planilha: a base não traz clientes)',bb]];
     const wsR=XLSX.utils.aoa_to_sheet(resumo);wsR['!cols']=[{wch:44},{wch:40}];
     XLSX.utils.book_append_sheet(wb,wsR,'Resumo');
     const wsC=XLSX.utils.aoa_to_sheet([['Cidade','UF','Chamados','Clientes afetados','% dos clientes','Chamados e clientes afetados']].concat(porCidade.map(g=>[g.cidade,g.uf,g.chamados,g.cli,cliTotal?Math.round(g.cli*1000/cliTotal)/10:0,[...g.lst].sort((a,b)=>(b.cli||0)-(a.cli||0)).map(c=>c.id+' ('+(c.cli===null?'não informado':c.cli.toLocaleString('pt-BR')+' clientes')+')').join('; ')])));
