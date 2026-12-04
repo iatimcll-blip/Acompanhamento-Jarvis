@@ -6,8 +6,9 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-04T05:17:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-04T10:03:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
+<script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
 <script src="assets/vendor/chartjs/chart.umd.js"></script>
 <script src="assets/vendor/chartjs-plugin-datalabels/chartjs-plugin-datalabels.min.js"></script>
@@ -8057,6 +8058,9 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
       <button class="ntab ntab-main" id="ntab-pop" onclick="switchTab('pop')">
         <i class="ti ti-map-pin"></i><span class="ntab-label"> POP</span>
       </button>
+      <button class="ntab ntab-main" id="ntab-ftth" onclick="switchTab('ftth')">
+        <i class="ti ti-network"></i><span class="ntab-label"> FTTH</span>
+      </button>
       <button class="ntab ntab-main" id="ntab-redir-sem" onclick="switchTab('redirSemanal')">
         <i class="ti ti-calendar-stats"></i><span class="ntab-label"> Redir (Semanal)</span>
       </button>
@@ -15651,6 +15655,29 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
       </div>
     </div>
   </div>
+  <div class="panel" id="panel-ftth">
+    <input type="file" id="ftth-file" accept=".kmz,.kml" multiple hidden onchange="ftthOnFiles(this)">
+    <div class="tsec-hd" style="margin-bottom:10px"><span class="tsec-title">FTTH — mapas das cidades</span></div>
+    <div class="fbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+      <button type="button" class="mop-ref-btn admin-only" onclick="ftthAnexar()" style="margin-bottom:0"><i class="ti ti-map-2"></i> Anexar KMZ</button>
+      <select class="fsel" id="ftth-cid" onchange="ftthFiltrarCidade(this.value)"></select>
+      <input class="finput" id="ftth-busca" placeholder="Buscar ponto, linha, pasta ou descrição…" oninput="ftthBuscar(this.value)" style="min-width:260px">
+      <span class="rs-note" id="ftth-msg" style="color:var(--tx3)"></span>
+    </div>
+    <div class="mrow" id="ftth-kpis"></div>
+    <div class="tsec">
+      <div class="tsec-hd"><span class="tsec-title">Mapa</span><div class="tsec-meta"><span id="ftth-aviso" style="color:var(--tx3)"></span></div></div>
+      <div id="ftth-map" style="height:460px;border-radius:10px;overflow:hidden;border:.5px solid var(--bd)"></div>
+    </div>
+    <div class="tsec">
+      <div class="tsec-hd"><span class="tsec-title">Cidades anexadas</span></div>
+      <div class="tw"><table><thead><tr><th>Cidade</th><th>Arquivo</th><th class="rs-num">Pontos</th><th class="rs-num">Linhas</th><th class="rs-num">Polígonos</th><th>Anexado em</th><th></th></tr></thead><tbody id="ftth-tbody"></tbody></table></div>
+    </div>
+    <div class="tsec">
+      <div class="tsec-hd"><span class="tsec-title">Informações dos elementos</span><div class="tsec-meta"><span id="ftth-cnt" style="color:var(--tx3)"></span></div></div>
+      <div class="tw" style="max-height:420px;overflow:auto"><table><thead><tr><th>Cidade</th><th>Nome</th><th>Tipo</th><th>Pasta</th><th>Descrição</th></tr></thead><tbody id="ftth-ftbody"></tbody></table></div>
+    </div>
+  </div>
   <div class="panel" id="panel-pop">
     <div id="empty-pop" class="empty">
       <div class="empty-icon"><i class="ti ti-map-pin"></i></div>
@@ -17227,14 +17254,14 @@ function _srEditSync(){
    de Horas, DSR Volante, Sobreaviso, Monitor e WhatsApp retirados do Jarvis (Preventivas POP
    também, mesmo dia) — fora das listas de painéis/abas e sem botão na navegação/Dashboard. Código e dados sincronizados
    desses painéis ficaram intactos (inacessíveis), pra permitir reativar sem perda. */
-const ALL_PANEL_KEYS=['abertosOfs','warmap','aportes','consumoColab','executivo','abertos','b2c','max','redirSemanal','swap','eve','encerrados','semIntervencao','prefeitura','repetidos','rede','ofs','ativacoes','pop','ampli'];
+const ALL_PANEL_KEYS=['abertosOfs','warmap','aportes','consumoColab','executivo','abertos','b2c','max','redirSemanal','swap','eve','encerrados','semIntervencao','prefeitura','repetidos','rede','ofs','ativacoes','pop','ampli','ftth'];
 const DEFAULT_VIEWER_PANELS=['executivo','abertos','b2c','swap','eve','encerrados','semIntervencao','prefeitura','repetidos','rede','ofs'];
 /* Tabs que switchTab() sabe renderizar (subconjunto de ALL_PANEL_KEYS + 'dashboard' —
    dsrVolante/sobreaviso/bancoHoras/investigacaoIp/ampli são páginas standalone, link
    direto, não trocam de aba aqui). Usado tanto pra normalizar um tab desconhecido
    quanto por defaultLandingTab() pra nunca devolver algo que switchTab() não sabe
    exibir. */
-const TAB_SWITCHABLE_KEYS=['abertosOfs','warmap','aportes','consumoColab','dashboard','academico','whatsapp','executivo','abertos','b2c','max','redirSemanal','swap','eve','encerrados','semIntervencao','prefeitura','rede','repetidos','ofs','ativacoes','pop'];
+const TAB_SWITCHABLE_KEYS=['abertosOfs','warmap','aportes','consumoColab','dashboard','academico','whatsapp','executivo','abertos','b2c','max','redirSemanal','swap','eve','encerrados','semIntervencao','prefeitura','rede','repetidos','ofs','ativacoes','pop','ftth'];
 const RDE_CLUSTER_KEYS=['C','I','P','N'];
 const RDE_CLUSTER_LABELS={C:'MA CAP',I:'MA INT',P:'PI',N:'NORTE'};
 function userPerms(){
@@ -17336,6 +17363,7 @@ const PANEL_NAV_MAP={
   ofs:['ntab-ofs','dash-mod-ofs'],
   ativacoes:['ntab-ativacoes','dash-mod-ativacoes'],
   pop:['ntab-pop','dash-mod-pop'],
+  ftth:['ntab-ftth'],
   ampli:['ntab-ampli','dash-mod-ampli'],
 };
 function applyPanelVisibility(){
@@ -21745,6 +21773,114 @@ async function popRenderMapa(){
   });
   if(limites.length)_popMapa.fitBounds(limites,{padding:[30,30],maxZoom:12});
   if(aviso)aviso.textContent=pontos.length+' de '+todos.length+' POPs no mapa'+(semCoord.length?' · sem coordenada: '+semCoord.length:'');
+}
+/* ─── FTTH: mapas KMZ/KML das cidades (pedido 2026-12-04) ─── */
+const FTTH_KEY='ftth_kmz_v1';let ftthLista=null,ftthMapa=null,ftthCamada=null,ftthCidadeSel='',ftthBusca='';
+const FTTH_CORES=['#003BD6','#8b5cf6','#16a34a','#f97316','#dc2626','#0891b2','#ca8a04','#db2777'];
+async function ftthCarregar(){if(ftthLista)return ftthLista;try{ftthLista=(await idbGet(FTTH_KEY))||[];}catch(e){ftthLista=[];}return ftthLista;}
+async function ftthSalvar(){try{await idbSet(FTTH_KEY,ftthLista);}catch(e){console.warn('FTTH: não salvou',e);}}
+/* lê um KML: pontos, linhas e polígonos, com nome, descrição e pasta de cada elemento */
+function ftthLerKml(texto){
+  const doc=new DOMParser().parseFromString(texto,'application/xml');
+  if(doc.getElementsByTagName('parsererror').length)throw new Error('arquivo KML inválido');
+  const txt=(el,tag)=>{const e=el.getElementsByTagName(tag)[0];return e?e.textContent.trim():'';};
+  const pastaDe=el=>{const p=[];let n=el.parentNode;while(n&&n.nodeType===1){if(n.tagName==='Folder'){const nm=txt(n,'name');if(nm)p.unshift(nm);}n=n.parentNode;}return p.join(' › ');};
+  const coords=el=>{const c=el.getElementsByTagName('coordinates')[0];if(!c)return[];return c.textContent.trim().split(/\s+/).map(t=>t.split(',').slice(0,2).map(Number)).filter(p=>p.length===2&&isFinite(p[0])&&isFinite(p[1])).map(([lo,la])=>[la,lo]);};
+  const feats=[];
+  for(const pm of Array.from(doc.getElementsByTagName('Placemark'))){
+    const nome=txt(pm,'name')||'(sem nome)';
+    const desc=txt(pm,'description').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
+    const pasta=pastaDe(pm);
+    const pt=pm.getElementsByTagName('Point')[0],ln=pm.getElementsByTagName('LineString')[0],pg=pm.getElementsByTagName('Polygon')[0];
+    if(pt){const c=coords(pt);if(c.length)feats.push({tipo:'Ponto',nome,desc,pasta,coords:c[0]});}
+    else if(ln){const c=coords(ln);if(c.length)feats.push({tipo:'Linha',nome,desc,pasta,coords:c});}
+    else if(pg){const c=coords(pg);if(c.length)feats.push({tipo:'Polígono',nome,desc,pasta,coords:c});}
+  }
+  return feats;
+}
+/* KMZ é um zip com o KML dentro; KML vai direto */
+async function ftthTextoDe(f){
+  if(/\.kmz$/i.test(f.name)){
+    const z=await JSZip.loadAsync(await f.arrayBuffer());
+    const k=Object.keys(z.files).find(n=>/\.kml$/i.test(n)&&!z.files[n].dir);
+    if(!k)throw new Error('KMZ sem arquivo .kml dentro');
+    return await z.files[k].async('string');
+  }
+  return await f.text();
+}
+function ftthAnexar(){if(!canEdit('ftth')){alert('Seu usuário não pode anexar arquivos neste painel.');return;}document.getElementById('ftth-file').click();}
+async function ftthOnFiles(inp){
+  const files=[...(inp.files||[])];inp.value='';if(!files.length)return;
+  const msg=document.getElementById('ftth-msg'),erros=[];let ok=0;
+  for(const f of files){
+    try{
+      const feats=ftthLerKml(await ftthTextoDe(f));
+      const cidade=f.name.replace(/\.(kmz|kml)$/i,'').trim();
+      const lista=await ftthCarregar();
+      ftthLista=lista.filter(x=>x.cidade!==cidade);
+      ftthLista.unshift({id:Date.now()+'-'+Math.random().toString(36).slice(2,7),cidade,arquivo:f.name,at:new Date().toISOString(),feats});
+      ok++;
+    }catch(e){erros.push(f.name+': '+(e&&e.message||e));}
+  }
+  await ftthSalvar();
+  if(msg)msg.textContent=(ok?ok+' cidade(s) anexada(s).':'')+(erros.length?' Não foi possível ler: '+erros.join(' · '):'');
+  ftthRender();
+}
+async function ftthRemover(id){
+  if(!canEdit('ftth'))return;
+  const lista=await ftthCarregar(),x=lista.find(y=>y.id===id);if(!x)return;
+  if(!confirm('Remover a cidade "'+x.cidade+'" do painel FTTH?'))return;
+  ftthLista=lista.filter(y=>y.id!==id);await ftthSalvar();ftthRender();
+}
+function ftthFiltrarCidade(v){ftthCidadeSel=v||'';ftthRender();}
+function ftthBuscar(v){ftthBusca=String(v||'');ftthRender();}
+async function ftthRender(){
+  const lista=await ftthCarregar(),pode=canEdit('ftth');
+  const sel=document.getElementById('ftth-cid');
+  if(sel){sel.innerHTML='<option value="">Todas as cidades</option>'+lista.map(x=>'<option value="'+eh(x.cidade)+'"'+(x.cidade===ftthCidadeSel?' selected':'')+'>'+eh(x.cidade)+'</option>').join('');}
+  const vis=lista.filter(x=>!ftthCidadeSel||x.cidade===ftthCidadeSel);
+  const cont=(arr)=>{const c={p:0,l:0,g:0};arr.forEach(x=>x.feats.forEach(f=>{if(f.tipo==='Ponto')c.p++;else if(f.tipo==='Linha')c.l++;else c.g++;}));return c;};
+  const T=cont(vis);
+  const kp=document.getElementById('ftth-kpis');
+  if(kp)kp.innerHTML=[['Cidades',vis.length,'anexadas'],['Pontos',T.p,'locais e equipamentos'],['Linhas',T.l,'trechos de rede'],['Polígonos',T.g,'áreas']]
+    .map(([l,v,s])=>'<div class="mc"><div class="mc-label">'+l+'</div><div class="mc-val"><b>'+Number(v).toLocaleString('pt-BR')+'</b></div><div class="mc-sub">'+s+'</div></div>').join('');
+  const tb=document.getElementById('ftth-tbody');
+  if(tb)tb.innerHTML=lista.length?lista.map((x,i)=>{const c=cont([x]),cor=FTTH_CORES[i%FTTH_CORES.length];
+    const quando=new Date(x.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
+    return '<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:'+cor+';margin-right:6px"></span><b>'+eh(x.cidade)+'</b></td><td style="color:var(--tx2)">'+eh(x.arquivo)+'</td><td class="rs-num">'+c.p+'</td><td class="rs-num">'+c.l+'</td><td class="rs-num">'+c.g+'</td><td style="white-space:nowrap">'+eh(quando)+'</td><td>'+(pode?'<button type="button" class="rs-btn rs-btn-del" onclick="ftthRemover(\''+eh(x.id)+'\')" title="Remover"><i class="ti ti-trash"></i></button>':'')+'</td></tr>';}).join('')
+    :'<tr><td colspan="7" style="color:var(--tx3);text-align:center">Nenhuma cidade anexada. Use "Anexar KMZ".</td></tr>';
+  const busca=ftthBusca.toLowerCase(),linhas=[];
+  vis.forEach(x=>x.feats.forEach(f=>{if(!busca||(f.nome+' '+f.desc+' '+f.pasta+' '+x.cidade).toLowerCase().includes(busca))linhas.push([x,f]);}));
+  const fb=document.getElementById('ftth-ftbody');
+  if(fb)fb.innerHTML=linhas.slice(0,300).map(([x,f])=>'<tr><td>'+eh(x.cidade)+'</td><td><b>'+eh(f.nome)+'</b></td><td>'+eh(f.tipo)+'</td><td style="color:var(--tx2)">'+(eh(f.pasta)||'—')+'</td><td style="color:var(--tx2)">'+(eh(f.desc)||'—')+'</td></tr>').join('')
+    ||'<tr><td colspan="5" style="color:var(--tx3);text-align:center">Nada para o filtro atual.</td></tr>';
+  const cn=document.getElementById('ftth-cnt');if(cn)cn.textContent=linhas.length+' elemento(s)'+(linhas.length>300?' · mostrando 300':'');
+  await ftthMapaDesenhar(vis,lista);
+}
+async function ftthMapaDesenhar(vis,lista){
+  const aviso=document.getElementById('ftth-aviso');
+  try{await popLeafletCarregar();}catch(e){if(aviso)aviso.textContent='Não foi possível carregar o mapa.';return;}
+  const box=document.getElementById('ftth-map');if(!box)return;
+  if(!ftthMapa){
+    ftthMapa=L.map(box).setView([-8,-50],4);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(ftthMapa);
+    ftthCamada=L.layerGroup().addTo(ftthMapa);
+  }
+  ftthMapa.invalidateSize();ftthCamada.clearLayers();
+  const lim=[];
+  vis.forEach(x=>{
+    const cor=FTTH_CORES[lista.indexOf(x)%FTTH_CORES.length];
+    x.feats.forEach(f=>{
+      const pop='<b>'+eh(f.nome)+'</b> · '+eh(f.tipo)+'<br>'+eh(x.cidade)+(f.pasta?'<br><span style="color:#6b7280">'+eh(f.pasta)+'</span>':'')+(f.desc?'<br>'+eh(f.desc.slice(0,300)):'');
+      let g;
+      if(f.tipo==='Ponto'){g=L.circleMarker(f.coords,{radius:5,color:'#fff',weight:1,fillColor:cor,fillOpacity:.9});lim.push(f.coords);}
+      else if(f.tipo==='Linha'){g=L.polyline(f.coords,{color:cor,weight:3,opacity:.85});f.coords.forEach(c=>lim.push(c));}
+      else{g=L.polygon(f.coords,{color:cor,weight:2,fillColor:cor,fillOpacity:.2});f.coords.forEach(c=>lim.push(c));}
+      g.bindPopup(pop).addTo(ftthCamada);
+    });
+  });
+  if(lim.length)ftthMapa.fitBounds(lim,{padding:[30,30],maxZoom:14});
+  if(aviso)aviso.textContent=vis.length?'Mapa: '+vis.length+' cidade(s)':'Nenhuma cidade anexada';
 }
 function renderTPop(){
   const f=gFPop();
@@ -30994,6 +31130,7 @@ const TAB_META={
   monitor:['Monitor','Massiva, Infraestrutura, Gerencial e Wanderson'],
   whatsapp:['WhatsApp','Espelho interno do WhatsApp Web no Jarvis MCLL'],
   pop:['POP','Catálogo de POPs e endereços — base oficial'],
+  ftth:['FTTH','Mapas KMZ das cidades — rede FTTH'],
   max:['MAX','Diagnóstico MAX — reabertura de reparo em até 30 dias'],
   redirSemanal:['Redir (Semanal)','Cluster com Desvio — entrega de FCA, justificativas e indicadores do mês'],
   academico:['Acadêmico','Engenharia Civil — média, carga horária, semestres e previsão de conclusão']
@@ -31108,9 +31245,9 @@ function switchTab(tab,persist=true,skipRenderTabs=null){
   if(typeof _srEditSync==='function')_srEditSync();
   if(tab==='executivo'&&typeof mtsimInit==='function')setTimeout(()=>{const d=document.getElementById('mtsim');if(d&&d.open)mtsimInit();},0);
   if(persist)localStorage.setItem(ACTIVE_TAB_KEY,tab);
-  const isAof=tab==='abertosOfs',isWarmap=tab==='warmap',isFap=tab==='aportes',isCc=tab==='consumoColab',isDash=tab==='dashboard',isExec=tab==='executivo',isAb=tab==='abertos',isB2c=tab==='b2c',isSwap=tab==='swap',isEve=tab==='eve',isEnc=tab==='encerrados',isSi=tab==='semIntervencao',isPref=tab==='prefeitura',isRede=tab==='rede',isFuel=tab==='combustivel',isRep=tab==='repetidos',isMon=tab==='monitor',isWpp=tab==='whatsapp',isOfs=tab==='ofs',isAtiv=tab==='ativacoes',isPrevent=tab==='preventivas',isPop=tab==='pop',isAuditMaterial=tab==='auditMaterial',isSaldoSap=tab==='saldoSap',isMax=tab==='max',isRs=tab==='redirSemanal',isAcd=tab==='academico';
+  const isFtth=tab==='ftth',isAof=tab==='abertosOfs',isWarmap=tab==='warmap',isFap=tab==='aportes',isCc=tab==='consumoColab',isDash=tab==='dashboard',isExec=tab==='executivo',isAb=tab==='abertos',isB2c=tab==='b2c',isSwap=tab==='swap',isEve=tab==='eve',isEnc=tab==='encerrados',isSi=tab==='semIntervencao',isPref=tab==='prefeitura',isRede=tab==='rede',isFuel=tab==='combustivel',isRep=tab==='repetidos',isMon=tab==='monitor',isWpp=tab==='whatsapp',isOfs=tab==='ofs',isAtiv=tab==='ativacoes',isPrevent=tab==='preventivas',isPop=tab==='pop',isAuditMaterial=tab==='auditMaterial',isSaldoSap=tab==='saldoSap',isMax=tab==='max',isRs=tab==='redirSemanal',isAcd=tab==='academico';
   document.querySelectorAll('.ntab').forEach(t=>t.classList.remove('active'));
-  const tabId='ntab-'+(isAof?'abertos-ofs':isWarmap?'warmap':isCc?'consumo-colab':isFap?'aportes':isDash?'dash':isExec?'exec':isAb?'ab':isB2c?'b2c':isSwap?'swap':isEve?'eve':isEnc?'enc':isSi?'si':isPref?'pref':isRede?'rede':isFuel?'fuel':isMon?'monitor':isWpp?'wpp':isOfs?'ofs':isAtiv?'ativacoes':isPrevent?'preventivas':isPop?'pop':isMax?'max':isRs?'redir-sem':isAcd?'academico':isAuditMaterial?'audit-material':isSaldoSap?'saldo-sap':'rep');
+  const tabId='ntab-'+(isFtth?'ftth':isAof?'abertos-ofs':isWarmap?'warmap':isCc?'consumo-colab':isFap?'aportes':isDash?'dash':isExec?'exec':isAb?'ab':isB2c?'b2c':isSwap?'swap':isEve?'eve':isEnc?'enc':isSi?'si':isPref?'pref':isRede?'rede':isFuel?'fuel':isMon?'monitor':isWpp?'wpp':isOfs?'ofs':isAtiv?'ativacoes':isPrevent?'preventivas':isPop?'pop':isMax?'max':isRs?'redir-sem':isAcd?'academico':isAuditMaterial?'audit-material':isSaldoSap?'saldo-sap':'rep');
   const tabEl=document.getElementById(tabId);if(tabEl)tabEl.classList.add('active');
   document.getElementById('panel-abertos-ofs').classList.toggle('active',isAof);
   document.getElementById('panel-warmap').classList.toggle('active',isWarmap);
@@ -31128,6 +31265,8 @@ function switchTab(tab,persist=true,skipRenderTabs=null){
   document.getElementById('panel-rede').classList.toggle('active',isRede);
   document.getElementById('panel-combustivel').classList.toggle('active',isFuel);
   document.getElementById('panel-pop').classList.toggle('active',isPop);
+  document.getElementById('panel-ftth').classList.toggle('active',isFtth);
+  if(isFtth)setTimeout(()=>{if(typeof ftthRender==='function')ftthRender();},0);
   document.getElementById('panel-max').classList.toggle('active',isMax);
   document.getElementById('panel-redir-sem').classList.toggle('active',isRs);
   document.getElementById('panel-academico').classList.toggle('active',isAcd);
