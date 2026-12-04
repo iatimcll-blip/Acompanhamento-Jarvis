@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-04T10:09:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-04T10:13:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -21775,7 +21775,7 @@ async function popRenderMapa(){
   if(aviso)aviso.textContent=pontos.length+' de '+todos.length+' POPs no mapa'+(semCoord.length?' · sem coordenada: '+semCoord.length:'');
 }
 /* ─── FTTH: mapas KMZ/KML das cidades (pedido 2026-12-04) ─── */
-const FTTH_KEY='ftth_kmz_v1';let ftthLista=null,ftthMapa=null,ftthCamada=null,ftthCidadeSel='',ftthBusca='';
+const FTTH_KEY='ftth_kmz_v1';let ftthLista=null,ftthMapa=null,ftthCamada=null,ftthCidadeSel='',ftthBusca='',ftthOcultas=null;
 const FTTH_CORES=['#003BD6','#8b5cf6','#16a34a','#f97316','#dc2626','#0891b2','#ca8a04','#db2777'];
 async function ftthCarregar(){if(ftthLista)return ftthLista;try{ftthLista=(await idbGet(FTTH_KEY))||[];}catch(e){ftthLista=[];}return ftthLista;}
 async function ftthSalvar(){try{await idbSet(FTTH_KEY,ftthLista);}catch(e){console.warn('FTTH: não salvou',e);}}
@@ -21832,13 +21832,16 @@ async function ftthRemover(id){
   if(!confirm('Remover a cidade "'+x.cidade+'" do painel FTTH?'))return;
   ftthLista=lista.filter(y=>y.id!==id);await ftthSalvar();ftthRender();
 }
+/* cidades desabilitadas: somem do mapa e das listas, sem apagar o anexo */
+function ftthOcultasSet(){if(!ftthOcultas){try{ftthOcultas=new Set(JSON.parse(localStorage.getItem('ftth_ocultas_v1')||'[]'));}catch(e){ftthOcultas=new Set();}}return ftthOcultas;}
+function ftthAlternarCidade(nome,ligada){const st=ftthOcultasSet();if(ligada)st.delete(nome);else st.add(nome);try{localStorage.setItem('ftth_ocultas_v1',JSON.stringify([...st]));}catch(e){}ftthRender();}
 function ftthFiltrarCidade(v){ftthCidadeSel=v||'';ftthRender();}
 function ftthBuscar(v){ftthBusca=String(v||'');ftthRender();}
 async function ftthRender(){
   const lista=await ftthCarregar(),pode=canEdit('ftth');
   const sel=document.getElementById('ftth-cid');
   if(sel){sel.innerHTML='<option value="">Todas as cidades</option>'+lista.map(x=>'<option value="'+eh(x.cidade)+'"'+(x.cidade===ftthCidadeSel?' selected':'')+'>'+eh(x.cidade)+'</option>').join('');}
-  const vis=lista.filter(x=>!ftthCidadeSel||x.cidade===ftthCidadeSel);
+  const vis=lista.filter(x=>(!ftthCidadeSel||x.cidade===ftthCidadeSel)&&!ftthOcultasSet().has(x.cidade));
   const cont=(arr)=>{const c={p:0,l:0,g:0};arr.forEach(x=>x.feats.forEach(f=>{if(f.tipo==='Ponto')c.p++;else if(f.tipo==='Linha')c.l++;else c.g++;}));return c;};
   const T=cont(vis);
   const kp=document.getElementById('ftth-kpis');
@@ -21847,7 +21850,7 @@ async function ftthRender(){
   const tb=document.getElementById('ftth-tbody');
   if(tb)tb.innerHTML=lista.length?lista.map((x,i)=>{const c=cont([x]),cor=FTTH_CORES[i%FTTH_CORES.length];
     const quando=new Date(x.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
-    return '<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:'+cor+';margin-right:6px"></span><b>'+eh(x.cidade)+'</b></td><td style="color:var(--tx2)">'+eh(x.arquivo)+'</td><td class="rs-num">'+c.p+'</td><td class="rs-num">'+c.l+'</td><td class="rs-num">'+c.g+'</td><td style="white-space:nowrap">'+eh(quando)+'</td><td>'+(pode?'<button type="button" class="rs-btn rs-btn-del" onclick="ftthRemover(\''+eh(x.id)+'\')" title="Remover"><i class="ti ti-trash"></i></button>':'')+'</td></tr>';}).join('')
+    return '<tr><td><input type="checkbox" '+(ftthOcultasSet().has(x.cidade)?'':'checked ')+'onchange="ftthAlternarCidade(\''+eh(x.cidade)+'\',this.checked)" title="Habilitar ou desabilitar esta cidade no mapa e nas listas" style="margin-right:6px"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:'+cor+';margin-right:6px"></span><b>'+eh(x.cidade)+'</b></td><td style="color:var(--tx2)">'+eh(x.arquivo)+'</td><td class="rs-num">'+c.p+'</td><td class="rs-num">'+c.l+'</td><td class="rs-num">'+c.g+'</td><td style="white-space:nowrap">'+eh(quando)+'</td><td>'+(pode?'<button type="button" class="rs-btn rs-btn-del" onclick="ftthRemover(\''+eh(x.id)+'\')" title="Remover"><i class="ti ti-trash"></i></button>':'')+'</td></tr>';}).join('')
     :'<tr><td colspan="7" style="color:var(--tx3);text-align:center">Nenhuma cidade anexada. Use "Anexar KMZ".</td></tr>';
   const busca=ftthBusca.toLowerCase(),linhas=[];
   vis.forEach(x=>x.feats.forEach(f=>{if(!busca||(f.nome+' '+f.desc+' '+f.pasta+' '+x.cidade).toLowerCase().includes(busca))linhas.push([x,f]);}));
@@ -21858,7 +21861,7 @@ async function ftthRender(){
   await ftthMapaDesenhar(vis,lista);
 }
 /* ponto de CTO: quadrado com a letra C, na cor da cidade */
-function ftthIconeCto(cor){return L.divIcon({className:'ftth-cto',iconSize:[22,22],iconAnchor:[11,11],html:'<div style="width:20px;height:20px;background:'+cor+';border:2px solid #fff;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;color:#fff;font:700 10px sans-serif">C</div>'});}
+function ftthIconeCto(cor){return L.divIcon({className:'ftth-cto',iconSize:[34,34],iconAnchor:[17,17],html:'<div style="width:32px;height:32px;background:'+cor+';border:2px solid #fff;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;color:#fff;font:700 15px sans-serif">C</div>'});}
 async function ftthMapaDesenhar(vis,lista){
   const aviso=document.getElementById('ftth-aviso');
   try{await popLeafletCarregar();}catch(e){if(aviso)aviso.textContent='Não foi possível carregar o mapa.';return;}
