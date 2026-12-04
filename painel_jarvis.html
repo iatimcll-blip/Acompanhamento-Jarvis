@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-04T13:06:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-04T15:48:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -38254,6 +38254,60 @@ function renderRede(){
    visível). toggleFn é o nome da função global que o checkbox de Expurgo chama ao mudar —
    cada lista guarda seu próprio array de índices (rdeCallsShown / rdeAtenuacaoShown), pra
    nunca embaralhar o índice de uma lista com o da outra. */
+/* ─── Painel Rede: aba "Chamados do período" (chamados, clientes afetados e cidades) ─── */
+let rdeView='indicadores';
+function rdeEnsureView(){
+  const dash=document.getElementById('rede-dash'),start=document.getElementById('rde-meta-cfg');
+  if(!dash||!start||document.getElementById('rde-ind-body'))return;
+  const w=document.createElement('div');w.id='rde-ind-body';
+  dash.insertBefore(w,start);
+  let n=start;while(n){const nx=n.nextSibling;w.appendChild(n);n=nx;}
+  const bar=document.createElement('div');bar.id='rde-view-bar';bar.className='rede-tabs-bar';
+  bar.innerHTML='<button class="rede-tab-btn on" data-rdeview="indicadores" onclick="rdeSetView(\'indicadores\')">Indicadores</button><button class="rede-tab-btn" data-rdeview="chamados" onclick="rdeSetView(\'chamados\')">Chamados do período</button>';
+  const ch=document.createElement('div');ch.id='rde-chamados';ch.style.display='none';
+  dash.insertBefore(bar,w);dash.insertBefore(ch,w);
+}
+function rdeSetView(v){
+  rdeEnsureView();
+  rdeView=v;
+  const w=document.getElementById('rde-ind-body'),ch=document.getElementById('rde-chamados');
+  if(w)w.style.display=v==='indicadores'?'':'none';
+  if(ch)ch.style.display=v==='chamados'?'':'none';
+  document.querySelectorAll('#rde-view-bar [data-rdeview]').forEach(b=>b.classList.toggle('on',b.dataset.rdeview===v));
+  if(v==='chamados')rdeRenderChamados();
+}
+function rdeRenderChamados(){
+  const box=document.getElementById('rde-chamados');if(!box)return;
+  const recs=rdeGetDisplayRecs();
+  const chamados=recs.map(r=>{
+    const det=(r._raw&&typeof r._raw[r._scope==='ac'?8:7]==='object')?r._raw[r._scope==='ac'?8:7]:{};
+    const ac=r._scope==='ac';
+    return{id:String(det.os||det.id||'—'),cidade:r.cidade||'Não informada',uf:String(det.uf||'—'),cl:RDE_CL_NM[r.cl]||r.cl||'—',origem:ac?'Acesso':'Backbone',fech:String(det.dataFechamento||'—'),cli:ac?(+r.cli||0):null,prazo:r.p===1,outlier:r.o===1};
+  });
+  const cidades=new Map();let cliTotal=0,bb=0;
+  chamados.forEach(c=>{
+    if(!cidades.has(c.cidade))cidades.set(c.cidade,{cidade:c.cidade,uf:c.uf,chamados:0,cli:0});
+    const g=cidades.get(c.cidade);g.chamados++;
+    if(c.cli===null)bb++;else{g.cli+=c.cli;cliTotal+=c.cli;}
+  });
+  const porCidade=[...cidades.values()].sort((a,b)=>b.cli-a.cli||b.chamados-a.chamados||a.cidade.localeCompare(b.cidade));
+  const lista=[...chamados].sort((a,b)=>(b.cli===null)-(a.cli===null)||(b.cli||0)-(a.cli||0)||a.cidade.localeCompare(b.cidade));
+  const periodo=(rdeGran==='all'?'acumulado':rdePeriod.join(', ')||'—')+' · '+(rdeYear.length?'ano '+rdeYear.join(', '):'todos os anos');
+  const cluster=rdeCluster.length?rdeCluster.map(c=>RDE_CL_NM[c]||c).join(', '):'todos os clusters';
+  const origem=rdeTab==='AMBOS'?'Backbone + Acesso':rdeTab==='BACKBONE'?'Backbone':'Acesso';
+  const kp=[['Chamados',chamados.length,'no filtro selecionado'],['Clientes afetados',cliTotal.toLocaleString('pt-BR'),'soma dos chamados de Acesso'],['Cidades',cidades.size,'com chamados no período'],['Backbone',bb,'sem contagem de clientes na base']];
+  const vazio=!chamados.length;
+  box.innerHTML='<div style="font-size:12px;color:var(--tx3);margin:4px 0 10px">Período: <b>'+eh(periodo)+'</b> · Cluster: <b>'+eh(cluster)+'</b> · Origem: <b>'+eh(origem)+'</b></div>'
+    +'<div class="mrow" style="margin-bottom:10px">'+kp.map(([l,v,sb])=>'<div class="mc"><div class="mc-label">'+l+'</div><div class="mc-val"><b>'+eh(String(v))+'</b></div><div class="mc-sub">'+sb+'</div></div>').join('')+'</div>'
+    +(vazio?'<div style="color:var(--tx3);font-size:13px;padding:6px 0">Nenhum chamado no período selecionado.</div>':
+    '<div class="rede-section-title">Clientes afetados por cidade</div><div class="rede-cbx" style="padding:0;margin-bottom:14px"><table class="rede-dtable" style="font-size:13px"><thead><tr><th>Cidade</th><th>UF</th><th class="rede-num">Chamados</th><th class="rede-num">Clientes afetados</th><th class="rede-num">% dos clientes</th></tr></thead><tbody>'
+      +porCidade.map(g=>'<tr><td><b>'+eh(g.cidade)+'</b></td><td>'+eh(g.uf)+'</td><td class="rede-num">'+g.chamados+'</td><td class="rede-num">'+g.cli.toLocaleString('pt-BR')+'</td><td class="rede-num">'+(cliTotal?(Math.round(g.cli*1000/cliTotal)/10).toLocaleString('pt-BR'):0)+'%</td></tr>').join('')
+      +'</tbody></table></div>'
+      +'<div class="rede-section-title">Chamados do período ('+chamados.length+')</div><div class="rede-cbx" style="padding:0;overflow-x:auto"><table class="rede-dtable" style="font-size:13px"><thead><tr><th>Chamado</th><th>Cidade</th><th>UF</th><th>Cluster</th><th>Origem</th><th>Fechamento</th><th class="rede-num">Clientes afetados</th><th>Prazo</th><th>Outlier</th></tr></thead><tbody>'
+      +lista.map(c=>'<tr><td><span class="rede-did">'+eh(c.id)+'</span></td><td>'+eh(c.cidade)+'</td><td>'+eh(c.uf)+'</td><td>'+eh(c.cl)+'</td><td>'+eh(c.origem)+'</td><td style="white-space:nowrap">'+eh(c.fech)+'</td><td class="rede-num">'+(c.cli===null?'—':c.cli.toLocaleString('pt-BR'))+'</td><td>'+(c.prazo?'No prazo':'<span style="color:#dc2626">Fora do prazo</span>')+'</td><td>'+(c.outlier?'<span style="color:#dc2626">Sim</span>':'Não')+'</td></tr>').join('')
+      +'</tbody></table></div>');
+}
+(function(){const _orig=renderRede;renderRede=function(){rdeEnsureView();const r=_orig.apply(this,arguments);if(rdeView==='chamados')rdeRenderChamados();return r;};})();
 function rdeCallRowHtml(r,i,toggleFn){
   const cr=r.o===1?'bd':r.p===0?'wn':'ok';
   const crLbl=r.o===1&&r.p===0?'Crítico':r.o===1?'Outlier':r.p===0?'Fora do Prazo':'No Prazo';
