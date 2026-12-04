@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-04T10:13:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-04T10:17:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -15662,6 +15662,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
       <button type="button" class="mop-ref-btn admin-only" onclick="ftthAnexar()" style="margin-bottom:0"><i class="ti ti-map-2"></i> Anexar KMZ</button>
       <select class="fsel" id="ftth-cid" onchange="ftthFiltrarCidade(this.value)"></select>
       <input class="finput" id="ftth-busca" placeholder="Buscar ponto, linha, pasta ou descrição…" oninput="ftthBuscar(this.value)" style="min-width:260px">
+      <label class="rs-chk"><input type="checkbox" id="ftth-pop-chk" checked onchange="ftthTogglePop(this.checked)"> Mostrar POPs do painel POP</label>
       <span class="rs-note" id="ftth-msg" style="color:var(--tx3)"></span>
     </div>
     <div class="mrow" id="ftth-kpis"></div>
@@ -15675,7 +15676,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
     </div>
     <div class="tsec">
       <div class="tsec-hd"><span class="tsec-title">Informações dos elementos</span><div class="tsec-meta"><span id="ftth-cnt" style="color:var(--tx3)"></span></div></div>
-      <div class="tw" style="max-height:420px;overflow:auto"><table><thead><tr><th>Cidade</th><th>Nome</th><th>Tipo</th><th>Pasta</th><th>Descrição</th></tr></thead><tbody id="ftth-ftbody"></tbody></table></div>
+      <div class="tw" style="max-height:420px;overflow:auto"><table><thead><tr><th>Cidade</th><th>Nome</th><th>Tipo</th><th>Pasta</th><th>POP vinculado</th><th>Descrição</th></tr></thead><tbody id="ftth-ftbody"></tbody></table></div>
     </div>
   </div>
   <div class="panel" id="panel-pop">
@@ -21835,6 +21836,32 @@ async function ftthRemover(id){
 /* cidades desabilitadas: somem do mapa e das listas, sem apagar o anexo */
 function ftthOcultasSet(){if(!ftthOcultas){try{ftthOcultas=new Set(JSON.parse(localStorage.getItem('ftth_ocultas_v1')||'[]'));}catch(e){ftthOcultas=new Set();}}return ftthOcultas;}
 function ftthAlternarCidade(nome,ligada){const st=ftthOcultasSet();if(ligada)st.delete(nome);else st.add(nome);try{localStorage.setItem('ftth_ocultas_v1',JSON.stringify([...st]));}catch(e){}ftthRender();}
+/* ─── FTTH × POP: busca o POP de um ponto (pelo nome, ou o mais próximo até 250 m) ─── */
+let ftthMostrarPop=true;
+function ftthDistM(a,b){const R=6371000,t=x=>x*Math.PI/180;const dA=t(b[0]-a[0]),dO=t(b[1]-a[1]);const h=Math.sin(dA/2)**2+Math.cos(t(a[0]))*Math.cos(t(b[0]))*Math.sin(dO/2)**2;return 2*R*Math.asin(Math.sqrt(h));}
+function ftthPopDoPonto(f){
+  const pops=popScope().map(p=>({p,la:popCoord(p.lat),lo:popCoord(p.lon)})).filter(x=>x.la!==null&&x.lo!==null);
+  const nk=t=>String(t||'').toUpperCase().replace(/\s+/g,'');
+  const nome=nk(f.nome);
+  const pelo=pops.find(x=>x.p.nome&&nome.includes(nk(x.p.nome)));
+  if(pelo)return{p:pelo.p,como:'pelo nome',dist:0};
+  let melhor=null;for(const x of pops){const d=ftthDistM(f.coords,[x.la,x.lo]);if(!melhor||d<melhor.d)melhor={p:x.p,d};}
+  return melhor&&melhor.d<=250?{p:melhor.p,como:'a '+Math.round(melhor.d)+' m',dist:melhor.d}:null;
+}
+/* ficha do POP com as informações do painel POP */
+function ftthPopHtml(p,como){
+  const ann=popAcAnn[p.nome]||{},tipo=POP_REGIME_LABEL[ann.tipo||p.regime]||p.regime||'—';
+  const li=(k,v)=>'<div><span style="color:#6b7280">'+k+':</span> '+(eh(v)||'—')+'</div>';
+  return '<div style="font-size:12px"><b>POP '+eh(p.nome)+'</b>'+(como?' <span style="color:#6b7280">('+eh(como)+')</span>':'')
+    +li('Cidade',(p.cidade||'')+(p.uf?'/'+p.uf:''))+li('Endereço',p.endereco)+li('Tipo',tipo)+li('Propriedade',ann.propriedade)
+    +li('AR',ann.ar?popFmtBtu(ann.ar):'')+li('Bateria',ann.bateria||p.bateria)+li('Tier',p.tier?'Tier '+p.tier:'')+'</div>';
+}
+function ftthCelPop(f){
+  if(f.tipo!=='Ponto')return'<td>—</td>';
+  const pp=ftthPopDoPonto(f);
+  return'<td style="font-size:12px">'+(pp?'<b>'+eh(pp.p.nome)+'</b><br><span style="color:var(--tx3)">'+eh(pp.como)+' · '+eh(pp.p.cidade)+'</span>':'—')+'</td>';
+}
+function ftthTogglePop(on){ftthMostrarPop=!!on;ftthRender();}
 function ftthFiltrarCidade(v){ftthCidadeSel=v||'';ftthRender();}
 function ftthBuscar(v){ftthBusca=String(v||'');ftthRender();}
 async function ftthRender(){
@@ -21855,8 +21882,8 @@ async function ftthRender(){
   const busca=ftthBusca.toLowerCase(),linhas=[];
   vis.forEach(x=>x.feats.forEach(f=>{if(!busca||(f.nome+' '+f.desc+' '+f.pasta+' '+x.cidade).toLowerCase().includes(busca))linhas.push([x,f]);}));
   const fb=document.getElementById('ftth-ftbody');
-  if(fb)fb.innerHTML=linhas.slice(0,300).map(([x,f])=>'<tr><td>'+eh(x.cidade)+'</td><td><b>'+eh(f.nome)+'</b></td><td>'+eh(f.tipo)+'</td><td style="color:var(--tx2)">'+(eh(f.pasta)||'—')+'</td><td style="color:var(--tx2)">'+(eh(f.desc)||'—')+'</td></tr>').join('')
-    ||'<tr><td colspan="5" style="color:var(--tx3);text-align:center">Nada para o filtro atual.</td></tr>';
+  if(fb)fb.innerHTML=linhas.slice(0,300).map(([x,f])=>'<tr><td>'+eh(x.cidade)+'</td><td><b>'+eh(f.nome)+'</b></td><td>'+eh(f.tipo)+'</td><td style="color:var(--tx2)">'+(eh(f.pasta)||'—')+'</td>'+ftthCelPop(f)+'<td style="color:var(--tx2)">'+(eh(f.desc)||'—')+'</td></tr>').join('')
+    ||'<tr><td colspan="6" style="color:var(--tx3);text-align:center">Nada para o filtro atual.</td></tr>';
   const cn=document.getElementById('ftth-cnt');if(cn)cn.textContent=linhas.length+' elemento(s)'+(linhas.length>300?' · mostrando 300':'');
   await ftthMapaDesenhar(vis,lista);
 }
@@ -21876,13 +21903,19 @@ async function ftthMapaDesenhar(vis,lista){
   vis.forEach(x=>{
     const cor=FTTH_CORES[lista.indexOf(x)%FTTH_CORES.length];
     x.feats.forEach(f=>{
-      const pop='<b>'+eh(f.nome)+'</b> · '+eh(f.tipo)+'<br>'+eh(x.cidade)+(f.pasta?'<br><span style="color:#6b7280">'+eh(f.pasta)+'</span>':'')+(f.desc?'<br>'+eh(f.desc.slice(0,300)):'');
+      let pop='<b>'+eh(f.nome)+'</b> · '+eh(f.tipo)+'<br>'+eh(x.cidade)+(f.pasta?'<br><span style="color:#6b7280">'+eh(f.pasta)+'</span>':'')+(f.desc?'<br>'+eh(f.desc.slice(0,300)):'');
       let g;
       if(f.tipo==='Ponto'){const cto=/\bCTO\b/i.test(f.nome);g=cto?L.marker(f.coords,{icon:ftthIconeCto(cor)}):L.circleMarker(f.coords,{radius:5,color:'#fff',weight:1,fillColor:cor,fillOpacity:.9});lim.push(f.coords);}
       else if(f.tipo==='Linha'){g=L.polyline(f.coords,{color:cor,weight:3,opacity:.85});f.coords.forEach(c=>lim.push(c));}
       else{g=L.polygon(f.coords,{color:cor,weight:2,fillColor:cor,fillOpacity:.2});f.coords.forEach(c=>lim.push(c));}
+      if(f.tipo==='Ponto'){const pp=ftthPopDoPonto(f);if(pp)pop+='<hr style="margin:6px 0">'+ftthPopHtml(pp.p,pp.como);}
       g.bindPopup(pop).bindTooltip('<b>'+eh(f.nome)+'</b>'+(f.tipo?' · '+eh(f.tipo):''),{direction:'top',offset:[0,-8],opacity:.95}).addTo(ftthCamada);
     });
+  });
+  if(ftthMostrarPop)popScope().forEach(p=>{
+    const la=popCoord(p.lat),lo=popCoord(p.lon);if(la===null||lo===null)return;
+    const ann=popAcAnn[p.nome]||{},col=(ann.tipo||p.regime)==='COLLOCATION'?'#8b5cf6':'#003BD6';
+    L.marker([la,lo],{icon:popIconeMapa(col)}).bindPopup(ftthPopHtml(p,'painel POP')).bindTooltip('POP '+eh(p.nome),{direction:'top',offset:[0,-30]}).addTo(ftthCamada);
   });
   if(lim.length)ftthMapa.fitBounds(lim,{padding:[30,30],maxZoom:14});
   if(aviso)aviso.textContent=vis.length?'Mapa: '+vis.length+' cidade(s)':'Nenhuma cidade anexada';
