@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-04T10:35:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-04T10:41:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -15672,6 +15672,10 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
       <div id="ftth-map" style="height:460px;border-radius:10px;overflow:hidden;border:.5px solid var(--bd)"></div>
     </div>
     <div class="tsec">
+      <div class="tsec-hd"><span class="tsec-title">Relatório de testes de CTO (UP / LOSS)</span><div class="tsec-meta"><button type="button" class="mop-ref-btn" onclick="ftthExportarRelatorio()" style="margin-bottom:0"><i class="ti ti-download"></i> Exportar relatório (.csv)</button></div></div>
+      <div id="ftth-rel"></div>
+    </div>
+    <div class="tsec">
       <div class="tsec-hd"><span class="tsec-title">Cidades anexadas</span></div>
       <div class="tw"><table><thead><tr><th>Cidade</th><th>Arquivo</th><th class="rs-num">Pontos</th><th class="rs-num">Linhas</th><th class="rs-num">Polígonos</th><th>Anexado em</th><th></th></tr></thead><tbody id="ftth-tbody"></tbody></table></div>
     </div>
@@ -21901,6 +21905,48 @@ function ftthIconeCtoRes(cor,res){
   const bg=res==='UP'?'#16a34a':res==='LOSS'?'#dc2626':cor,t=res==='UP'?'✓':res==='LOSS'?'✗':'C';
   return L.divIcon({className:'ftth-cto',iconSize:[34,34],iconAnchor:[17,17],html:'<div style="width:32px;height:32px;background:'+bg+';border:2px solid #fff;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;color:#fff;font:700 15px sans-serif">'+t+'</div>'});
 }
+/* ─── Relatório dos testes de CTO ─── */
+function ftthRelDados(lista){
+  const tests=ftthTestes(),porCidade=[],loss=[];let total=0,up=0,lo=0;
+  lista.forEach(x=>{
+    const c={cidade:x.cidade,total:0,up:0,loss:0};
+    x.feats.forEach(f=>{
+      if(f.tipo!=='Ponto'||!/\bCTO\b/i.test(f.nome))return;
+      c.total++;total++;
+      const t=tests[f.nome];
+      if(t&&t.res==='UP'){c.up++;up++;}
+      if(t&&t.res==='LOSS'){c.loss++;lo++;loss.push({cidade:x.cidade,nome:f.nome,at:t.at});}
+    });
+    porCidade.push(c);
+  });
+  const testadas=up+lo;
+  return{total,testadas,up,loss:lo,sem:total-testadas,pctUp:testadas?Math.round(up*1000/testadas)/10:0,porCidade,lossLista:loss};
+}
+function ftthDataCurta(at){return at?new Date(at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'—';}
+function ftthRenderRelatorio(lista){
+  const box=document.getElementById('ftth-rel');if(!box)return;
+  const R=ftthRelDados(lista);
+  if(!R.total){box.innerHTML='<div style="color:var(--tx3);font-size:13px;padding:6px 0">Nenhuma CTO nos KMZ anexados.</div>';return;}
+  const kp=[['CTOs',R.total,'nos KMZ anexados'],['Testadas',R.testadas,'com UP ou LOSS'],['UP',R.up,'✓ verde'],['LOSS',R.loss,'✗ vermelho'],['% UP',R.pctUp.toLocaleString('pt-BR')+'%','sobre as testadas'],['Sem teste',R.sem,'ainda não testadas']];
+  box.innerHTML='<div class="mrow" style="margin-bottom:10px">'+kp.map(([l,v,sb])=>'<div class="mc"><div class="mc-label">'+l+'</div><div class="mc-val"><b>'+eh(String(v))+'</b></div><div class="mc-sub">'+sb+'</div></div>').join('')+'</div>'
+    +'<div class="tw" style="margin-bottom:10px"><table><thead><tr><th>Cidade</th><th class="rs-num">CTOs</th><th class="rs-num">Testadas</th><th class="rs-num">UP</th><th class="rs-num">LOSS</th><th class="rs-num">% UP</th></tr></thead><tbody>'
+    +R.porCidade.map(c=>{const t=c.up+c.loss;return'<tr><td><b>'+eh(c.cidade)+'</b></td><td class="rs-num">'+c.total+'</td><td class="rs-num">'+t+'</td><td class="rs-num" style="color:#16a34a;font-weight:700">'+c.up+'</td><td class="rs-num" style="color:#dc2626;font-weight:700">'+c.loss+'</td><td class="rs-num">'+(t?Math.round(c.up*1000/t)/10:0).toLocaleString('pt-BR')+'%</td></tr>';}).join('')
+    +'</tbody></table></div>'
+    +'<div style="font-size:12px;font-weight:700;color:var(--tx3);margin:6px 0">CTOs em LOSS ('+R.loss+')</div>'
+    +(R.lossLista.length?'<div class="tw" style="max-height:260px;overflow:auto"><table><thead><tr><th>Cidade</th><th>CTO</th><th>Data do teste</th></tr></thead><tbody>'+R.lossLista.map(x=>'<tr><td>'+eh(x.cidade)+'</td><td><b>'+eh(x.nome)+'</b></td><td>'+eh(ftthDataCurta(x.at))+'</td></tr>').join('')+'</tbody></table></div>':'<div style="color:var(--tx3);font-size:13px">Nenhuma CTO em LOSS.</div>');
+}
+function ftthExportarRelatorio(){
+  ftthCarregar().then(lista=>{
+    const R=ftthRelDados(lista),q=v=>{let t=String(v==null?'':v);if(/^[=+\-@\t]/.test(t))t="'"+t;return'"'+t.replace(/"/g,'""')+'"';};
+    const linhas=[['Resumo'],['CTOs',R.total],['Testadas',R.testadas],['UP',R.up],['LOSS',R.loss],['% UP',R.pctUp],['Sem teste',R.sem],[],['Cidade','CTO','Resultado','Data do teste']];
+    const tests=ftthTestes();
+    lista.forEach(x=>x.feats.forEach(f=>{if(f.tipo==='Ponto'&&/\bCTO\b/i.test(f.nome)){const t=tests[f.nome];linhas.push([x.cidade,f.nome,t?t.res:'Sem teste',t?ftthDataCurta(t.at):'']);}}));
+    const csv='\ufeff'+linhas.map(l=>l.map(q).join(';')).join('\r\n');
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+    a.download='relatorio_ctos_ftth_'+new Date().toISOString().slice(0,10)+'.csv';
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+  });
+}
 function ftthFiltrarCidade(v){ftthCidadeSel=v||'';ftthRender();}
 function ftthBuscar(v){ftthBusca=String(v||'');ftthRender();}
 async function ftthRender(){
@@ -21924,6 +21970,7 @@ async function ftthRender(){
   if(fb)fb.innerHTML=linhas.slice(0,300).map(([x,f])=>'<tr><td>'+eh(x.cidade)+'</td><td><b>'+eh(f.nome)+'</b>'+ftthBadgeTeste(f)+'</td><td>'+eh(f.tipo)+'</td><td style="color:var(--tx2)">'+(eh(f.pasta)||'—')+'</td>'+ftthCelPop(f)+'<td style="color:var(--tx2)">'+(eh(f.desc)||'—')+'</td></tr>').join('')
     ||'<tr><td colspan="6" style="color:var(--tx3);text-align:center">Nada para o filtro atual.</td></tr>';
   const cn=document.getElementById('ftth-cnt');if(cn)cn.textContent=linhas.length+' elemento(s)'+(linhas.length>300?' · mostrando 300':'');
+  ftthRenderRelatorio(lista);
   await ftthMapaDesenhar(vis,lista);
 }
 /* ponto de CTO: quadrado com a letra C, na cor da cidade */
