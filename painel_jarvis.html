@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-04T10:17:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-04T10:18:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -15668,6 +15668,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
     <div class="mrow" id="ftth-kpis"></div>
     <div class="tsec">
       <div class="tsec-hd"><span class="tsec-title">Mapa</span><div class="tsec-meta"><span id="ftth-aviso" style="color:var(--tx3)"></span></div></div>
+      <div style="position:relative;margin-bottom:8px;max-width:560px"><input class="finput" id="ftth-q" placeholder="Localizar no mapa: nome do ponto, CTO, POP, linha…" oninput="ftthBuscarPonto(this.value)" autocomplete="off" style="width:100%;max-width:none"><div id="ftth-res" style="display:none;position:absolute;top:100%;left:0;right:0;z-index:1000;background:var(--surface);border:.5px solid var(--bd2);border-radius:8px;max-height:320px;overflow:auto;box-shadow:var(--shadow-lg)"></div></div>
       <div id="ftth-map" style="height:460px;border-radius:10px;overflow:hidden;border:.5px solid var(--bd)"></div>
     </div>
     <div class="tsec">
@@ -21862,6 +21863,24 @@ function ftthCelPop(f){
   return'<td style="font-size:12px">'+(pp?'<b>'+eh(pp.p.nome)+'</b><br><span style="color:var(--tx3)">'+eh(pp.como)+' · '+eh(pp.p.cidade)+'</span>':'—')+'</td>';
 }
 function ftthTogglePop(on){ftthMostrarPop=!!on;ftthRender();}
+/* busca no mapa: lista os itens que batem com o texto */
+let ftthIdx=[];
+function ftthBuscarPonto(q){
+  const box=document.getElementById('ftth-res');if(!box)return;
+  const t=String(q||'').trim().toLowerCase();
+  if(t.length<2){box.style.display='none';box.innerHTML='';return;}
+  const r=ftthIdx.filter(x=>x.busca.includes(t)).slice(0,15);
+  box.innerHTML=r.length?r.map(x=>'<button type="button" onclick="ftthIrPara('+x.i+')" style="display:block;width:100%;text-align:left;padding:7px 10px;border:0;border-bottom:.5px solid var(--bd);background:none;cursor:pointer;color:var(--tx)"><b>'+eh(x.nome)+'</b><br><span style="font-size:11px;color:var(--tx3)">'+eh(x.tipo)+' · '+eh(x.cidade||'—')+'</span></button>').join('')
+    :'<div style="padding:8px 10px;color:var(--tx3)">Nenhum item encontrado</div>';
+  box.style.display='block';
+}
+/* centraliza no item e abre o balão */
+function ftthIrPara(i){
+  const x=ftthIdx[i];if(!x||!ftthMapa)return;
+  ftthMapa.setView(x.ll,Math.max(ftthMapa.getZoom(),16));
+  setTimeout(()=>{if(x.layer&&x.layer.openPopup)x.layer.openPopup();},250);
+  const box=document.getElementById('ftth-res');if(box)box.style.display='none';
+}
 function ftthFiltrarCidade(v){ftthCidadeSel=v||'';ftthRender();}
 function ftthBuscar(v){ftthBusca=String(v||'');ftthRender();}
 async function ftthRender(){
@@ -21898,7 +21917,7 @@ async function ftthMapaDesenhar(vis,lista){
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(ftthMapa);
     ftthCamada=L.layerGroup().addTo(ftthMapa);
   }
-  ftthMapa.invalidateSize();ftthCamada.clearLayers();
+  ftthMapa.invalidateSize();ftthCamada.clearLayers();ftthIdx=[];
   const lim=[];
   vis.forEach(x=>{
     const cor=FTTH_CORES[lista.indexOf(x)%FTTH_CORES.length];
@@ -21909,13 +21928,15 @@ async function ftthMapaDesenhar(vis,lista){
       else if(f.tipo==='Linha'){g=L.polyline(f.coords,{color:cor,weight:3,opacity:.85});f.coords.forEach(c=>lim.push(c));}
       else{g=L.polygon(f.coords,{color:cor,weight:2,fillColor:cor,fillOpacity:.2});f.coords.forEach(c=>lim.push(c));}
       if(f.tipo==='Ponto'){const pp=ftthPopDoPonto(f);if(pp)pop+='<hr style="margin:6px 0">'+ftthPopHtml(pp.p,pp.como);}
+      ftthIdx.push({nome:f.nome,tipo:f.tipo,cidade:x.cidade,ll:f.tipo==='Ponto'?f.coords:f.coords[Math.floor(f.coords.length/2)],layer:g,busca:(f.nome+' '+f.tipo+' '+x.cidade+' '+(f.pasta||'')).toLowerCase(),i:ftthIdx.length});
       g.bindPopup(pop).bindTooltip('<b>'+eh(f.nome)+'</b>'+(f.tipo?' · '+eh(f.tipo):''),{direction:'top',offset:[0,-8],opacity:.95}).addTo(ftthCamada);
     });
   });
   if(ftthMostrarPop)popScope().forEach(p=>{
     const la=popCoord(p.lat),lo=popCoord(p.lon);if(la===null||lo===null)return;
     const ann=popAcAnn[p.nome]||{},col=(ann.tipo||p.regime)==='COLLOCATION'?'#8b5cf6':'#003BD6';
-    L.marker([la,lo],{icon:popIconeMapa(col)}).bindPopup(ftthPopHtml(p,'painel POP')).bindTooltip('POP '+eh(p.nome),{direction:'top',offset:[0,-30]}).addTo(ftthCamada);
+    {const mk=L.marker([la,lo],{icon:popIconeMapa(col)});ftthIdx.push({nome:'POP '+p.nome,tipo:'POP',cidade:p.cidade,ll:[la,lo],layer:mk,busca:('pop '+p.nome+' '+(p.cidade||'')+' '+(p.endereco||'')).toLowerCase(),i:ftthIdx.length});
+      mk.bindPopup(ftthPopHtml(p,'painel POP')).bindTooltip('POP '+eh(p.nome),{direction:'top',offset:[0,-30]}).addTo(ftthCamada);}
   });
   if(lim.length)ftthMapa.fitBounds(lim,{padding:[30,30],maxZoom:14});
   if(aviso)aviso.textContent=vis.length?'Mapa: '+vis.length+' cidade(s)':'Nenhuma cidade anexada';
