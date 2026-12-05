@@ -15731,7 +15731,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
           <div class="tsec-meta">
             <span id="cnt-pop" style="color:var(--tx3)"></span>
             <span class="card-action" onclick="clearPopFilters()">Limpar filtros</span>
-            <span class="card-action" onclick="exportPopCSV()"><i class="ti ti-download" style="font-size:11px;vertical-align:-1px"></i> Exportar CSV</span>
+            <span class="card-action" onclick="exportPopCSV()"><i class="ti ti-download" style="font-size:11px;vertical-align:-1px"></i> Exportar CSV</span><span class="card-action" onclick="exportPopXlsx()"><i class="ti ti-file-spreadsheet" style="font-size:11px;vertical-align:-1px"></i> Exportar Excel</span>
           </div>
         </div>
         <div class="fbar">
@@ -22255,6 +22255,33 @@ function exportPopCSV(){
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='jarvis_pop_'+new Date().toISOString().slice(0,10)+'.csv';a.click();URL.revokeObjectURL(a.href);
 }
 
+/* Exporta para Excel os POPs exibidos (mesmos filtros e anotações do Catálogo) */
+function exportPopXlsx(){
+  if(typeof XLSX==='undefined'){_ghToast('Biblioteca de Excel não carregou — recarregue a página (F5).','var(--red)',6000);return;}
+  try{
+    const rows=gFPop();
+    const header=['Cidade','UF','Endereço','Bairro','Sigla','Nomenclatura','Tipo de POP','Propriedade','POP','Apelido','Latitude','Longitude','Tier','Bateria','AR','Quantidade AR','Modelo AR'];
+    const dados=rows.map(p=>{
+      const ann=popAcAnn[p.nome]||{};
+      const ar=ann.ar!==undefined?ann.ar:popNormalizeAr(p.ar);
+      const tipo=ann.tipo!==undefined?ann.tipo:(p.regime||'');
+      const lat=popCoord(p.lat),lon=popCoord(p.lon);
+      return[p.cidade||'',p.uf||'',p.endereco||'',p.bairro||'',p.sigla||'',p.nome||'',POP_REGIME_LABEL[tipo]||tipo||'',ann.propriedade||'',p.pop||'',p.apelido||'',lat===null?'':lat,lon===null?'':lon,p.tier?Number(p.tier):'',(ann.bateria!==undefined?ann.bateria:(p.bateria||'')),ar?popFmtBtu(ar):'',ann.qtd||'',ann.modelo||''];
+    });
+    const wb=XLSX.utils.book_new();
+    const filtros=[['Filtros'],['UF',selPopUf.join(', ')||'todas'],['Cidade',selPopCidade.join(', ')||'todas'],['Tipo de POP',selPopRegime.map(r=>POP_REGIME_LABEL[r]||r).join(', ')||'todos'],['Tier',selPopTier.map(t=>'Tier '+t).join(', ')||'todos'],['Busca',(document.getElementById('f-srch-pop')||{}).value||'—']];
+    const porUf=new Map();rows.forEach(p=>{const k=p.uf||'—';porUf.set(k,(porUf.get(k)||0)+1);});
+    const resumo=[['POPs exportados',rows.length],['Total na base',popScope().length],[],...filtros,[],['UF','POPs']].concat([...porUf.entries()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')));
+    const wsR=XLSX.utils.aoa_to_sheet(resumo);wsR['!cols']=[{wch:22},{wch:40}];
+    XLSX.utils.book_append_sheet(wb,wsR,'Resumo');
+    const wsP=XLSX.utils.aoa_to_sheet([header].concat(dados));
+    wsP['!cols']=[{wch:24},{wch:6},{wch:44},{wch:22},{wch:10},{wch:30},{wch:18},{wch:20},{wch:16},{wch:18},{wch:12},{wch:12},{wch:8},{wch:14},{wch:14},{wch:14},{wch:14}];
+    wsP['!autofilter']={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:Math.max(dados.length,1),c:header.length-1}})};
+    XLSX.utils.book_append_sheet(wb,wsP,'POPs');
+    XLSX.writeFile(wb,'jarvis_pop_'+new Date().toISOString().slice(0,10)+'.xlsx');
+    _ghToast('Excel gerado: '+rows.length+' POPs.','var(--green-dk)',5000);
+  }catch(e){console.error(e);_ghToast('Erro ao gerar o Excel: '+(e&&e.message||e),'var(--red)',7000);}
+}
 function prevPopCidadesForUf(uf){
   return [...new Set(dPop.filter(p=>!uf||p.uf===uf).map(p=>p.cidade).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
 }
