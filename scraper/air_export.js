@@ -118,11 +118,23 @@ function csvSomenteColunas(textoOriginal) {
 
 /* ---------- Sessão do AIR ---------- */
 async function abrirContexto(headless) {
-  fs.mkdirSync(PROFILE_DIR, { recursive: true });
   const downloadDir = process.env.AIR_DOWNLOAD_DIR || path.join(os.tmpdir(), 'jarvis-air-dl');
   fs.mkdirSync(downloadDir, { recursive: true });
+  /* AIR_CDP_URL: anexa a um Chrome já aberto e logado no AIR (iniciado com --remote-debugging-port).
+     Se não conseguir conectar, cai no perfil salvo do agente. */
+  if (process.env.AIR_CDP_URL) {
+    try {
+      const browser = await chromium.connectOverCDP(process.env.AIR_CDP_URL, { timeout: 15000 });
+      const ctx = browser.contexts()[0] || await browser.newContext();
+      console.log('Usando o Chrome já logado em', process.env.AIR_CDP_URL);
+      return { ctx, downloadDir, cdp: true };
+    } catch (e) {
+      console.log('Chrome com depuração não respondeu (' + e.message.split('\n')[0] + '); usando o perfil salvo.');
+    }
+  }
+  fs.mkdirSync(PROFILE_DIR, { recursive: true });
   const ctx = await chromium.launchPersistentContext(PROFILE_DIR, { headless, channel: 'chrome', acceptDownloads: true, downloadsPath: downloadDir, viewport: { width: 1280, height: 900 } });
-  return { ctx, downloadDir };
+  return { ctx, downloadDir, cdp: false };
 }
 
 /* Na página de login do AIR, clica no botão azul "Entrar com login Alloha" (não preenche nada).
@@ -159,21 +171,52 @@ async function estaLogado(page) {
   return /Carregar Chamados|Carregar Resumo|Ver todos/.test(txt);
 }
 
-/* --login: a pessoa entra no AIR nesta janela; o agente só espera e guarda a sessão. */
+/* Estado atual da página (URL + texto visível), para o log e para detectar tela em branco. */
+async function diagnostico(page) {
+  const txt = await page.evaluate(() => ((document.body && document.body.innerText) || '').replace(/\s+/g, ' ').trim()).catch(() => '');
+  return { url: page.url(), vazia: txt.length < 5, resumo: `${page.url()} | ${txt.length} caracteres | ${txt.slice(0, 120)}` };
+}
+
+/* Um passo do login, repetido enquanto a pessoa não conclui (usado no --login e na rodada):
+   - aba do Alloha aberta e ainda no login: aguarda a pessoa concluir (não mexe em nada);
+   - aba do Alloha já voltou ao AIR: recarrega a página principal com a sessão nova;
+   - página de login ou em branco: clica em "Entrar com login Alloha" (a tela pode demorar a aparecer);
+   - demais casos: volta para o AIR. */
+async function passoLogin(page) {
+  const ctx = page.context();
+  const abas = ctx.pages().filter(p => p !== page && !p.isClosed());
+  if (abas.length) {
+    const voltou = abas.some(p => /air\.sumicity\.net\.br/.test(p.url()) && !/\/login/.test(p.url()));
+    if (!voltou) return 'aguardando a aba do Alloha';
+    await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
+    return 'login feito na aba do Alloha; recarreguei o AIR';
+  }
+  const d = await diagnostico(page);
+  if (/\/login/.test(d.url) || d.vazia) {
+    if (await clicarEntrarAlloha(page)) return 'cliquei em "Entrar com login Alloha"';
+    await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
+    return 'recarreguei a página de login';
+  }
+  await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
+  return 'voltei ao AIR';
+}
+
+/* --login: a pessoa entra no AIR nesta janela; o agente clica no botão azul, acompanha o login e
+   salva a sessão quando a lista de chamados aparece. Registra no log o estado da página a cada passo. */
 async function modoLogin() {
   const { ctx } = await abrirContexto(false);
   const page = ctx.pages()[0] || await ctx.newPage();
-  await page.goto(AIR_URL, { waitUntil: 'domcontentloaded' }).catch(() => {});
-  await page.waitForTimeout(2000);
-  await clicarEntrarAlloha(page);
+  await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
   console.log('Janela aberta. Entre no AIR com o seu login Alloha. O agente percebe quando a lista de chamados aparecer, salva a sessão e fecha a janela sozinho.');
   const t0 = Date.now();
   let ok = false;
-  let volta = 0;
+  let ultimo = '';
   while (Date.now() - t0 < 15 * 60000) {
     await page.waitForTimeout(3000);
-    if (++volta % 4 === 0) await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
     if (await estaLogado(page).catch(() => false)) { ok = true; break; }
+    const acao = await passoLogin(page).catch(e => 'erro: ' + e.message);
+    const linha = (await diagnostico(page)).resumo + ' → ' + acao;
+    if (linha !== ultimo) { console.log('[login]', linha); ultimo = linha; }
   }
   await page.waitForTimeout(2000);
   await ctx.close();
@@ -184,7 +227,10 @@ async function modoLogin() {
 async function aplicarFiltros(page) {
   await page.getByRole('button', { name: /carregar chamados/i }).first().click();
   await page.waitForTimeout(1500);
-  await page.locator('button:has(i.fa-search)').first().click();
+  /* o botão da lupa fica em "is-loading" enquanto a lista carrega: espera ele ficar pronto */
+  const lupa = page.locator('button.is-light:not(.is-loading):has(i.fa-search)').first();
+  await lupa.waitFor({ state: 'visible', timeout: 360000 });
+  await lupa.click();
   await page.waitForTimeout(800);
   /* Situação = TODOS, marcações e desmarcações do prompt (só no formulário de busca) */
   const marcados = await page.evaluate(({ FILA, STATUS_LISTA, REG }) => {
@@ -232,16 +278,18 @@ const ESPERA_LOGIN_MIN = Number(process.env.AIR_ESPERA_LOGIN_MIN || '10');
 async function esperarLoginNoPC(ctx, page) {
   await status({ lastRunStartedAt: new Date().toISOString(), step: 1, state: 'running', errorCode: 'pc_login', stepTxt: 'Login no AIR necessário — entre na janela que abriu no PC principal' });
   const t0 = Date.now();
-  let volta = 0;
+  let ultimo = '';
   while (Date.now() - t0 < ESPERA_LOGIN_MIN * 60000) {
     await page.waitForTimeout(5000);
-    /* a pessoa conclui o login na aba do Alloha: a página principal precisa recarregar para ver a sessão */
-    if (++volta % 3 === 0) await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
     if (await estaLogado(page).catch(() => false)) {
       await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
       await page.waitForTimeout(2000);
       return true;
     }
+    /* a pessoa conclui o login na aba do Alloha; o passo clica de novo se a tela estiver em branco */
+    const acao = await passoLogin(page).catch(e => 'erro: ' + e.message);
+    const linha = (await diagnostico(page)).resumo + ' → ' + acao;
+    if (linha !== ultimo) { console.log('[login]', linha); ultimo = linha; }
   }
   throw Object.assign(new Error(`O login no AIR não foi feito no PC principal em ${ESPERA_LOGIN_MIN} min.`), { code: 'login_required' });
 }
@@ -250,9 +298,10 @@ async function rodada() {
   if (!GH_TOKEN || !GH_REPO) throw Object.assign(new Error('GITHUB_TOKEN/GITHUB_REPO não configurados.'), { code: 'config' });
   const inicio = new Date().toISOString();
   await status({ lastRunStartedAt: inicio, step: 1, stepTxt: 'Abrindo o AIR…', errorCode: '' });
-  let { ctx, downloadDir } = await abrirContexto(!HEADED);
+  let { ctx, downloadDir, cdp } = await abrirContexto(!HEADED);
   try {
-    let page = ctx.pages()[0] || await ctx.newPage();
+    /* no Chrome já aberto, usa a aba do AIR que a pessoa deixou logada */
+    let page = (cdp && ctx.pages().find(p => /air\.sumicity\.net\.br/.test(p.url()))) || ctx.pages()[0] || await ctx.newPage();
     await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 });
     /* espera até 30 s a tela carregar antes de concluir que não há sessão (evita abrir login à toa) */
     const esperarLogin = async (ms) => {
@@ -268,6 +317,7 @@ async function rodada() {
       logado = await esperarLogin(30000);
     }
     if (!logado) {
+      if (cdp) throw Object.assign(new Error('O AIR não está logado no Chrome do agente. Entre no AIR nessa janela e rode de novo.'), { code: 'login_required' });
       /* sem sessão válida: reabre a janela visível no PC principal, clica em "Entrar com login Alloha"
          e espera a pessoa concluir o que o Alloha pedir (senha, código etc.) */
       await ctx.close();
@@ -292,7 +342,8 @@ async function rodada() {
     await status({ lastRunStartedAt: inicio, lastRunConclusion: 'success', state: 'done', step: 4, stepTxt: `${n} chamados atualizados`, chamados: n, errorCode: '', lastError: '', finishedAt: new Date().toISOString() });
     console.log(`AIR: ${n} chamados gravados na sincronização.`);
   } finally {
-    await ctx.close();
+    /* no Chrome do usuário não se fecha o navegador: ele continua aberto e logado */
+    if (!cdp) await ctx.close();
   }
 }
 
@@ -319,8 +370,45 @@ async function gravarNaSincronizacao(csv, n, inicio) {
   }
 }
 
+/* --importar [arquivo]: pega o export feito pelo usuário (ou o mais recente export_chamados*.csv da
+   pasta Downloads) e grava na sincronização, igual à rodada automática. O painel importa sozinho. */
+function acharUltimoExport() {
+  const pasta = process.env.AIR_IMPORT_DIR || path.join(os.homedir(), 'Downloads');
+  const arquivos = fs.readdirSync(pasta)
+    .filter(n => /^export_chamados.*\.csv$/i.test(n))
+    .map(n => ({ n, t: fs.statSync(path.join(pasta, n)).mtimeMs }))
+    .sort((a, b) => b.t - a.t);
+  if (!arquivos.length) throw Object.assign(new Error('Nenhum export_chamados*.csv em ' + pasta), { code: 'vazio' });
+  return path.join(pasta, arquivos[0].n);
+}
+
+async function importarExport(arquivo) {
+  const inicio = new Date().toISOString();
+  const alvo = arquivo || acharUltimoExport();
+  console.log('Importando', alvo);
+  const { csv, n } = csvSomenteColunas(fs.readFileSync(alvo, 'utf8'));
+  if (!n) throw Object.assign(new Error('O arquivo não tem chamados.'), { code: 'vazio' });
+  if (n >= Number(LIMITE_EXPORT)) console.log(`Atenção: ${n} linhas (limite ${LIMITE_EXPORT}). O prompt manda dividir por "Aberto em".`);
+  await status({ lastRunStartedAt: inicio, step: 4, stepTxt: `Gravando ${n} chamados na sincronização…`, errorCode: '' });
+  await gravarNaSincronizacao(csv, n, inicio);
+  await status({ lastRunConclusion: 'success', state: 'done', step: 4, stepTxt: `${n} chamados atualizados`, chamados: n, errorCode: '', lastError: '', finishedAt: new Date().toISOString() });
+  console.log(`AIR: ${n} chamados gravados na sincronização.`);
+}
+
 (async () => {
   if (process.argv.includes('--login')) return modoLogin();
+  const i = process.argv.indexOf('--importar');
+  if (i >= 0) {
+    const arg = process.argv[i + 1];
+    try {
+      await importarExport(arg && !arg.startsWith('--') ? arg : null);
+    } catch (e) {
+      console.log('Erro:', e.message);
+      await status({ lastRunConclusion: 'error', state: 'done', errorCode: e.code || 'erro', lastError: e.message, finishedAt: new Date().toISOString() }).catch(() => {});
+      process.exitCode = 1;
+    }
+    process.exit(process.exitCode || 0);
+  }
   try {
     await rodada();
   } catch (e) {
@@ -328,4 +416,6 @@ async function gravarNaSincronizacao(csv, n, inicio) {
     await status({ lastRunConclusion: 'error', state: 'done', errorCode: e.code || 'erro', lastError: e.message, finishedAt: new Date().toISOString() }).catch(() => {});
     process.exitCode = 1;
   }
+  /* a conexão com o Chrome do usuário mantém o Node vivo: encerra explicitamente ao terminar */
+  process.exit(process.exitCode || 0);
 })();
