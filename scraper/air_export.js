@@ -125,6 +125,31 @@ async function abrirContexto(headless) {
   return { ctx, downloadDir };
 }
 
+/* Na página de login do AIR, clica no botão azul "Entrar com login Alloha" (não preenche nada).
+   Se o Alloha reconhecer a sessão da própria conta, o acesso segue sozinho; se pedir senha ou
+   código, o agente não entra: a janela fica aberta para a pessoa concluir. */
+async function clicarEntrarAlloha(page) {
+  const botao = page.getByRole('button', { name: /entrar com login alloha/i }).first()
+    .or(page.getByRole('link', { name: /entrar com login alloha/i }).first());
+  if (!(await botao.isVisible().catch(() => false))) return false;
+  /* o botão abre uma nova aba com o login do Alloha: acompanha essa aba até voltar para o AIR
+     (se pedir senha/código, ela fica aberta para a pessoa concluir; o agente não preenche nada) */
+  const novaAba = page.context().waitForEvent('page', { timeout: 15000 }).catch(() => null);
+  await botao.click().catch(() => {});
+  const popup = await novaAba;
+  if (popup) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < 60000 && !popup.isClosed()) {
+      const u = popup.url();
+      if (/air\.sumicity\.net\.br/.test(u) && !/\/login/.test(u)) break;
+      await popup.waitForTimeout(2000).catch(() => {});
+    }
+  }
+  /* a sessão vale para o contexto inteiro: recarrega a página principal para pegar o login */
+  await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
+  return true;
+}
+
 /* Só conta como logado quando a tela de chamados aparece de fato. Página vazia ou de permissões
    (rota #/permissoes) NÃO é login: antes isso fechava o --login com uma sessão inválida. */
 async function estaLogado(page) {
@@ -139,11 +164,15 @@ async function modoLogin() {
   const { ctx } = await abrirContexto(false);
   const page = ctx.pages()[0] || await ctx.newPage();
   await page.goto(AIR_URL, { waitUntil: 'domcontentloaded' }).catch(() => {});
+  await page.waitForTimeout(2000);
+  await clicarEntrarAlloha(page);
   console.log('Janela aberta. Entre no AIR com o seu login Alloha. O agente percebe quando a lista de chamados aparecer, salva a sessão e fecha a janela sozinho.');
   const t0 = Date.now();
   let ok = false;
+  let volta = 0;
   while (Date.now() - t0 < 15 * 60000) {
     await page.waitForTimeout(3000);
+    if (++volta % 4 === 0) await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
     if (await estaLogado(page).catch(() => false)) { ok = true; break; }
   }
   await page.waitForTimeout(2000);
@@ -203,8 +232,11 @@ const ESPERA_LOGIN_MIN = Number(process.env.AIR_ESPERA_LOGIN_MIN || '10');
 async function esperarLoginNoPC(ctx, page) {
   await status({ lastRunStartedAt: new Date().toISOString(), step: 1, state: 'running', errorCode: 'pc_login', stepTxt: 'Login no AIR necessário — entre na janela que abriu no PC principal' });
   const t0 = Date.now();
+  let volta = 0;
   while (Date.now() - t0 < ESPERA_LOGIN_MIN * 60000) {
     await page.waitForTimeout(5000);
+    /* a pessoa conclui o login na aba do Alloha: a página principal precisa recarregar para ver a sessão */
+    if (++volta % 3 === 0) await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
     if (await estaLogado(page).catch(() => false)) {
       await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
       await page.waitForTimeout(2000);
@@ -223,18 +255,27 @@ async function rodada() {
     let page = ctx.pages()[0] || await ctx.newPage();
     await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 });
     /* espera até 30 s a tela carregar antes de concluir que não há sessão (evita abrir login à toa) */
-    let logado = false;
-    for (let i = 0; i < 15 && !logado; i++) {
-      await page.waitForTimeout(2000);
-      logado = await estaLogado(page).catch(() => false);
+    const esperarLogin = async (ms) => {
+      for (let t = 0; t < ms / 2000; t++) {
+        if (await estaLogado(page).catch(() => false)) return true;
+        await page.waitForTimeout(2000);
+      }
+      return false;
+    };
+    let logado = await esperarLogin(30000);
+    if (!logado && await clicarEntrarAlloha(page)) {
+      /* clicou em "Entrar com login Alloha": se a conta já estiver reconhecida, o acesso segue sozinho */
+      logado = await esperarLogin(30000);
     }
     if (!logado) {
-      /* sem sessão: reabre a janela visível no PC principal e espera a pessoa entrar */
+      /* sem sessão válida: reabre a janela visível no PC principal, clica em "Entrar com login Alloha"
+         e espera a pessoa concluir o que o Alloha pedir (senha, código etc.) */
       await ctx.close();
       ({ ctx, downloadDir } = await abrirContexto(false));
       page = ctx.pages()[0] || await ctx.newPage();
       await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 });
       await page.waitForTimeout(2000);
+      await clicarEntrarAlloha(page);
       await esperarLoginNoPC(ctx, page);
       await status({ lastRunStartedAt: inicio, step: 2, state: 'running', errorCode: '', stepTxt: 'Login feito — aplicando os filtros…' });
     }
