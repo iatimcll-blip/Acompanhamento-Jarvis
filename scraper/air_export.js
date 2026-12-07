@@ -222,8 +222,13 @@ async function rodada() {
   try {
     let page = ctx.pages()[0] || await ctx.newPage();
     await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 });
-    await page.waitForTimeout(3000);
-    if (!(await estaLogado(page))) {
+    /* espera até 30 s a tela carregar antes de concluir que não há sessão (evita abrir login à toa) */
+    let logado = false;
+    for (let i = 0; i < 15 && !logado; i++) {
+      await page.waitForTimeout(2000);
+      logado = await estaLogado(page).catch(() => false);
+    }
+    if (!logado) {
       /* sem sessão: reabre a janela visível no PC principal e espera a pessoa entrar */
       await ctx.close();
       ({ ctx, downloadDir } = await abrirContexto(false));
