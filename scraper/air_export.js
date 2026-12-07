@@ -26,7 +26,6 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const zlib = require('zlib');
-const readline = require('readline');
 
 const AIR_URL = 'https://air.sumicity.net.br/logistica/';
 const PROFILE_DIR = process.env.AIR_PROFILE_DIR || path.join(os.homedir(), 'JarvisAir', 'perfil');
@@ -137,13 +136,16 @@ async function modoLogin() {
   const { ctx } = await abrirContexto(false);
   const page = ctx.pages()[0] || await ctx.newPage();
   await page.goto(AIR_URL, { waitUntil: 'domcontentloaded' }).catch(() => {});
-  console.log('Janela aberta. Entre no AIR com o seu login Alloha. Quando a lista de chamados aparecer, volte aqui e pressione Enter.');
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  await new Promise(r => rl.question('', () => r()));
-  rl.close();
-  const ok = await estaLogado(page).catch(() => false);
+  console.log('Janela aberta. Entre no AIR com o seu login Alloha. O agente percebe quando a lista de chamados aparecer, salva a sessão e fecha a janela sozinho.');
+  const t0 = Date.now();
+  let ok = false;
+  while (Date.now() - t0 < 15 * 60000) {
+    await page.waitForTimeout(3000);
+    if (await estaLogado(page).catch(() => false)) { ok = true; break; }
+  }
+  await page.waitForTimeout(2000);
   await ctx.close();
-  console.log(ok ? 'Sessão salva no perfil do agente.' : 'Atenção: não parece logado. Rode --login de novo.');
+  console.log(ok ? 'Sessão salva no perfil do agente.' : 'Não foi detectado login em 15 min. Rode --login de novo.');
 }
 
 /* ---------- Filtros e exportação (mesmos passos testados no AIR) ---------- */
