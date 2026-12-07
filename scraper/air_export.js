@@ -125,10 +125,13 @@ async function abrirContexto(headless) {
   return { ctx, downloadDir };
 }
 
+/* Só conta como logado quando a tela de chamados aparece de fato. Página vazia ou de permissões
+   (rota #/permissoes) NÃO é login: antes isso fechava o --login com uma sessão inválida. */
 async function estaLogado(page) {
   if (/\/login/.test(page.url())) return false;
   const txt = await page.evaluate(() => document.body.innerText || '');
-  return !/Entrar com login Alloha/.test(txt);
+  if (/Entrar com login Alloha|Autentique-se/.test(txt)) return false;
+  return /Carregar Chamados|Carregar Resumo|Ver todos/.test(txt);
 }
 
 /* --login: a pessoa entra no AIR nesta janela; o agente só espera e guarda a sessão. */
