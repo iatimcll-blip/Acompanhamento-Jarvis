@@ -1,0 +1,36 @@
+name: AIR Chamados Sync
+
+# Botão "AIR" do painel B2B Open (AIR): exporta a base de chamados do AIR (Alloha) com os
+# filtros do prompt e entrega ao painel pela sincronização (data/sync-state.json).
+# - Roda no PC principal (runner self-hosted "jarvis"), onde fica a sessão do AIR salva no
+#   perfil do agente. Nenhuma senha vai para o repositório nem para os secrets.
+# - Quem faz o login no AIR é você, uma vez, pelo comando: node air_export.js --login
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  exportar:
+    runs-on: [self-hosted, jarvis]
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell -ExecutionPolicy Bypass -Command "& '{0}'"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install dependencies
+        working-directory: scraper
+        run: npm install
+      - name: Exportar do AIR e gravar na sincronização
+        working-directory: scraper
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPO: ${{ github.repository }}
+          GITHUB_BRANCH: main
+          TZ: America/Sao_Paulo
+        run: node air_export.js

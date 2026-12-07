@@ -242,6 +242,35 @@ export default {
         return json({ ok: false, error: e.message || 'Erro desconhecido.' }, 500, env);
       }
     }
+    /* Botão "AIR" do painel B2B Open (AIR): dispara o agente que exporta a base do AIR
+       (.github/workflows/air-sync.yml) e lê o andamento (data/air-runner-status.json). */
+    if (payload.action === 'air_status') {
+      try {
+        const url = `${GH_API}/repos/${env.GH_OWNER}/${env.GH_REPO}/contents/data/air-runner-status.json?ref=${env.GH_BRANCH}`;
+        const r = await fetch(url, { headers: ghHeaders(env, { Accept: 'application/vnd.github.raw+json' }) });
+        if (r.status === 404) return json({ ok: true, status: null }, 200, env);
+        if (!r.ok) return json({ ok: false, error: 'HTTP ' + r.status }, 502, env);
+        return json({ ok: true, status: JSON.parse(await r.text()) }, 200, env);
+      } catch (e) {
+        return json({ ok: false, error: e.message || 'Erro desconhecido.' }, 500, env);
+      }
+    }
+    if (payload.action === 'air_dispatch') {
+      try {
+        const wf = env.AIR_WORKFLOW_FILE || 'air-sync.yml';
+        const base = `${GH_API}/repos/${env.GH_OWNER}/${env.GH_REPO}/actions/workflows/${wf}/runs?per_page=5`;
+        const r = await fetch(base, { headers: ghHeaders(env) });
+        if (r.ok) {
+          const d = await r.json();
+          const ativa = (d.workflow_runs || []).find(x => x.status === 'queued' || x.status === 'in_progress' || x.status === 'waiting' || x.status === 'pending');
+          if (ativa) return json({ ok: true, alreadyRunning: true, startedAt: ativa.created_at }, 200, env);
+        }
+        await dispatchWorkflow(env, wf);
+        return json({ ok: true }, 200, env);
+      } catch (e) {
+        return json({ ok: false, error: e.message || 'Erro desconhecido.' }, 500, env);
+      }
+    }
     if (payload.action === 'sync_put') {
       try {
         await putSyncState(env, payload.sha || null, payload.content);
