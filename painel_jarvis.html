@@ -21171,7 +21171,7 @@ function finishAirUpload(fname,opts){
 /* Lê um ou mais arquivos (CSV ou XLSX) e junta as linhas. Várias partes da mesma exportação entram juntas. */
 document.addEventListener('change',e=>{if(e.target&&e.target.id==='file-air'){airAnexarArquivos(e.target.files);e.target.value='';}});
 /* Botão "AIR": dispara o agente que exporta os chamados do AIR (workflow air-sync.yml) e acompanha. */
-let _airRodando=false;
+let _airRodando=false,_airAvisouLogin=false;
 function airBotoes(txt,rodando,titulo,cor){
   document.querySelectorAll('.air-bi-run').forEach(b=>{
     const s=b.querySelector('.air-bi-txt');if(s)s.textContent=txt;
@@ -21184,7 +21184,7 @@ function airBotoes(txt,rodando,titulo,cor){
 async function airAtualizarPainel(){
   if(!currentUser||currentUser.isGuest||normRole(currentUser.role)!=='admin'){_ghToast('Só o Admin pode atualizar a base do AIR.','var(--orange)',5000);return;}
   if(_airRodando)return;
-  _airRodando=true;airBotoes('AIR · iniciando…',true);
+  _airRodando=true;_airAvisouLogin=false;airBotoes('AIR · iniciando…',true);
   const t0=Date.now();
   try{
     const post=async body=>{
@@ -21201,6 +21201,10 @@ async function airAtualizarPainel(){
       const s=(await post({action:'air_status'})).status||null;
       const comecou=!!(s&&s.lastRunStartedAt&&s.lastRunStartedAt>=ini);
       if(!comecou){airBotoes('AIR · na fila…',true,'Aguardando o agente no PC principal');continue;}
+      if(s.state==='running'&&s.errorCode==='pc_login'){
+        if(!_airAvisouLogin){_airAvisouLogin=true;_ghToast('AIR pediu login: a janela de login abriu no PC principal. Entre na conta por lá — a atualização continua sozinha.','var(--blue)',14000);}
+        airBotoes('AIR · login no PC…',true,s.stepTxt||'');continue;
+      }
       if(s.state==='running'){airBotoes('AIR · '+(s.stepTxt||'rodando…'),true,s.stepTxt||'');continue;}
       if(s.lastRunConclusion==='error')throw new Error(s.lastError||'erro no agente');
       await restoreGhState();

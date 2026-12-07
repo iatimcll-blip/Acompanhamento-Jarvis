@@ -192,16 +192,42 @@ async function exportarCsv(page, downloadDir) {
 }
 
 /* ---------- Rodada ---------- */
+/* Mesmo padrão do BI: sem sessão, a janela de login abre no PC principal e a rodada espera a pessoa
+   entrar (login e Authenticator/código são feitos por ela, na janela). O agente não digita nada. */
+const ESPERA_LOGIN_MIN = Number(process.env.AIR_ESPERA_LOGIN_MIN || '10');
+async function esperarLoginNoPC(ctx, page) {
+  await status({ lastRunStartedAt: new Date().toISOString(), step: 1, state: 'running', errorCode: 'pc_login', stepTxt: 'Login no AIR necessário — entre na janela que abriu no PC principal' });
+  const t0 = Date.now();
+  while (Date.now() - t0 < ESPERA_LOGIN_MIN * 60000) {
+    await page.waitForTimeout(5000);
+    if (await estaLogado(page).catch(() => false)) {
+      await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
+      await page.waitForTimeout(2000);
+      return true;
+    }
+  }
+  throw Object.assign(new Error(`O login no AIR não foi feito no PC principal em ${ESPERA_LOGIN_MIN} min.`), { code: 'login_required' });
+}
+
 async function rodada() {
   if (!GH_TOKEN || !GH_REPO) throw Object.assign(new Error('GITHUB_TOKEN/GITHUB_REPO não configurados.'), { code: 'config' });
   const inicio = new Date().toISOString();
   await status({ lastRunStartedAt: inicio, step: 1, stepTxt: 'Abrindo o AIR…', errorCode: '' });
-  const { ctx, downloadDir } = await abrirContexto(!HEADED);
+  let { ctx, downloadDir } = await abrirContexto(!HEADED);
   try {
-    const page = ctx.pages()[0] || await ctx.newPage();
+    let page = ctx.pages()[0] || await ctx.newPage();
     await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 });
     await page.waitForTimeout(3000);
-    if (!(await estaLogado(page))) throw Object.assign(new Error('Sessão do AIR expirada. No PC, rode: node air_export.js --login'), { code: 'login_required' });
+    if (!(await estaLogado(page))) {
+      /* sem sessão: reabre a janela visível no PC principal e espera a pessoa entrar */
+      await ctx.close();
+      ({ ctx, downloadDir } = await abrirContexto(false));
+      page = ctx.pages()[0] || await ctx.newPage();
+      await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 });
+      await page.waitForTimeout(2000);
+      await esperarLoginNoPC(ctx, page);
+      await status({ lastRunStartedAt: inicio, step: 2, state: 'running', errorCode: '', stepTxt: 'Login feito — aplicando os filtros…' });
+    }
     await status({ lastRunStartedAt: inicio, step: 2, stepTxt: 'Aplicando os filtros do prompt…' });
     await aplicarFiltros(page);
     await status({ lastRunStartedAt: inicio, step: 3, stepTxt: 'Exportando os chamados…' });
