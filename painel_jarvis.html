@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-08T17:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-08T18:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -16511,6 +16511,16 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
     </div>
   </div>
 </div>
+<style>#tb-air .ab-card{cursor:pointer}</style>
+<div class="modal-overlay" id="modal-air-detalhe" style="display:none" onclick="if(event.target===this)this.style.display='none'">
+  <div class="modal-box" style="max-width:640px;max-height:90vh;display:flex;flex-direction:column">
+    <div class="modal-hd">
+      <span class="modal-title"><i class="ti ti-file-info"></i> <span id="air-detalhe-titulo">Chamado</span></span>
+      <button class="modal-close" onclick="document.getElementById('modal-air-detalhe').style.display='none'"><i class="ti ti-x"></i></button>
+    </div>
+    <div class="modal-body" id="air-detalhe-body" style="font-size:13px;line-height:1.45;overflow:auto"></div>
+  </div>
+</div>
 <div class="modal-overlay" id="modal-sla-regras" style="display:none" onclick="if(event.target===this)document.getElementById('modal-sla-regras').style.display='none'">
   <div class="modal-box" style="max-width:620px">
     <div class="modal-hd">
@@ -21165,6 +21175,7 @@ function procAir(rows,fname,opts){
       substatus,link:'',openedAt,originalSlaH:0,sheetSlaH:0,slaBaseAt:new Date().toISOString(),
       tempoClienteH:0,tempoSuporteH:0,dynamicSheetSla:false,slaLimitH:0,pausedBusinessH:0,pauseStart:null,mop};
     item.statusAir=_airValor(m,'STATUS');
+    item.extra={};AIR_EXTRAS.forEach(c=>{const v=_airValor(m,c);if(v)item.extra[c]=v;});
     const antes=_airAntes.get(protocolo),fixado=!!antes&&_hasManualSub(protocolo);
     if(fixado)item.substatus=antes.substatus;
     const pausas=fixado||m.PAUSAS===undefined?((antes&&antes.pausas)||_airValor(m,'PAUSAS')):_airValor(m,'PAUSAS');
@@ -21189,6 +21200,32 @@ function airImportarCsvDeSync(csv,at){
     if(typeof _ghToast==='function')_ghToast('Não consegui importar a base do AIR: '+err.message,'var(--red)',7000);
   }
 }
+/* Janela com os dados do chamado (clique no card do AIR). Colunas extras: lista fechada, a mesma de
+   COLUNAS_EXTRAS em scraper/air_export.js. CNPJ, telefones e IP da OLT NÃO entram (o estado é sincronizado). */
+const AIR_EXTRAS=['unidade','prioridade','classificacao_abertura','atribuido','responsavel_projeto','data_agendamento','data_confirmacao_agendamento','data_transferencia','data_encerramento','os','numero_os','status_os','status_contrato','identificador','tv','placa','pon'];
+function airAbrirDetalhe(rowKey){
+  const d=dAir.find(x=>String(x.rowKey)===String(rowKey));if(!d)return;
+  const x=d.extra||{},ann=abAnnotations[d.id]||{},quando=v=>v?now2(v):'';
+  const linha=(r,v)=>`<span style="color:var(--tx3);font-weight:600">${r}</span><span style="color:var(--tx);word-break:break-word;white-space:pre-wrap">${eh(String(v||'').trim()&&v!=='-'?String(v):'—')}</span>`;
+  const secao=(t,l)=>`<div style="font-weight:700;color:var(--blue);margin:12px 0 6px;border-bottom:1px solid rgba(128,128,128,.25);padding-bottom:3px">${t}</div><div style="display:grid;grid-template-columns:minmax(120px,190px) 1fr;gap:5px 12px">${l.map(([r,v])=>linha(r,v)).join('')}</div>`;
+  const pausas=airLerPausas(d.pausas).map(([i,f])=>now2(i)+' até '+(f?now2(f):'agora')).join('\n');
+  document.getElementById('air-detalhe-titulo').textContent='Chamado '+d.id;
+  document.getElementById('air-detalhe-body').innerHTML=
+    secao('Cliente e local',[['Contrato - Cliente',d.cliente],['Logradouro',repairPtBR(d.logradouro)],['Bairro',d.bairro],['Cidade/UF',[d.cidade,d.uf].filter(Boolean).join('/')],['Unidade',x.unidade],['MOP/EPS',d.mop]])+
+    secao('Chamado',[['Protocolo',d.protocolo],['Aberto em',d.openedAt?now2(d.openedAt):''],['Status no AIR',d.statusAir],['Substatus no painel',d.substatus],['Fila',d.fila],['Classificação',d.classificacao],['Classificação de abertura',x.classificacao_abertura],['Prioridade',x.prioridade],['Atribuído',x.atribuido],['Responsável do projeto',x.responsavel_projeto]])+
+    secao('SLA',[['Tempo contado',fd(computeSlaHours(d))],['Situação',airPausado(d)?'Congelado':'Contando'],['Pausas',pausas]])+
+    secao('Agendamento e OS',[['Agendamento',x.data_agendamento],['Confirmação',x.data_confirmacao_agendamento],['Transferência',x.data_transferencia],['Encerramento',x.data_encerramento],['OS',x.os],['Número da OS',x.numero_os],['Status da OS',x.status_os]])+
+    secao('Contrato e rede',[['Status do contrato',x.status_contrato],['Identificador',x.identificador],['TV',x.tv],['Placa',x.placa],['PON',x.pon]])+
+    secao('Anotações do painel',[['Responsável',ann.prof],['Anotações',ann.obs]]);
+  document.getElementById('modal-air-detalhe').style.display='flex';
+}
+document.addEventListener('click',e=>{
+  const card=e.target.closest&&e.target.closest('#tb-air .ab-card');if(!card)return;
+  /* controles do card (substatus, responsável, anotações, links) continuam fazendo só o que já faziam */
+  const ctl=e.target.closest('a,button,select,input,textarea,label,[onclick],[contenteditable="true"]');
+  if((ctl&&card.contains(ctl))||String(window.getSelection()))return;
+  airAbrirDetalhe(card.dataset.rowkey);
+});
 /* "Atualizada em" é a data da BASE (botão Atualizar ou anexo manual), nunca a hora em que a página foi aberta */
 function airRotuloAtualizacao(){const ts=document.getElementById('ts-air-panel');if(ts&&lastAirBaseAt)ts.textContent='Atualizada em '+now2(lastAirBaseAt);}
 function finishAirUpload(fname,opts){

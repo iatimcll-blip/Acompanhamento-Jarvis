@@ -108,6 +108,10 @@ function lerCsv(texto) {
   return linhas.filter(l => l.length > 1 || (l[0] || '').trim() !== '');
 }
 
+/* Colunas só para a janela de detalhes do chamado (mesma lista de AIR_EXTRAS no painel). Opcionais: se o AIR
+   não trouxer alguma, segue sem ela. CNPJ, telefones e IP da OLT ficam de fora de propósito. */
+const COLUNAS_EXTRAS = ['unidade', 'prioridade', 'classificacao_abertura', 'atribuido', 'responsavel_projeto', 'data_agendamento', 'data_confirmacao_agendamento', 'data_transferencia', 'data_encerramento', 'os', 'numero_os', 'status_os', 'status_contrato', 'identificador', 'tv', 'placa', 'pon'];
+
 function csvSomenteColunas(textoOriginal) {
   const linhas = lerCsv(textoOriginal);
   if (!linhas.length) return { csv: '', n: 0 };
@@ -124,8 +128,10 @@ function csvSomenteColunas(textoOriginal) {
   const ufIdx = idx[COLUNAS.indexOf('uf')];
   const dentro = l => { const uf = (l[ufIdx] || '').trim().toUpperCase(); return !uf || UFS_CLUSTER.includes(uf); };
   const validas = comProtocolo.filter(dentro);
-  const corpo = validas.map(l => idx.map(i => q(l[i] || '')).join(','));
-  return { csv: [COLUNAS.map(q).join(','), ...corpo].join('\n') + '\n', n: corpo.length, descartados: todas.length - comProtocolo.length, foraClusters: comProtocolo.length - validas.length };
+  const extras = COLUNAS_EXTRAS.filter(c => cab.includes(c));
+  const saida = [...idx, ...extras.map(c => cab.indexOf(c))];
+  const corpo = validas.map(l => saida.map(i => q(l[i] || '')).join(','));
+  return { csv: [[...COLUNAS, ...extras].map(q).join(','), ...corpo].join('\n') + '\n', n: corpo.length, descartados: todas.length - comProtocolo.length, foraClusters: comProtocolo.length - validas.length };
 }
 
 /* ---------- Sessão do AIR ---------- */
