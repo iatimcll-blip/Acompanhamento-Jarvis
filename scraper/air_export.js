@@ -41,8 +41,7 @@ const LIMITE_EXPORT = '5000';
 const COLUNAS = ['protocolo', 'data_abertura', 'hora_abertura', 'classificacao', 'status', 'fila', 'uf', 'cidade', 'contrato', 'cliente', 'logradouro', 'bairro'];
 
 /* Filtros do prompt (Prompt-AIR_B2B.txt). */
-const FILA = ['CMO - REPARO B2B', 'CMO - REPARO CORRETIVO B2B', 'REPARO SWAP PROPRIO', 'REPARO SWAP TERCEIROS', 'REDE EXTERNA B2B', 'COP REDE B2B', 'CLIENTE B2B', 'O&M - MANUTENÇÃO DE REDE B2B', 'O&M - FALHA MASSIVA DE REDE B2B'];
-const STATUS_LISTA = ['ABERTO', 'Aguardando Cliente', 'Atualizado pelo BDesk', 'Cancelado', 'Concluído', 'EM ABERTO | EM TRATATIVA', 'EM ABERTO | PENDENTE TRATATIVA', 'EM ESPERA / AGUARDA CRONOGRAMA CLIENTE', 'EM ESPERA | AGUARDANDO LIBERAÇÃO DE ACESSO', 'EM ESPERA | CLIENTE - AGENDA', 'EM ESPERA | CLIENTE - INFRAESTRUTURA', 'EM ESPERA | CLIENTE - VALIDAÇÃO', 'EM ESPERA | CLIENTE AUSENTE', 'EM ESPERA | PARCEIRO ACIONADO', 'EM ESPERA | PENDENCIA FINANCEIRA', 'EM ESPERA | PENDENTE AGENDAMENTO', 'EM ESPERA | PENDENTE CLIENTE', 'EM ESPERA | PENDENTE TERCEIROS', 'EM ESPERA | PENDENTE VALIDAÇÃO', 'EM PROGRESSO', 'EM PROGRESSO | AGENDADO', 'EM PROGRESSO | AGENDAMENTO PARCEIRO', 'EM PROGRESSO | ANALISAR RESPOSTA', 'EM PROGRESSO | EM VALIDACAO'];
+const FILA = ['CMO - REPARO B2B', 'CMO - REPARO CORRETIVO B2B'];
 const REGIONAIS_MARCAR = ['NORDESTE', 'R4', 'R5', 'R6', 'R7'];
 
 /* ---------- GitHub (mesma API que o agente do BI usa) ---------- */
@@ -115,8 +114,11 @@ function csvSomenteColunas(textoOriginal) {
   const faltando = COLUNAS.filter((c, i) => idx[i] < 0);
   if (faltando.length) throw Object.assign(new Error('Colunas ausentes no export do AIR: ' + faltando.join(', ')), { code: 'colunas' });
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const corpo = linhas.slice(1).filter(l => (l[idx[0]] || '').trim() !== '').map(l => idx.map(i => q(l[i] || '')).join(','));
-  return { csv: [COLUNAS.map(q).join(','), ...corpo].join('\n') + '\n', n: corpo.length };
+  const todas = linhas.slice(1);
+  const validas = todas.filter(l => (l[idx[0]] || '').trim() !== '');
+  const corpo = validas.map(l => idx.map(i => q(l[i] || '')).join(','));
+  /* chamados sem protocolo não entram na base: contados como "com erro" */
+  return { csv: [COLUNAS.map(q).join(','), ...corpo].join('\n') + '\n', n: corpo.length, descartados: todas.length - validas.length };
 }
 
 /* ---------- Sessão do AIR ---------- */
@@ -227,42 +229,47 @@ async function modoLogin() {
 }
 
 /* ---------- Filtros e exportação (mesmos passos testados no AIR) ---------- */
+/* Filtros do roteiro confirmado: Situação Aberto; Fila só CMO - REPARO B2B e CMO - REPARO CORRETIVO B2B;
+   todos os status; regionais NORDESTE e R4–R7; "Aberto em" sem data.
+   A lupa abre o formulário direto: não clica em "Carregar Chamados", que travava a tela. */
 async function aplicarFiltros(page) {
-  await page.getByRole('button', { name: /carregar chamados/i }).first().click();
-  await page.waitForTimeout(1500);
-  /* o botão da lupa fica em "is-loading" enquanto a lista carrega: espera ele ficar pronto */
-  const lupa = page.locator('button.is-light:not(.is-loading):has(i.fa-search)').first();
-  await lupa.waitFor({ state: 'visible', timeout: 360000 });
+  const lupa = page.locator('button:has(i.fa-search) >> visible=true').first();
+  await lupa.waitFor({ state: 'visible', timeout: 60000 });
   await lupa.click();
-  await page.waitForTimeout(800);
-  /* Situação = TODOS, marcações e desmarcações do prompt (só no formulário de busca) */
-  const marcados = await page.evaluate(({ FILA, STATUS_LISTA, REG }) => {
+  await page.waitForTimeout(1200);
+  const r = await page.evaluate(({ FILA, REG }) => {
     const norm = s => s.replace(/\s+/g, ' ').trim().toUpperCase();
     const lab = c => { const l = c.closest('label') || (c.id && document.querySelector('label[for="' + c.id + '"]')) || c.parentElement; return l ? norm(l.textContent) : ''; };
-    const radios = [...document.querySelectorAll('input[type=radio]')];
-    const todos = radios.find(r => norm((r.closest('label') || r.parentElement || {}).textContent || '') === 'TODOS');
-    if (todos && !todos.checked) todos.click();
-    const cbs = [...document.querySelectorAll('input[type=checkbox]')];
-    const fila = FILA.map(norm), status = STATUS_LISTA.map(norm);
-    const aI = cbs.findIndex(c => lab(c) === 'ABERTO');
-    const zI = cbs.findIndex(c => lab(c) === 'EM PROGRESSO | EM VALIDACAO');
-    const manter = new Set();
-    cbs.forEach((c, i) => {
-      const t = lab(c);
-      if (fila.includes(t)) manter.add(c);
-      else if (i >= aI && i <= zI && status.includes(t)) manter.add(c);
-      else if (REG.some(g => t === g || t.startsWith(g + ' '))) manter.add(c);
+    /* o botão "Aberto" da Situação já vem selecionado no AIR (roteiro); aqui só confirma que existe */
+    const aberto = [...document.querySelectorAll('button')].some(b => b.offsetParent !== null && norm(b.innerText || '') === 'ABERTO');
+    const vis = [...document.querySelectorAll('input[type=checkbox]')].filter(c => c.offsetParent !== null);
+    const labs = vis.map(lab);
+    const fila = FILA.map(norm), reg = REG.map(norm);
+    /* grupo "Status" = do primeiro "TODOS OS STATUS" até o próximo (o de "Status Contrato") */
+    const i1 = labs.indexOf('TODOS OS STATUS');
+    const i2 = labs.indexOf('TODOS OS STATUS', i1 + 1);
+    const grupoStatus = i1 >= 0 ? new Set(vis.slice(i1, i2 > 0 ? i2 : i1 + 26)) : new Set();
+    vis.forEach((c, i) => {
+      const want = grupoStatus.has(c) || fila.includes(labs[i]) || reg.includes(labs[i]);
+      if (want !== c.checked) c.click();
     });
-    cbs.forEach(c => { if (manter.has(c) !== c.checked) c.click(); });
-    return { mantidos: manter.size, esperado: FILA.length + STATUS_LISTA.length + REG.length };
-  }, { FILA, STATUS_LISTA, REG: REGIONAIS_MARCAR });
-  if (marcados.mantidos !== marcados.esperado) throw Object.assign(new Error(`Filtros: ${marcados.mantidos} de ${marcados.esperado} itens encontrados`), { code: 'filtros' });
+    const marcadosFila = vis.filter((c, i) => fila.includes(labs[i]) && c.checked).length;
+    const marcadosReg = vis.filter((c, i) => reg.includes(labs[i]) && c.checked).length;
+    const marcadosStatus = [...grupoStatus].filter(c => c.checked).length;
+    return { aberto, marcadosFila, marcadosReg, marcadosStatus };
+  }, { FILA, REG: REGIONAIS_MARCAR });
+  if (!r.aberto) throw Object.assign(new Error('Situação "Aberto" não está selecionada'), { code: 'filtros' });
+  if (r.marcadosFila !== FILA.length) throw Object.assign(new Error(`Fila: ${r.marcadosFila} de ${FILA.length} marcadas`), { code: 'filtros' });
+  if (r.marcadosReg !== REGIONAIS_MARCAR.length) throw Object.assign(new Error(`Regionais: ${r.marcadosReg} de ${REGIONAIS_MARCAR.length} marcadas`), { code: 'filtros' });
+  if (r.marcadosStatus < 20) throw Object.assign(new Error(`Status: ${r.marcadosStatus} marcados (esperado: todos)`), { code: 'filtros' });
   await page.getByRole('button', { name: /^filtrar$/i }).first().click();
-  await page.waitForTimeout(2500);
+  /* espera a lista carregar por completo (o botão de exportar volta ao normal) */
+  await page.locator('button:not(.is-loading):has(i.fa-table) >> visible=true').first().waitFor({ state: 'visible', timeout: 360000 });
+  await page.waitForTimeout(1500);
 }
 
 async function exportarCsv(page, downloadDir) {
-  await page.locator('button:has(i.fa-table)').first().click();
+  await page.locator('button:not(.is-loading):has(i.fa-table) >> visible=true').first().click({ timeout: 60000 });
   await page.waitForTimeout(800);
   await page.locator('#quantidadeExport').selectOption(LIMITE_EXPORT);
   const [download] = await Promise.all([
@@ -332,17 +339,32 @@ async function rodada() {
       await esperarLoginNoPC(ctx, page);
       await status({ lastRunStartedAt: inicio, step: 2, state: 'running', errorCode: '', stepTxt: 'Login feito — aplicando os filtros…' });
     }
-    await status({ lastRunStartedAt: inicio, step: 2, stepTxt: 'Aplicando os filtros do prompt…' });
-    await aplicarFiltros(page);
-    await status({ lastRunStartedAt: inicio, step: 3, stepTxt: 'Exportando os chamados…' });
-    const arquivo = await exportarCsv(page, downloadDir);
+    /* até 2 tentativas: se a tela travar ou o export falhar, recarrega o AIR e tenta de novo */
+    let arquivo = null;
+    let ultimoErro = null;
+    for (let t = 1; t <= 2 && !arquivo; t++) {
+      try {
+        await status({ lastRunStartedAt: inicio, step: 2, stepTxt: `Aplicando os filtros (tentativa ${t} de 2)…` });
+        await aplicarFiltros(page);
+        await status({ lastRunStartedAt: inicio, step: 3, stepTxt: `Exportando os chamados (tentativa ${t} de 2)…` });
+        arquivo = await exportarCsv(page, downloadDir);
+      } catch (e) {
+        ultimoErro = e;
+        console.log(`Tentativa ${t} falhou: ${e.message.split('\n')[0]}`);
+        if (t < 2) {
+          await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
+          await page.waitForTimeout(3000);
+        }
+      }
+    }
+    if (!arquivo) throw Object.assign(new Error(`Não foi possível exportar após 2 tentativas: ${ultimoErro.message.split('\n')[0]}`), { code: 'travou' });
     const bruto = fs.readFileSync(arquivo, 'utf8');
-    const { csv, n } = csvSomenteColunas(bruto);
+    const { csv, n, descartados } = csvSomenteColunas(bruto);
     fs.unlinkSync(arquivo);
     if (!n) throw Object.assign(new Error('O export do AIR veio sem chamados.'), { code: 'vazio' });
     await status({ lastRunStartedAt: inicio, step: 4, stepTxt: `Gravando ${n} chamados na sincronização…` });
     await gravarNaSincronizacao(csv, n, inicio);
-    await status({ lastRunStartedAt: inicio, lastRunConclusion: 'success', state: 'done', step: 4, stepTxt: `${n} chamados atualizados`, chamados: n, errorCode: '', lastError: '', finishedAt: new Date().toISOString() });
+    await status({ lastRunStartedAt: inicio, lastRunConclusion: 'success', state: 'done', step: 4, stepTxt: `${n} chamados atualizados${descartados ? `, ${descartados} com erro` : ''}`, chamados: n, chamadosComErro: descartados, errorCode: '', lastError: '', finishedAt: new Date().toISOString() });
     console.log(`AIR: ${n} chamados gravados na sincronização.`);
   } finally {
     /* no Chrome do usuário não se fecha o navegador: ele continua aberto e logado */
@@ -389,8 +411,9 @@ async function importarExport(arquivo) {
   const inicio = new Date().toISOString();
   const alvo = arquivo || acharUltimoExport();
   console.log('Importando', alvo);
-  const { csv, n } = csvSomenteColunas(fs.readFileSync(alvo, 'utf8'));
+  const { csv, n, descartados } = csvSomenteColunas(fs.readFileSync(alvo, 'utf8'));
   if (!n) throw Object.assign(new Error('O arquivo não tem chamados.'), { code: 'vazio' });
+  if (descartados) console.log(`${descartados} chamados sem protocolo ficaram de fora (contados como com erro).`);
   if (n >= Number(LIMITE_EXPORT)) console.log(`Atenção: ${n} linhas (limite ${LIMITE_EXPORT}). O prompt manda dividir por "Aberto em".`);
   await status({ lastRunStartedAt: inicio, step: 4, stepTxt: `Gravando ${n} chamados na sincronização…`, errorCode: '' });
   await gravarNaSincronizacao(csv, n, inicio);
