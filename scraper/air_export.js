@@ -251,10 +251,14 @@ async function modoLogin() {
    todos os status; regionais NORDESTE e R4–R7; "Aberto em" sem data.
    A lupa abre o formulário direto: não clica em "Carregar Chamados", que travava a tela. */
 async function aplicarFiltros(page) {
-  const lupa = page.locator(LUPA + ' >> visible=true').first();
-  await lupa.waitFor({ state: 'visible', timeout: 60000 });
-  await lupa.click();
-  await page.waitForTimeout(1200);
+  /* o formulário pode já estar aberto (rodada anterior ou 2ª tentativa): a lupa fecha se clicar de novo */
+  const formAberto = () => page.evaluate(() => [...document.querySelectorAll('label.b-radio')].some(l => l.offsetParent !== null && /^\s*Aberto\s*$/i.test(l.textContent || '')));
+  if (!(await formAberto())) {
+    const lupa = page.locator(LUPA + ' >> visible=true').first();
+    await lupa.waitFor({ state: 'visible', timeout: 60000 });
+    await lupa.click();
+    await page.waitForTimeout(1200);
+  }
   const r = await page.evaluate(({ FILA, REG }) => {
     const norm = s => s.replace(/\s+/g, ' ').trim().toUpperCase();
     const lab = c => { const l = c.closest('label') || (c.id && document.querySelector('label[for="' + c.id + '"]')) || c.parentElement; return l ? norm(l.textContent) : ''; };
@@ -269,17 +273,32 @@ async function aplicarFiltros(page) {
     const i2 = labs.indexOf('TODOS OS STATUS', i1 + 1);
     const grupoStatus = i1 >= 0 ? new Set(vis.slice(i1, i2 > 0 ? i2 : i1 + 26)) : new Set();
     vis.forEach((c, i) => {
-      const want = grupoStatus.has(c) || fila.includes(labs[i]) || reg.includes(labs[i]);
+      const want = grupoStatus.has(c) || fila.includes(labs[i]);
       if (want !== c.checked) c.click();
     });
+    /* Regionais: cada uma é um cabeçalho (.containerRegional) que abre o grupo das suas unidades
+       (ARA, ABT… para NORDESTE). Marca todas as unidades das regionais pedidas e desmarca as demais.
+       O grupo pode estar recolhido: o clique no input funciona mesmo assim. */
+    const grupos = [...document.querySelectorAll('.containerRegional')].map(h => ({
+      nome: norm(h.textContent || ''),
+      bloco: (h.closest('.collapse-trigger') || h).parentElement,
+    }));
+    let unidadesTotal = 0, unidadesMarcadas = 0;
+    grupos.forEach(g => {
+      const quer = reg.includes(g.nome);
+      const cbs = g.bloco ? [...g.bloco.querySelectorAll('input[type=checkbox]')] : [];
+      cbs.forEach(c => { if (c.checked !== quer) c.click(); });
+      if (quer) { unidadesTotal += cbs.length; unidadesMarcadas += cbs.filter(c => c.checked).length; }
+    });
     const marcadosFila = vis.filter((c, i) => fila.includes(labs[i]) && c.checked).length;
-    const marcadosReg = vis.filter((c, i) => reg.includes(labs[i]) && c.checked).length;
+    const marcadosReg = grupos.filter(g => reg.includes(g.nome)).length;
     const marcadosStatus = [...grupoStatus].filter(c => c.checked).length;
-    return { aberto, marcadosFila, marcadosReg, marcadosStatus };
+    return { aberto, marcadosFila, marcadosReg, unidadesTotal, unidadesMarcadas, marcadosStatus };
   }, { FILA, REG: REGIONAIS_MARCAR });
   if (!r.aberto) throw Object.assign(new Error('Situação "Aberto" não está selecionada'), { code: 'filtros' });
   if (r.marcadosFila !== FILA.length) throw Object.assign(new Error(`Fila: ${r.marcadosFila} de ${FILA.length} marcadas`), { code: 'filtros' });
-  if (r.marcadosReg !== REGIONAIS_MARCAR.length) throw Object.assign(new Error(`Regionais: ${r.marcadosReg} de ${REGIONAIS_MARCAR.length} marcadas`), { code: 'filtros' });
+  if (r.marcadosReg !== REGIONAIS_MARCAR.length) throw Object.assign(new Error(`Regionais: ${r.marcadosReg} de ${REGIONAIS_MARCAR.length} encontradas na tela`), { code: 'filtros' });
+  if (!r.unidadesTotal || r.unidadesMarcadas !== r.unidadesTotal) throw Object.assign(new Error(`Unidades das regionais: ${r.unidadesMarcadas} de ${r.unidadesTotal} marcadas`), { code: 'filtros' });
   if (r.marcadosStatus < 20) throw Object.assign(new Error(`Status: ${r.marcadosStatus} marcados (esperado: todos)`), { code: 'filtros' });
   await page.getByRole('button', { name: /^filtrar$/i }).first().click();
   /* espera a lista carregar por completo (o botão de exportar volta ao normal) */
