@@ -83,9 +83,12 @@ async function escreverArquivo(filePath, conteudoBuffer, sha, mensagem) {
 
 /* todo status leva o início da rodada: sem ele o painel não reconhece o erro como sendo desta rodada */
 let inicioRodada = new Date().toISOString();
+/* modo local (air_local.js): o andamento e a base vão para quem pediu, sem gravar nada no GitHub */
+let local = null;
 async function status(patch) {
   if (patch.lastRunStartedAt) inicioRodada = patch.lastRunStartedAt;
   const atual = { state: 'running', updatedAt: new Date().toISOString(), lastRunStartedAt: inicioRodada, ...patch };
+  if (local) { local.relatar(atual); return; }
   try {
     const { sha } = await lerArquivo(STATUS_FILE);
     await escreverArquivo(STATUS_FILE, Buffer.from(JSON.stringify(atual, null, 2), 'utf8'), sha, 'status AIR: ' + (atual.stepTxt || atual.state));
@@ -341,7 +344,7 @@ async function exportarCsv(page, downloadDir) {
    entrar (login e Authenticator/código são feitos por ela, na janela). O agente não digita nada. */
 const ESPERA_LOGIN_MIN = Number(process.env.AIR_ESPERA_LOGIN_MIN || '10');
 async function esperarLoginNoPC(ctx, page) {
-  await status({ lastRunStartedAt: new Date().toISOString(), step: 1, pct: 25, state: 'running', errorCode: 'pc_login', stepTxt: 'Login no AIR necessário — entre na janela que abriu no PC principal' });
+  await status({ lastRunStartedAt: new Date().toISOString(), step: 1, pct: 25, state: 'running', errorCode: 'pc_login', stepTxt: 'Login no AIR necessário — entre na janela que abriu neste computador' });
   const t0 = Date.now();
   let ultimo = '';
   while (Date.now() - t0 < ESPERA_LOGIN_MIN * 60000) {
@@ -356,7 +359,7 @@ async function esperarLoginNoPC(ctx, page) {
     const linha = (await diagnostico(page)).resumo + ' → ' + acao;
     if (linha !== ultimo) { console.log('[login]', linha); ultimo = linha; }
   }
-  throw Object.assign(new Error(`O login no AIR não foi feito no PC principal em ${ESPERA_LOGIN_MIN} min.`), { code: 'login_required' });
+  throw Object.assign(new Error(`O login no AIR não foi feito neste computador em ${ESPERA_LOGIN_MIN} min.`), { code: 'login_required' });
 }
 
 /* Só atualiza se este PC alcança o site do AIR (rede/VPN no ar e site respondendo). */
@@ -370,11 +373,11 @@ async function verificarAcesso() {
     } catch (e) { motivo = (e.cause && e.cause.code) || e.name || e.message; }
     if (t < 2) await new Promise(ok => setTimeout(ok, 5000));
   }
-  throw Object.assign(new Error(`O PC do agente está sem acesso ao site do AIR (${motivo}). Nada foi alterado.`), { code: 'sem_acesso' });
+  throw Object.assign(new Error(`Este computador está sem acesso ao site do AIR (${motivo}). Nada foi alterado.`), { code: 'sem_acesso' });
 }
 
 async function rodada() {
-  if (!GH_TOKEN || !GH_REPO) throw Object.assign(new Error('GITHUB_TOKEN/GITHUB_REPO não configurados.'), { code: 'config' });
+  if (!local && (!GH_TOKEN || !GH_REPO)) throw Object.assign(new Error('GITHUB_TOKEN/GITHUB_REPO não configurados.'), { code: 'config' });
   const inicio = new Date().toISOString();
   await status({ lastRunStartedAt: inicio, step: 1, pct: 10, stepTxt: 'Verificando o acesso ao AIR…', errorCode: '' });
   await verificarAcesso();
@@ -434,12 +437,14 @@ async function rodada() {
     fs.unlinkSync(arquivo);
     if (!n) throw Object.assign(new Error('O export do AIR veio sem chamados.'), { code: 'vazio' });
     await status({ lastRunStartedAt: inicio, step: 4, pct: 80, chamados: n, stepTxt: `Gravando ${n} chamados na sincronização…` });
-    await gravarNaSincronizacao(csv, n, inicio, descartados);
+    await (local ? local.entregar : gravarNaSincronizacao)(csv, n, inicio, descartados);
     await status({ lastRunStartedAt: inicio, lastRunConclusion: 'success', state: 'done', step: 4, pct: 100, stepTxt: `${n} chamados atualizados${descartados ? `, ${descartados} com erro` : ''}`, chamados: n, chamadosComErro: descartados, foraClusters, errorCode: '', lastError: '', finishedAt: new Date().toISOString() });
     console.log(`AIR: ${n} chamados gravados na sincronização.`);
   } finally {
     /* no Chrome do usuário não se fecha o navegador: ele continua aberto e logado */
     if (!cdp) await ctx.close();
+    /* o agente local continua rodando: desliga só a conexão, o Chrome fica aberto */
+    else if (local) await ctx.browser().close().catch(() => {});
   }
 }
 
@@ -523,7 +528,15 @@ async function importarExport(arquivo) {
   console.log(`AIR: ${n} chamados gravados na sincronização.`);
 }
 
-(async () => {
+module.exports = {
+  comPausas,
+  rodadaLocal: async (relatar, entregar) => {
+    local = { relatar, entregar };
+    await rodada();
+  },
+};
+
+if (require.main === module) (async () => {
   if (process.argv.includes('--login')) return modoLogin();
   const i = process.argv.indexOf('--importar');
   if (i >= 0) {

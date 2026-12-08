@@ -1,0 +1,63 @@
+/* Agente AIR deste computador. Fica ouvindo só em 127.0.0.1; o botão "Atualizar" do B2B Open (AIR),
+   aberto neste mesmo computador, pede a busca. O agente entra no AIR (sessão da própria pessoa; senha e
+   código são sempre digitados por ela), aplica os filtros do roteiro, exporta e devolve a base ao painel.
+   Não grava nada no GitHub e não guarda senha nem token. */
+process.env.AIR_CDP_URL = process.env.AIR_CDP_URL || 'http://127.0.0.1:9222';
+process.env.AIR_HEADED = '1';
+const http = require('http');
+const air = require('./air_export.js');
+
+const PORTA = 47831;
+/* só o painel publicado pode pedir: outro site aberto no navegador não recebe os chamados */
+const ORIGEM = 'https://iatimcll-blip.github.io';
+
+let estado = { state: 'idle' };
+let rodando = false;
+
+async function atualizar(anteriores) {
+  rodando = true;
+  const id = Date.now();
+  let base = null;
+  estado = { id, state: 'running', pct: 5, stepTxt: 'Iniciando…' };
+  try {
+    await air.rodadaLocal(
+      s => { estado = { ...s, id, ...(s.lastRunConclusion === 'success' ? base : {}) }; },
+      (csv, n, inicio, descartados) => {
+        const at = new Date().toISOString();
+        base = { at, csv: air.comPausas(csv, { dAir: anteriores }, at), descartados };
+      });
+  } catch (e) {
+    console.log('Erro:', e.message);
+    estado = { id, state: 'done', lastRunConclusion: 'error', errorCode: e.code || 'erro', lastError: String(e.message).split('\n')[0] };
+  } finally {
+    rodando = false;
+  }
+}
+
+function responder(res, codigo, corpo) {
+  res.writeHead(codigo, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': ORIGEM, Vary: 'Origin' });
+  res.end(JSON.stringify(corpo));
+}
+
+http.createServer((req, res) => {
+  if (req.headers.host !== '127.0.0.1:' + PORTA || req.headers.origin !== ORIGEM) { res.writeHead(403); return res.end(); }
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, { 'Access-Control-Allow-Origin': ORIGEM, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Private-Network': 'true' });
+    return res.end();
+  }
+  if (req.method === 'GET' && req.url === '/status') return responder(res, 200, estado);
+  if (req.method === 'POST' && req.url === '/atualizar' && req.headers['content-type'] === 'application/json') {
+    let corpo = '';
+    req.on('data', c => { corpo += c; if (corpo.length > 2e6) req.destroy(); });
+    req.on('end', () => {
+      let anteriores = [];
+      try { const j = JSON.parse(corpo); if (Array.isArray(j.anteriores)) anteriores = j.anteriores; } catch (_) {}
+      const emAndamento = rodando;
+      if (!rodando) atualizar(anteriores);
+      responder(res, 200, { ok: true, id: estado.id, emAndamento });
+    });
+    return;
+  }
+  responder(res, 404, { ok: false });
+}).listen(PORTA, '127.0.0.1', () => console.log('Agente AIR deste computador pronto (porta ' + PORTA + ').'))
+  .on('error', e => { console.log(e.code === 'EADDRINUSE' ? 'O agente já está rodando.' : e.message); process.exit(1); });

@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-08T20:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-08T21:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -12909,7 +12909,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
           <button class="mop-ref-btn" onclick="abrirModalRegrasSla()" title="Como o relógio de SLA é calculado"><i class="ti ti-clock-hour-4"></i> Regras de SLA</button>
                     <button class="mop-ref-btn admin-only" onclick="document.getElementById('file-air').click()" data-up="abertos"><i class="ti ti-database"></i> Atualizar base</button>
           <label data-up="abertos" class="mop-ref-btn admin-only" style="cursor:pointer" title="Base nacional sem filtro prévio (aba Export) — separa automaticamente os chamados de PI/MA/PA/AM/AP, inferindo a cidade pelo Título quando a UF não vier preenchida. Vale para Abertos e SWAP juntos."><i class="ti ti-world-upload"></i> Anexar base AIR<input type="file" id="file-air" accept=".csv,.xlsx,.xls" multiple style="display:none"></label>
-          <button data-up="*" class="mop-ref-btn admin-only air-atualizar-run" onclick="airAtualizarPainel()" title="Roda o agente do AIR: aplica os filtros do roteiro, exporta os chamados e atualiza o painel em todos os aparelhos"><i class="ti ti-refresh"></i> <span class="air-atualizar-txt">Atualizar</span></button>
+          <button data-up="*" class="mop-ref-btn admin-only air-atualizar-run" onclick="airAtualizarPainel()" title="Busca os chamados no AIR pelo agente deste computador e atualiza o painel em todos os aparelhos"><i class="ti ti-refresh"></i> <span class="air-atualizar-txt">Atualizar</span></button><a id="air-instalar-link" class="mop-ref-btn admin-only" href="scraper/instalar_agente_air.cmd" download style="display:none;text-decoration:none" title="Windows com Chrome e Node.js"><i class="ti ti-download"></i> Instalar agente neste PC</a>
           <span data-up="atrix" class="ab-upd-badge admin-only" id="atrix-timer-badge-air" title="Tempo desde a última sincronização de substatus via Atrix"><i class="ti ti-hourglass-low"></i><span id="atrix-timer-txt-air">—</span><span class="atrix-who" id="atrix-who-air" hidden></span></span>
           <button data-up="atrix" class="mop-ref-btn admin-only" onclick="abrirAtrixLog()" title="Quem clicou em Atualizar: todos os registros por usuário, data e horário"><i class="ti ti-list-details"></i> Log</button>
           <span class="ab-upd-badge admin-only" id="atrix-running-timer-air" title="Tempo decorrido desde o clique em Atualizar — o ciclo completo leva ~15 min"><i class="ti ti-loader-2"></i><span id="atrix-running-timer-txt-air">Rodando há 00:00</span></span>
@@ -21248,7 +21248,7 @@ function finishAirUpload(fname,opts){
 }
 /* Lê um ou mais arquivos (CSV ou XLSX) e junta as linhas. Várias partes da mesma exportação entram juntas. */
 document.addEventListener('change',e=>{if(e.target&&e.target.id==='file-air'){airAnexarArquivos(e.target.files);e.target.value='';}});
-/* Botão "Atualizar" do painel AIR: dispara o agente que exporta os chamados do AIR (workflow air-sync.yml) e acompanha. */
+/* Botão "Atualizar" do painel AIR */
 let _airRodando=false,_airAvisouLogin=false;
 function airBotoes(txt,rodando,titulo,cor){
   document.querySelectorAll('.air-atualizar-run').forEach(b=>{
@@ -21271,64 +21271,54 @@ function airRenderErros(){
   b.style.color=airErrosQtd?'var(--red)':'';
   b.title=airErrosQtd?'Chamados que o agente não conseguiu gravar (sem protocolo). Confira o export no AIR.':'';
 }
-async function airPost(body){
-  const r=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json','X-Atrix-Secret':ATRIX_WORKER_SECRET},body:JSON.stringify(body)});
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok||(j.ok===false))throw new Error(j.error||('HTTP '+r.status));
-  return j;
+/* O botão pede a busca ao agente instalado NESTE computador (scraper/air_local.js, só em 127.0.0.1).
+   Sem agente (celular, PC sem instalar, agente parado) ou sem login no AIR: botão laranja, base intacta. */
+const AIR_AGENTE='http://127.0.0.1:47831',AIR_ERRO_KEY='jarvis_air_erro';
+async function airAgente(caminho,corpo){
+  let r;
+  try{r=await fetch(AIR_AGENTE+caminho,corpo?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)}:{cache:'no-store'});}
+  catch(_){const e=new Error('este aparelho não tem o agente AIR funcionando. Instale o agente neste computador; se o navegador perguntar sobre acesso à rede local, permita');e.semAgente=true;throw e;}
+  if(!r.ok)throw new Error('o agente deste computador recusou o pedido (HTTP '+r.status+')');
+  return r.json();
 }
-/* botão laranja: a rodada falhou ou terminou com chamados que não entraram */
-function airBotaoErro(motivo,qtd){airBotoes(qtd?'AIR ! '+qtd+' com erro':'AIR !',false,motivo+' Clique para tentar de novo.','erro');}
-/* ao abrir o painel, mantém o laranja se a última rodada do agente deu erro */
-async function airVerificarUltimaRodada(){
-  try{
-    const s=(await airPost({action:'air_status'})).status;
-    if(!s||_airRodando)return;
-    if(s.lastRunConclusion==='error')airBotaoErro('A última atualização falhou: '+(s.lastError||'erro no agente').replace(/.$/,'')+'.');
-    else if(s.chamadosComErro>0)airBotaoErro('A última atualização deixou '+s.chamadosComErro+' chamado(s) de fora.',s.chamadosComErro);
-  }catch(_){}
+/* botão laranja: a atualização falhou ou terminou com chamados que não entraram. Fica até a próxima que der certo. */
+function airBotaoErro(motivo,qtd){
+  airBotoes(qtd?'AIR ! '+qtd+' com erro':'AIR !',false,motivo+' Clique para tentar de novo.','erro');
+  try{localStorage.setItem(AIR_ERRO_KEY,JSON.stringify([motivo,qtd||0]));}catch(_){}
 }
-setTimeout(airVerificarUltimaRodada,4000);
+function airLinkInstalar(mostrar){const l=document.getElementById('air-instalar-link');if(l)l.style.display=mostrar?'':'none';}
+setTimeout(()=>{try{const e=JSON.parse(localStorage.getItem(AIR_ERRO_KEY)||'null');if(e&&!_airRodando)airBotaoErro(e[0],e[1]);}catch(_){}},1500);
 async function airAtualizarPainel(){
   if(!currentUser||currentUser.isGuest||normRole(currentUser.role)!=='admin'){_ghToast('Só o Admin pode atualizar a base do AIR.','var(--orange)',5000);return;}
   if(_airRodando)return;
-  _airRodando=true;_airAvisouLogin=false;airBotoes('AIR · 0%',true,'Iniciando…');
+  _airRodando=true;_airAvisouLogin=false;airLinkInstalar(false);airBotoes('AIR · 0%',true,'Chamando o agente deste computador…');
   const t0=Date.now();
   let pct=0;
   const andamento=(p,titulo,n)=>{pct=Math.max(pct,p||0);airBotoes('AIR · '+pct+'%'+(n?' · '+n+' chamados':''),true,titulo);};
   try{
-    const post=airPost;
-    const d=await post({action:'air_dispatch'});
-    _ghToast(d.alreadyRunning?'Já há uma atualização do AIR em andamento — acompanhando.':'Atualização do AIR iniciada — o agente vai exportar os chamados ✓','var(--green-dk)',5000);
-    const ini=new Date(Math.min(t0-120000,(d.alreadyRunning&&Date.parse(d.startedAt))||t0)).toISOString();
-    let iniciou=false;
+    await airAgente('/atualizar',{anteriores:dAir.map(d=>({protocolo:d.protocolo,pausas:d.pausas||''}))});
     while(Date.now()-t0<20*60000){
-      await new Promise(r=>setTimeout(r,5000));
-      const s=(await post({action:'air_status'})).status||null;
-      const comecou=!!(s&&s.lastRunStartedAt&&s.lastRunStartedAt>=ini);
-      if(!comecou){
-        if(!iniciou&&Date.now()-t0>5*60000)throw new Error('o agente do PC principal não respondeu em 5 min (confira se o PC está ligado e com internet)');
-        andamento(5,'Na fila: aguardando o agente no PC principal');continue;
+      await new Promise(r=>setTimeout(r,2000));
+      const s=await airAgente('/status');
+      if(s.state==='running'){
+        if(s.errorCode==='pc_login'&&!_airAvisouLogin){_airAvisouLogin=true;_ghToast('AIR pediu login: entre na janela que abriu neste computador — a atualização continua sozinha.','var(--blue)',14000);}
+        andamento(s.pct,s.stepTxt||'Atualizando…',s.chamados);continue;
       }
-      iniciou=true;
-      if(s.state==='running'&&s.errorCode==='pc_login'){
-        if(!_airAvisouLogin){_airAvisouLogin=true;_ghToast('AIR pediu login: a janela de login abriu no PC principal. Entre na conta por lá — a atualização continua sozinha.','var(--blue)',14000);}
-        andamento(s.pct,s.stepTxt||'');continue;
-      }
-      if(s.state==='running'){andamento(s.pct,s.stepTxt||'Atualizando…',s.chamados);continue;}
-      if(s.lastRunConclusion==='error')throw new Error(s.lastError||'erro no agente');
-      andamento(95,'Recebendo a base no painel…',s.chamados);
-      await restoreGhState();
-      if(typeof s.chamadosComErro==='number'){airErrosQtd=s.chamadosComErro;airErrosAt=s.finishedAt||'';}
-      airRenderErros();
-      if(s.chamadosComErro>0){airBotaoErro('Atualizado, mas '+s.chamadosComErro+' chamado(s) ficaram de fora.',s.chamadosComErro);_ghToast('AIR: '+s.chamadosComErro+' chamado(s) com erro ficaram de fora da base.','#ea580c',9000);return;}
-      airBotoes('AIR ✓ 100%',false,'Base do AIR atualizada em '+(s.finishedAt?now2(s.finishedAt):'—')+' — '+(s.chamados??'—')+' chamados','ok');
-      _ghToast('Base do AIR atualizada: '+(s.chamados??'—')+' chamados, sincronizada para todos os aparelhos.','var(--green-dk)',8000);
+      if(s.lastRunConclusion!=='success'||!s.csv)throw new Error(s.lastError||'o agente não concluiu a busca');
+      andamento(95,'Carregando a base no painel…',s.chamados);
+      const wb=XLSX.read(s.csv,{type:'string',raw:true});
+      airErrosQtd=s.descartados||0;airErrosAt=s.at;
+      procAir(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''}),'AIR (agente deste computador)',{at:s.at,csv:s.csv});
+      if(airErrosQtd>0){airBotaoErro('Atualizado, mas '+airErrosQtd+' chamado(s) ficaram de fora.',airErrosQtd);_ghToast('AIR: '+airErrosQtd+' chamado(s) com erro ficaram de fora da base.','#ea580c',9000);return;}
+      try{localStorage.removeItem(AIR_ERRO_KEY);}catch(_){}
+      airBotoes('AIR ✓ 100%',false,'Base do AIR atualizada em '+now2(s.at)+' — '+s.chamados+' chamados','ok');
+      _ghToast('Base do AIR atualizada: '+s.chamados+' chamados, sincronizando para os outros aparelhos.','var(--green-dk)',8000);
       return;
     }
-    throw new Error('o agente não respondeu em 20 min');
+    throw new Error('a busca passou de 20 min sem terminar');
   }catch(e){
-    airBotaoErro('Não foi possível atualizar: '+e.message.replace(/.$/,'')+'.');
+    airBotaoErro('Não foi possível atualizar: '+e.message.replace(/\.$/,'')+'.');
+    if(e.semAgente)airLinkInstalar(true);
     _ghToast('AIR: '+e.message,'#ea580c',9000);
   }finally{_airRodando=false;}
 }
