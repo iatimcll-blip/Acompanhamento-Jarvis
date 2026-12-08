@@ -418,6 +418,35 @@ async function rodada() {
   }
 }
 
+/* Status em que o SLA fica parado (mesma regra de airStatusPausa no painel_jarvis.html). */
+function statusPausa(v) {
+  const k = String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return k.includes('EMESPERA') || k.includes('CONCLUID') || k.includes('CANCELAD') || k.includes('FECHAD') ||
+    (k.includes('PENDENTE') && (k.includes('CLIENTE') || k.includes('AGENDAMENTO') || k.includes('VALIDA'))) ||
+    (k.includes('AGUARDANDO') && (k.includes('CLIENTE') || (k.includes('LIBER') && k.includes('ACESSO'))));
+}
+
+/* Acrescenta a coluna "pausas" ("inicio/fim;inicio/"), continuando o histórico da base anterior por protocolo.
+   O AIR não informa quando o status mudou: a pausa começa na primeira rodada que vê o chamado pausado. */
+function comPausas(csv, st, agora) {
+  const antes = new Map();
+  (Array.isArray(st.dAir) ? st.dAir : []).forEach(d => { if (d.pausas) antes.set(String(d.protocolo), d.pausas); });
+  const velho = lerCsv(st.airCsv || '');
+  const iPa = velho.length ? velho[0].indexOf('pausas') : -1;
+  if (iPa >= 0) velho.slice(1).forEach(l => antes.set(String(l[velho[0].indexOf('protocolo')]), l[iPa] || ''));
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const [cab, ...linhas] = lerCsv(csv);
+  const iProt = cab.indexOf('protocolo'), iSt = cab.indexOf('status');
+  const corpo = linhas.map(l => {
+    const lista = String(antes.get(String(l[iProt])) || '').split(';').filter(Boolean).map(p => p.split('/'));
+    const ultima = lista[lista.length - 1], aberta = !!ultima && !ultima[1], pausado = statusPausa(l[iSt]);
+    if (pausado && !aberta) lista.push([agora, '']);
+    else if (!pausado && aberta) ultima[1] = agora;
+    return [...l, lista.map(p => p[0] + '/' + (p[1] || '')).join(';')].map(q).join(',');
+  });
+  return [[...cab, 'pausas'].map(q).join(','), ...corpo].join('\n') + '\n';
+}
+
 async function gravarNaSincronizacao(csv, n, inicio, descartados = 0) {
   const agora = new Date().toISOString();
   for (let tentativa = 1; tentativa <= 3; tentativa++) {
@@ -425,7 +454,7 @@ async function gravarNaSincronizacao(csv, n, inicio, descartados = 0) {
     if (text === null) throw new Error('data/sync-state.json não encontrado');
     const raw = JSON.parse(text);
     const st = raw && raw.z === 1 ? JSON.parse(zlib.gunzipSync(Buffer.from(raw.d, 'base64')).toString('utf8')) : raw;
-    st.airCsv = csv;
+    st.airCsv = comPausas(csv, st, agora);
     st.airCsvAt = agora;
     st.lastAirBaseAt = agora;
     st.lastAirFile = 'AIR (agente automático) ' + agora.slice(0, 16).replace('T', ' ');

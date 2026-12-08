@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-08T15:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-08T16:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -19454,10 +19454,19 @@ function abStatusCardClass(v){
   return'';
 }
 /* chamado da base AIR (só ela traz o campo logradouro). SLA do AIR: da abertura (data + hora) até agora,
-   contando só horário comercial — sem pausa por substatus e sem relógio 24h de operadora. */
+   contando só horário comercial, descontados os períodos em status de pausa (sem relógio 24h de operadora).
+   d.pausas = "inicio/fim;inicio/" (ISO; fim vazio = pausa em andamento). O AIR não informa quando o status
+   mudou: o início é a primeira atualização em que o chamado apareceu pausado (gravado pelo agente).
+   A mesma regra de status está em scraper/air_export.js (statusPausa). */
 function isAirItem(d){return !!d&&typeof d.logradouro==='string';}
+function airStatusPausa(v){const k=nk(String(v||''));return k.includes('EMESPERA')||k.includes('CONCLUID')||k.includes('CANCELAD')||k.includes('FECHAD')||(k.includes('PENDENTE')&&(k.includes('CLIENTE')||k.includes('AGENDAMENTO')||k.includes('VALIDA')))||(k.includes('AGUARDANDO')&&(k.includes('CLIENTE')||(k.includes('LIBER')&&k.includes('ACESSO'))));}
+/* statusAir é o texto original do AIR: vale enquanto ninguém trocou o substatus no card */
+function airPausado(d){return airStatusPausa(d.substatus)||(!!d.statusAir&&fmtSubstatus(d.statusAir)===d.substatus&&airStatusPausa(d.statusAir));}
+function airLerPausas(v){return String(v||'').split(';').filter(Boolean).map(p=>p.split('/'));}
+function airAjustarPausas(v,pausado,quando){const l=airLerPausas(v),u=l[l.length-1],aberta=!!u&&!u[1];if(pausado&&!aberta)l.push([quando,'']);else if(!pausado&&aberta)u[1]=quando;return l.map(p=>p[0]+'/'+(p[1]||'')).join(';');}
+function airSlaHours(d,now){if(!d.openedAt)return 0;let l=airLerPausas(d.pausas);if(airPausado(d)&&!l.some(p=>!p[1]))l=[...l,[lastAirBaseAt||now.toISOString(),'']];let parado=0;l.forEach(([i,f])=>{const a=new Date(Math.max(new Date(i),d.openedAt)),b=f?new Date(f):now;if(b>a)parado+=businessHoursBetween(a,b);});return Math.max(0,businessHoursBetween(d.openedAt,now)-parado);}
 function substatusLamp(d){
-  if(isAirItem(d))return'<span class="sla-lamp lamp-green" title="SLA contando em horário comercial"></span>';
+  if(isAirItem(d))return airPausado(d)?'<span class="sla-lamp lamp-orange" title="SLA congelado por status"></span>':'<span class="sla-lamp lamp-green" title="SLA contando em horário comercial"></span>';
   if(isPausedSubstatus(d.substatus))return'<span class="sla-lamp lamp-orange" title="SLA congelado por substatus"></span>';
   if(isOperatorClient(d))return'<span class="sla-lamp lamp-blue" title="Operadora: contagem continua"></span>';
   return'<span class="sla-lamp lamp-green" title="SLA contando normalmente"></span>';
@@ -19475,7 +19484,7 @@ function slaActiveHoursBetween(start,end,d){if(!start||!end||end<=start)return 0
    slaActiveHoursBetween) tratava isSwapRepair(); nos formatos antigos isso nunca aparecia porque
    a planilha sempre trazia um SLA pronto (dynamicSheetSla ficava true pra todo mundo, inclusive
    Swap), mas pra uma base sem esse campo o Swap caía por engano no cálculo de horário comercial. */
-function computeSlaHours(d,now=new Date()){if(isAirItem(d))return d.openedAt?businessHoursBetween(d.openedAt,now):0;if(d.dynamicSheetSla){const base=Number(d.sheetSlaH??d.originalSlaH??d.slaH??0);const anchor=parseOpeningDate(d.slaBaseAt)||now;const end=isPausedSubstatus(d.substatus)?(d.pauseStart||anchor):now;return Math.max(0,base+slaActiveHoursBetween(anchor,end,d))}if(!d.openedAt)return d.originalSlaH||d.slaLimitH||0;if(isOperatorClient(d)||isSwapRepair(d))return Math.max(0,(now-d.openedAt)/3600000);const base=businessHoursBetween(d.openedAt,now);const paused=Number(d.pausedBusinessH||0)+(d.pauseStart?businessHoursBetween(d.pauseStart,now):0);return Math.max(0,base-paused)}
+function computeSlaHours(d,now=new Date()){if(isAirItem(d))return airSlaHours(d,now);if(d.dynamicSheetSla){const base=Number(d.sheetSlaH??d.originalSlaH??d.slaH??0);const anchor=parseOpeningDate(d.slaBaseAt)||now;const end=isPausedSubstatus(d.substatus)?(d.pauseStart||anchor):now;return Math.max(0,base+slaActiveHoursBetween(anchor,end,d))}if(!d.openedAt)return d.originalSlaH||d.slaLimitH||0;if(isOperatorClient(d)||isSwapRepair(d))return Math.max(0,(now-d.openedAt)/3600000);const base=businessHoursBetween(d.openedAt,now);const paused=Number(d.pausedBusinessH||0)+(d.pauseStart?businessHoursBetween(d.pauseStart,now):0);return Math.max(0,base-paused)}
 function slaBaseLimit(r){const v=gv(r,['SLA Base','SLA Meta','Meta SLA','Prazo SLA','SLA Prazo','SLA Contratado','SLA Limite','SLA limite (h)','Prazo (h)','Prazo']);return v===''?0:ph(v)}
 const SLA_LIMIT_POR_MOP={'MA CAP':8,'MA INT':8,'PI CAP':8,'PI INT':8,'PA CAP':8,'PA INT':8,'AP / AM':4,'SLN MA':8,'SLN PA':8,'GIGA+ MA':8,'GIGA+ PI':8,'ADX':4};
 function statusSla(slaH,mop,limitH){const lim=limitH||SLA_LIMIT_POR_MOP[mop]||8;return slaH>lim?'FORA DO PRAZO':'NO PRAZO'}
@@ -19493,7 +19502,9 @@ function slaRegrasModalHtml(){
   const faixasHtml=`<div style="display:flex;flex-direction:column;gap:5px;margin-top:6px">${SLA_ORDER.map(f=>`<span class="badge ${SLA_BADGE[f]||'b-blue'}" style="width:fit-content">${eh(f)}</span>`).join('')}</div>`;
   if(abPainelAtivo==='air')return [
     secao('Cálculo do SLA (AIR)','ti-briefcase',
-      `Da <b>data e hora de abertura</b> até <b>agora</b>, contando só horário comercial: segunda a sexta <b>08h às 18h</b>, sábado <b>08h às 12h</b>; domingo e feriados nacionais não contam. Não há pausa por substatus nem relógio 24h.`),
+      `Da <b>data e hora de abertura</b> até <b>agora</b>, contando só horário comercial: segunda a sexta <b>08h às 18h</b>, sábado <b>08h às 12h</b>; domingo e feriados nacionais não contam. Não há relógio 24h para operadoras.`),
+    secao('SLA congelado (parado)','ti-player-pause',
+      `Em <b>Pendente Cliente</b>, <b>Aguardando Cliente</b>, <b>Aguardando Liberação de Acesso</b>, <b>Pendente Validação</b>, <b>Pendente Agendamento</b>, qualquer <b>Em Espera</b>, <b>Concluído</b>, <b>Cancelado</b> ou <b>Fechado</b>. Como o AIR não informa quando o status mudou, a pausa vale a partir da primeira atualização em que o chamado apareceu nesse status.`),
     secao('Prazo limite por MOP (quando estoura)','ti-alarm',limitesHtml),
     secao('Faixas visuais (badge colorido)','ti-flag',faixasHtml),
   ].join('');
@@ -21135,6 +21146,8 @@ function _airData(dataV,horaV){
   return new Date(base.getFullYear(),base.getMonth(),base.getDate(),hh,mi);
 }
 function procAir(rows,fname,opts){
+  const _airAntes=new Map(dAir.map(d=>[d.protocolo,d]));
+  const _airQuando=(opts&&opts.at)||new Date().toISOString();
   const _airTodos=rows.map(r=>_airMapa(r)).filter(m=>_airValor(m,'PROTOCOLO')!=='').map((m,rowKey)=>{
     const protocolo=_airValor(m,'PROTOCOLO');
     let uf=_airValor(m,'UF').toUpperCase();
@@ -21151,7 +21164,11 @@ function procAir(rows,fname,opts){
       uf,cidade,bairro:_airValor(m,'BAIRRO'),logradouro:_airValor(m,'LOGRADOURO'),regiao:'',
       substatus,link:'',openedAt,originalSlaH:0,sheetSlaH:0,slaBaseAt:new Date().toISOString(),
       tempoClienteH:0,tempoSuporteH:0,dynamicSheetSla:false,slaLimitH:0,pausedBusinessH:0,pauseStart:null,mop};
-    if(isPausedSubstatus(substatus))item.pauseStart=new Date();
+    item.statusAir=_airValor(m,'STATUS');
+    const antes=_airAntes.get(protocolo),fixado=!!antes&&_hasManualSub(protocolo);
+    if(fixado)item.substatus=antes.substatus;
+    const pausas=fixado||m.PAUSAS===undefined?((antes&&antes.pausas)||_airValor(m,'PAUSAS')):_airValor(m,'PAUSAS');
+    item.pausas=airAjustarPausas(pausas,airPausado(item),_airQuando);
     item.slaH=computeSlaHours(item);
     item.faixa=cf(item.slaH);
     item.statusSla=statusSla(item.slaH,mop,0);
@@ -23417,6 +23434,7 @@ function updateSubstatus(rowKey,value){
   item.substatusUpdatedAt=now.toISOString();
   _saveManualSub(item.id||item.ticketId);
   if(willPause)item.pauseStart=now;
+  if(isAirItem(item))item.pausas=airAjustarPausas(item.pausas,airPausado(item),now.toISOString());
   item.slaH=computeSlaHours(item,now);item.faixa=cf(item.slaH);item.statusSla=statusSla(item.slaH,item.mop,item.slaLimitH);
   abLastUpd=now2();updateUploadTimes();
   /* card pode ser do painel Abertos ou do SWAP — re-renderiza os dois pra garantir que o
@@ -24971,7 +24989,7 @@ function abCopiarPivot(btn){
   if(el)abCopiarImagem(el,btn);
 }
 function abRenderBlocos(chamados){
-  _abWppCh['ab']=chamados;
+  _abWppCh[abPainelAtivo]=chamados;
   const el=abEl('ab-blocos');if(!el)return;
   const mopsData=[...new Set(chamados.map(c=>c.mop).filter(Boolean))];
   const mopsExtra=mopsData.filter(m=>!AB_ORDEM_MOP.some(x=>nk(x)===nk(m)));
@@ -24985,12 +25003,13 @@ function abRenderBlocos(chamados){
       const cl=safeUrl(c.link);
       const idCell=(cl?`<a href="${eh(cl)}" target="_blank" rel="noopener noreferrer" style="color:var(--blue);font-weight:600">${eh(c.id)}</a>`:`<span style="font-weight:600;color:var(--blue)">${eh(c.id)}</span>`)+abTagExtraHtml(c);
       const ufCidade=c.cidade?`${c.uf}/${c.cidade}`:c.uf||'—';
-      const clienteCF=c.assunto?`<span style="font-weight:600;color:var(--tx)">${eh(c.cliente)}</span><span style="display:block;font-size:13px;color:var(--tx2);margin-top:1px">${eh(c.assunto)}</span>`:eh(c.cliente);
+      const linha2=isAirItem(c)?repairPtBR(c.logradouro):c.assunto;
+      const clienteCF=linha2?`<span style="font-weight:600;color:var(--tx)">${eh(c.cliente)}</span><span style="display:block;font-size:13px;color:var(--tx2);margin-top:1px">${eh(linha2)}</span>`:eh(c.cliente);
       const resp=(abAnnotations[c.id]||{}).prof||'';
       const obs=(abAnnotations[c.id]||{}).obs||'';
       return`<tr${abForaDoPrazo(c)?' class="ab-row-fora" title="Fora do prazo"':''}><td style="white-space:nowrap">${idCell}</td><td class="col-cliente">${clienteCF}</td><td style="white-space:nowrap;color:var(--tx3)">${ufCidade}</td><td class="col-dep" style="color:var(--tx2)">${eh(c.depAtual||'—')}</td><td style="text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap">${fd(c.slaH)}</td><td><span class="ab-faixa-tag"><span class="ab-faixa-dot" style="background:${SLA_CLR[c.faixa]||'#8e8e93'}"></span>${c.faixa||'—'}</span></td><td class="col-causa" style="color:var(--tx3)">${eh(c.substatus)}</td>${mostraResp?`<td style="white-space:nowrap;font-weight:700;color:var(--tx2)">${resp?eh(resp):'—'}</td>`:''}${mostraObs?`<td class="col-causa" style="color:var(--tx2)">${obs?eh(obs):'—'}</td>`:''}</tr>`;
     }).join(''):`<tr><td colspan="${7+extraCols}" style="text-align:center;color:var(--tx3);padding:14px;font-style:italic">Nenhum chamado em aberto neste MOP/EPS.</td></tr>`;
-    return`<div class="ab-bloco"><div class="ab-bloco-hd"><span class="ab-bloco-titulo">▸ ${eh(mop)} <span class="ab-bloco-qtd">· ${itens.length} chamado(s)</span></span><span class="ab-bloco-acts"><button class="ab-copy-btn ab-wpp-btn" onclick="abEnviarWpp('ab','${eh(mop)}')"${itens.length?'':' disabled'} title="Abre o WhatsApp com os chamados deste bloco em texto — escolha o grupo/contato e envie"><i class="ti ti-brand-whatsapp"></i> Enviar no WhatsApp</button><button class="ab-copy-btn" onclick="abCopiarBloco('${eh(mop)}',this)"${itens.length?'':' disabled'}>Copiar bloco</button></span></div><div class="ab-bloco-scroll"><table class="ab-bloco-tbl"><thead><tr><th>ID Ticket</th><th>Cliente / Cliente Final</th><th>UF/Cidade</th><th>Departamento</th><th style="text-align:right">SLA</th><th>Faixa</th><th>Substatus</th>${mostraResp?'<th>Responsável</th>':''}${mostraObs?'<th>Anotações</th>':''}</tr></thead><tbody>${linhas}</tbody></table></div></div>`;
+    return`<div class="ab-bloco"><div class="ab-bloco-hd"><span class="ab-bloco-titulo">▸ ${eh(mop)} <span class="ab-bloco-qtd">· ${itens.length} chamado(s)</span></span><span class="ab-bloco-acts"><button class="ab-copy-btn ab-wpp-btn" onclick="abEnviarWpp('${abPainelAtivo}','${eh(mop)}')"${itens.length?'':' disabled'} title="Abre o WhatsApp com os chamados deste bloco em texto — escolha o grupo/contato e envie"><i class="ti ti-brand-whatsapp"></i> Enviar no WhatsApp</button><button class="ab-copy-btn" onclick="abCopiarBloco('${eh(mop)}',this)"${itens.length?'':' disabled'}>Copiar bloco</button></span></div><div class="ab-bloco-scroll"><table class="ab-bloco-tbl"><thead><tr><th>ID Ticket</th><th>${abPainelAtivo==='air'?'Cliente / Logradouro':'Cliente / Cliente Final'}</th><th>UF/Cidade</th><th>Departamento</th><th style="text-align:right">SLA</th><th>Faixa</th><th>Substatus</th>${mostraResp?'<th>Responsável</th>':''}${mostraObs?'<th>Anotações</th>':''}</tr></thead><tbody>${linhas}</tbody></table></div></div>`;
   }).join('');
 }
 /* Botão "Enviar no WhatsApp" de cada bloco por MOP/EPS (pedido do usuário 2026-11-12, opção A):
@@ -25001,9 +25020,9 @@ function abRenderBlocos(chamados){
 const _abWppCh={};
 async function abEnviarWpp(painel,mop){
   const ch=_abWppCh[painel]||[];
-  const txt=abTextoBloco(mop,ch,painel==='ab');
+  const txt=abTextoBloco(mop,ch,painel==='ab'||painel==='air');
   /* 2026-11-18: com o WhatsApp do Jarvis conectado neste PC, envia direto (escolhendo os grupos) */
-  if(typeof wppTalvezEnviar==='function'&&await wppTalvezEnviar(txt,(painel==='swap'?'SWAP':painel==='eve'?'EVE':'B2B Abertos')+' — '+mop))return;
+  if(typeof wppTalvezEnviar==='function'&&await wppTalvezEnviar(txt,(painel==='swap'?'SWAP':painel==='eve'?'EVE':painel==='air'?'B2B Open (AIR)':'B2B Abertos')+' — '+mop))return;
   const LIM=3500;
   let url='https://wa.me/?text='+encodeURIComponent(txt);
   if(url.length>LIM*2.5){
@@ -25022,7 +25041,8 @@ function abTextoBloco(mop,chamados,marcarTipo){
   const fora=c=>abForaDoPrazo(c);
   const nf=itens.filter(fora).length;
   /* última atualização feita pelo botão Atualizar (agente Atrix) e quem clicou */
-  const ua=(atrixLastTrigger&&atrixLastTrigger.at)?new Date(atrixLastTrigger.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})+(atrixLastTrigger.user?' por '+atrixLastTrigger.user:''):'sem registro';
+  const air=itens.some(isAirItem);
+  const ua=air?(lastAirBaseAt?new Date(lastAirBaseAt).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'sem registro'):(atrixLastTrigger&&atrixLastTrigger.at)?new Date(atrixLastTrigger.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})+(atrixLastTrigger.user?' por '+atrixLastTrigger.user:''):'sem registro';
   let t=`📋 *${mop}* — ${itens.length} chamado(s)${nf?' · 🔴 *'+nf+' fora do prazo*':''}\n_Última atualização (botão Atualizar): ${ua}_\n`;
   if(!itens.length){return t+'\nSem chamados em aberto.';}
   itens.forEach((c,i)=>{
@@ -25030,7 +25050,8 @@ function abTextoBloco(mop,chamados,marcarTipo){
     const obs=(abAnnotations[c.id]||{}).obs||'';
     t+=`\n${fora(c)?'🔴':'🟢'} *${i+1}. ${c.cliente}* — #${c.id}${marcarTipo&&abTipoExtra(c)?' · *['+abTipoExtra(c)+']*':''}\n`;
     if(fora(c))t+=`*⚠ FORA DO PRAZO*\n`;
-    if(c.assunto&&nk(c.assunto)!==nk(c.cliente))t+=`${c.assunto}\n`;
+    if(isAirItem(c)){if(c.logradouro)t+=`Logradouro: ${repairPtBR(c.logradouro)}\n`;}
+    else if(c.assunto&&nk(c.assunto)!==nk(c.cliente))t+=`${c.assunto}\n`;
     t+=`⏱ ${fora(c)?'*'+fd(c.slaH)+'*':fd(c.slaH)} · Departamento: ${c.depAtual||'—'} · ${c.faixa} · ${c.cidade}/${c.uf}\nSubstatus: ${c.substatus}\n`;
     if(resp)t+=`Responsável: ${resp}\n`;
     if(obs)t+=`Anotações: ${obs}\n`;
