@@ -81,8 +81,11 @@ async function escreverArquivo(filePath, conteudoBuffer, sha, mensagem) {
   return ghRequest('PUT', `/repos/${GH_REPO}/contents/${filePath}`, { message: mensagem, content: conteudoBuffer.toString('base64'), ...(sha ? { sha } : {}), branch: GH_BRANCH });
 }
 
+/* todo status leva o início da rodada: sem ele o painel não reconhece o erro como sendo desta rodada */
+let inicioRodada = new Date().toISOString();
 async function status(patch) {
-  const atual = { state: 'running', updatedAt: new Date().toISOString(), ...patch };
+  if (patch.lastRunStartedAt) inicioRodada = patch.lastRunStartedAt;
+  const atual = { state: 'running', updatedAt: new Date().toISOString(), lastRunStartedAt: inicioRodada, ...patch };
   try {
     const { sha } = await lerArquivo(STATUS_FILE);
     await escreverArquivo(STATUS_FILE, Buffer.from(JSON.stringify(atual, null, 2), 'utf8'), sha, 'status AIR: ' + (atual.stepTxt || atual.state));
@@ -338,7 +341,7 @@ async function exportarCsv(page, downloadDir) {
    entrar (login e Authenticator/código são feitos por ela, na janela). O agente não digita nada. */
 const ESPERA_LOGIN_MIN = Number(process.env.AIR_ESPERA_LOGIN_MIN || '10');
 async function esperarLoginNoPC(ctx, page) {
-  await status({ lastRunStartedAt: new Date().toISOString(), step: 1, state: 'running', errorCode: 'pc_login', stepTxt: 'Login no AIR necessário — entre na janela que abriu no PC principal' });
+  await status({ lastRunStartedAt: new Date().toISOString(), step: 1, pct: 25, state: 'running', errorCode: 'pc_login', stepTxt: 'Login no AIR necessário — entre na janela que abriu no PC principal' });
   const t0 = Date.now();
   let ultimo = '';
   while (Date.now() - t0 < ESPERA_LOGIN_MIN * 60000) {
@@ -356,10 +359,26 @@ async function esperarLoginNoPC(ctx, page) {
   throw Object.assign(new Error(`O login no AIR não foi feito no PC principal em ${ESPERA_LOGIN_MIN} min.`), { code: 'login_required' });
 }
 
+/* Só atualiza se este PC alcança o site do AIR (rede/VPN no ar e site respondendo). */
+async function verificarAcesso() {
+  let motivo = '';
+  for (let t = 1; t <= 2; t++) {
+    try {
+      const r = await fetch(AIR_URL, { signal: AbortSignal.timeout(20000) });
+      if (r.status < 500) return;
+      motivo = 'o site respondeu HTTP ' + r.status;
+    } catch (e) { motivo = (e.cause && e.cause.code) || e.name || e.message; }
+    if (t < 2) await new Promise(ok => setTimeout(ok, 5000));
+  }
+  throw Object.assign(new Error(`O PC do agente está sem acesso ao site do AIR (${motivo}). Nada foi alterado.`), { code: 'sem_acesso' });
+}
+
 async function rodada() {
   if (!GH_TOKEN || !GH_REPO) throw Object.assign(new Error('GITHUB_TOKEN/GITHUB_REPO não configurados.'), { code: 'config' });
   const inicio = new Date().toISOString();
-  await status({ lastRunStartedAt: inicio, step: 1, stepTxt: 'Abrindo o AIR…', errorCode: '' });
+  await status({ lastRunStartedAt: inicio, step: 1, pct: 10, stepTxt: 'Verificando o acesso ao AIR…', errorCode: '' });
+  await verificarAcesso();
+  await status({ lastRunStartedAt: inicio, step: 1, pct: 20, stepTxt: 'Abrindo o AIR…', errorCode: '' });
   let { ctx, downloadDir, cdp } = await abrirContexto(!HEADED);
   try {
     /* no Chrome já aberto, usa a aba do AIR que a pessoa deixou logada */
@@ -389,16 +408,16 @@ async function rodada() {
       await page.waitForTimeout(2000);
       await clicarEntrarAlloha(page);
       await esperarLoginNoPC(ctx, page);
-      await status({ lastRunStartedAt: inicio, step: 2, state: 'running', errorCode: '', stepTxt: 'Login feito — aplicando os filtros…' });
+      await status({ lastRunStartedAt: inicio, step: 2, pct: 35, state: 'running', errorCode: '', stepTxt: 'Login feito — aplicando os filtros…' });
     }
     /* até 2 tentativas: se a tela travar ou o export falhar, recarrega o AIR e tenta de novo */
     let arquivo = null;
     let ultimoErro = null;
     for (let t = 1; t <= 2 && !arquivo; t++) {
       try {
-        await status({ lastRunStartedAt: inicio, step: 2, stepTxt: `Aplicando os filtros (tentativa ${t} de 2)…` });
+        await status({ lastRunStartedAt: inicio, step: 2, pct: 40, stepTxt: `Aplicando os filtros (tentativa ${t} de 2)…` });
         await aplicarFiltros(page);
-        await status({ lastRunStartedAt: inicio, step: 3, stepTxt: `Exportando os chamados (tentativa ${t} de 2)…` });
+        await status({ lastRunStartedAt: inicio, step: 3, pct: 60, stepTxt: `Exportando os chamados (tentativa ${t} de 2)…` });
         arquivo = await exportarCsv(page, downloadDir);
       } catch (e) {
         ultimoErro = e;
@@ -414,9 +433,9 @@ async function rodada() {
     const { csv, n, descartados, foraClusters } = csvSomenteColunas(bruto);
     fs.unlinkSync(arquivo);
     if (!n) throw Object.assign(new Error('O export do AIR veio sem chamados.'), { code: 'vazio' });
-    await status({ lastRunStartedAt: inicio, step: 4, stepTxt: `Gravando ${n} chamados na sincronização…` });
+    await status({ lastRunStartedAt: inicio, step: 4, pct: 80, chamados: n, stepTxt: `Gravando ${n} chamados na sincronização…` });
     await gravarNaSincronizacao(csv, n, inicio, descartados);
-    await status({ lastRunStartedAt: inicio, lastRunConclusion: 'success', state: 'done', step: 4, stepTxt: `${n} chamados atualizados${descartados ? `, ${descartados} com erro` : ''}`, chamados: n, chamadosComErro: descartados, foraClusters, errorCode: '', lastError: '', finishedAt: new Date().toISOString() });
+    await status({ lastRunStartedAt: inicio, lastRunConclusion: 'success', state: 'done', step: 4, pct: 100, stepTxt: `${n} chamados atualizados${descartados ? `, ${descartados} com erro` : ''}`, chamados: n, chamadosComErro: descartados, foraClusters, errorCode: '', lastError: '', finishedAt: new Date().toISOString() });
     console.log(`AIR: ${n} chamados gravados na sincronização.`);
   } finally {
     /* no Chrome do usuário não se fecha o navegador: ele continua aberto e logado */
