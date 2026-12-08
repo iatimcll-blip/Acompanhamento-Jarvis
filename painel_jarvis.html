@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-08T23:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-08T23:30:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -12968,7 +12968,9 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
           <div class="msel"><button type="button" class="msel-btn" id="msel-btn-f-faixa-air" onclick="mselToggleOpen('f-faixa-air')"><span class="msel-btn-lbl">Todas as faixas</span></button></div>
           <div class="msel"><button type="button" class="msel-btn" id="msel-btn-f-sub-air" onclick="mselToggleOpen('f-sub-air')"><span class="msel-btn-lbl">Todos substatus</span></button></div>
           <div class="msel"><button type="button" class="msel-btn" id="msel-btn-f-uf-air" onclick="mselToggleOpen('f-uf-air')"><span class="msel-btn-lbl">Todas UFs</span></button></div>
+          <div id="air-filtros-extras" style="display:contents"></div>
           <div class="srch-wrap"><input class="finput" id="f-srch-air" placeholder="Buscar cliente ou ticket…" oninput="renderTAb()"><button class="srch-clear" onclick="abEl('f-srch-ab').value='';renderTAb()" title="Limpar busca">×</button></div>
+          <button type="button" class="mop-ref-btn" id="air-filtros-cfg" onclick="airAbrirConfigFiltros()" title="Escolher quais filtros aparecem"><i class="ti ti-settings"></i> Filtros</button>
         </div>
         <div class="ab-sort-bar">
           <span class="abs-label">Ordenar por:</span>
@@ -16513,6 +16515,17 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
   </div>
 </div>
 <style>#tb-air .ab-card{cursor:pointer}</style>
+<div id="modal-air-filtros" onclick="if(event.target===this)this.style.display='none'" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);align-items:center;justify-content:center;padding:16px">
+  <div style="background:var(--bg2,#fff);border:1px solid rgba(128,128,128,.3);border-radius:12px;padding:16px 18px;width:min(560px,100%);max-height:90vh;overflow:auto;font-size:13px">
+    <div style="font-weight:700;color:var(--tx);font-size:15px">Filtros do B2B Open (AIR)</div>
+    <div style="color:var(--tx3);margin:4px 0 12px">Marque os que devem aparecer. Vale só para este aparelho.</div>
+    <div id="air-filtros-body" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px 14px"></div>
+    <div style="display:flex;justify-content:space-between;margin-top:14px">
+      <button type="button" class="mop-ref-btn" onclick="airRestaurarFiltros()">Restaurar padrão</button>
+      <button type="button" class="mop-ref-btn" onclick="document.getElementById('modal-air-filtros').style.display='none'">Fechar</button>
+    </div>
+  </div>
+</div>
 <div class="modal-overlay" id="modal-air-detalhe" style="display:none" onclick="if(event.target===this)this.style.display='none'">
   <div class="modal-box" style="max-width:640px;max-height:90vh;display:flex;flex-direction:column">
     <div class="modal-hd">
@@ -19580,6 +19593,28 @@ function atualizarSlaDinamico(){
     if(faixaBadge){faixaBadge.className='badge '+bc;faixaBadge.textContent=d.faixa;}
   });
 }
+/* Relógio do B2B Open (AIR) segundo a segundo: troca só o texto (e a cor/badge quando mudam) dos
+   chamados que não estão congelados, e só com o painel na tela. Não recria a lista nem usa rede. */
+function airTickSla(){
+  const lista=document.getElementById('tb-air');
+  if(document.hidden||!lista||!lista.offsetParent)return;
+  const porChave=new Map(dAir.map(d=>[String(d.rowKey),d])),agora=new Date();
+  lista.querySelectorAll('.ab-card[data-rowkey]').forEach(card=>{
+    const d=porChave.get(card.dataset.rowkey),relogio=card.querySelector('.sla-clock');
+    if(!d||!relogio||airPausado(d))return;
+    const h=computeSlaHours(d,agora),txt=fd(h);
+    if(relogio.textContent===txt)return;
+    relogio.textContent=txt;
+    d.slaH=h;d.faixa=cf(h);d.statusSla=statusSla(h,d.mop,d.slaLimitH);
+    const cor=h>24?'color:var(--red);font-weight:600':h>8?'color:var(--orange);font-weight:600':'color:var(--green-dk);font-weight:600';
+    if(relogio.getAttribute('style')!==cor)relogio.setAttribute('style',cor);
+    const st=card.querySelector('.abc-sla-head .badge');
+    if(st&&st.textContent!==d.statusSla){st.className='badge '+(d.statusSla==='FORA DO PRAZO'?'b-out':'b-in');st.textContent=d.statusSla;}
+    const fx=card.querySelector('.abc-sla-badges .badge');
+    if(fx&&fx.textContent!==d.faixa){fx.className='badge '+(SLA_BADGE[d.faixa]||'b-blue');fx.textContent=d.faixa;}
+  });
+}
+setInterval(airTickSla,1000);
 let _slaLiveTimer=null;
 let _ghAutoSyncTimer=null;
 /* Sincronização automática periódica (pedido do usuário, 2026-09-16): sem isso, uma aba
@@ -23452,6 +23487,59 @@ window.addEventListener('scroll',e=>{
   if(e.target instanceof Element&&e.target.closest('.msel-panel'))return;
   mselCloseAll();
 },true);
+/* Filtros do B2B Open (AIR) que cada aparelho pode ligar/desligar (preferência local, não sincroniza).
+   Os quatro com "padrao" já existiam na barra; os outros saem dos campos da base. */
+const AIR_FILTROS_KEY='jarvis:air:filtros';
+const AIR_FILTROS=[
+  {k:'mop',r:'MOP/EPS',padrao:true},{k:'faixa',r:'Faixa de SLA',padrao:true},{k:'sub',r:'Substatus',padrao:true},{k:'uf',r:'UF',padrao:true},
+  {k:'cidade',r:'Cidade',v:d=>d.cidade},{k:'bairro',r:'Bairro',v:d=>d.bairro},
+  {k:'prazo',r:'Prazo (dentro/fora)',v:d=>d.statusSla},{k:'relogio',r:'Relógio (contando/congelado)',v:d=>airPausado(d)?'Congelado':'Contando'},
+  {k:'statusAir',r:'Status no AIR',v:d=>d.statusAir},{k:'classificacao',r:'Classificação',v:d=>d.classificacao},{k:'fila',r:'Fila',v:d=>d.fila},
+  ...[['unidade','Unidade'],['prioridade','Prioridade'],['classificacao_abertura','Classificação de abertura'],['atribuido','Atribuído'],['responsavel_projeto','Responsável do projeto'],['status_os','Status da OS'],['status_contrato','Status do contrato'],['tv','TV'],['olt','OLT (IP)'],['placa','Placa'],['pon','PON']].map(([k,r])=>({k,r,v:d=>(d.extra||{})[k]}))
+];
+const AIR_SEM_INFO='(sem informação)';
+function airFiltrosAtivos(){
+  try{const l=JSON.parse(localStorage.getItem(AIR_FILTROS_KEY));if(Array.isArray(l))return l;}catch(_){}
+  return AIR_FILTROS.filter(f=>f.padrao).map(f=>f.k);
+}
+/* valor usado na opção e na comparação; sem aspas/barras porque vai para dentro do onchange do seletor */
+function airValorFiltro(f,d){const v=String(f.v(d)??'').replace(/["\\<>]/g,' ').replace(/&/g,'＆').trim();return v&&v!=='-'?v:AIR_SEM_INFO;}
+function airFiltrarExtras(lista){
+  const ativos=airFiltrosAtivos();
+  AIR_FILTROS.forEach(f=>{const sel=AB_SEL.air[f.k];if(!f.padrao&&ativos.includes(f.k)&&sel&&sel.length)lista=lista.filter(d=>sel.includes(airValorFiltro(f,d)));});
+  return lista;
+}
+function airMontarFiltros(){
+  const area=document.getElementById('air-filtros-extras');if(!area)return;
+  const ativos=airFiltrosAtivos(),base=abComContexto('air',slnAbTodos);
+  AIR_FILTROS.filter(f=>f.padrao).forEach(f=>{const b=document.getElementById('msel-btn-f-'+f.k+'-air');if(b)b.parentElement.style.display=ativos.includes(f.k)?'':'none';});
+  const extras=AIR_FILTROS.filter(f=>!f.padrao&&ativos.includes(f.k));
+  area.innerHTML=extras.map(f=>`<div class="msel"><button type="button" class="msel-btn" id="msel-btn-fx-${f.k}-air" onclick="mselToggleOpen('fx-${f.k}-air')"><span class="msel-btn-lbl"></span></button></div>`).join('');
+  extras.forEach(f=>{
+    const opcoes=[...new Set(base.map(d=>airValorFiltro(f,d)))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+    AB_SEL.air[f.k]=(AB_SEL.air[f.k]||[]).filter(v=>opcoes.includes(v));
+    mselRender('fx-'+f.k+'-air',opcoes,AB_SEL.air[f.k],{allLabel:f.r+': todos',search:opcoes.length>10,onChange:v=>{AB_SEL.air[f.k]=v;abComContexto('air',renderTAb);}});
+  });
+}
+function airAbrirConfigFiltros(){
+  mselCloseAll();
+  const ativos=airFiltrosAtivos();
+  document.getElementById('air-filtros-body').innerHTML=AIR_FILTROS.map(f=>{
+    const vazio=!f.padrao&&dAir.length&&dAir.every(d=>airValorFiltro(f,d)===AIR_SEM_INFO);
+    return `<label style="display:flex;gap:8px;align-items:center;cursor:pointer;color:var(--tx)"><input type="checkbox" value="${f.k}"${ativos.includes(f.k)?' checked':''} onchange="airSalvarFiltros()"><span>${f.r}${vazio?' <small style="color:var(--tx3)">(vazio na base atual)</small>':''}</span></label>`;
+  }).join('');
+  document.getElementById('modal-air-filtros').style.display='flex';
+}
+function airAplicarFiltros(lista){
+  try{if(lista)localStorage.setItem(AIR_FILTROS_KEY,JSON.stringify(lista));else localStorage.removeItem(AIR_FILTROS_KEY);}catch(_){}
+  const ativos=airFiltrosAtivos();
+  /* filtro desligado não pode continuar filtrando sem aparecer na tela */
+  AIR_FILTROS.forEach(f=>{if(!ativos.includes(f.k))AB_SEL.air[f.k]=[];});
+  abComContexto('air',()=>{fillFiltersAb();renderAllAb();});
+  saveState();
+}
+function airSalvarFiltros(){airAplicarFiltros([...document.querySelectorAll('#air-filtros-body input:checked')].map(i=>i.value));}
+function airRestaurarFiltros(){airAplicarFiltros(null);airAbrirConfigFiltros();}
 function fillFiltersAb(){
   const baseAb=slnAbTodos();
   const mops=[...new Set(baseAb.map(d=>d.mop).filter(Boolean))].sort();
@@ -23465,6 +23553,7 @@ function fillFiltersAb(){
   mselRender(abK('f-sub'),subs,abSel().sub,{allLabel:'Todos substatus',onChange:(v)=>{abSel().sub=v;renderTAb();saveState();}});
   mselRender(abK('f-uf'),ufs,abSel().uf,{allLabel:'Todas UFs',onChange:(v)=>{abSel().uf=v;renderTAb();saveState();}});
   mselRender(abK('f-faixa'),SLA_ORDER,abSel().faixa,{allLabel:'Todas as faixas',onChange:(v)=>{abSel().faixa=v;renderTAb();saveState();}});
+  if(abPainelAtivo==='air')airMontarFiltros();
   renderMopQuick();
 }
 function getSubstatusOptions(current){const cur=fmtSubstatus(current);const subs=uniqueSubstatuses([...AB_SUBSTATUS_PADRAO,...abSrc().map(d=>d.substatus)]);if(cur&&!subs.some(s=>nk(s)===nk(cur)))subs.unshift(cur);return subs.map(s=>`<option value="${eh(s)}"${nk(s)===nk(cur)?' selected':''}>${eh(s)}</option>`).join('')}
@@ -24623,6 +24712,7 @@ function gFAb(){
   if(abSel().mop.length)f=f.filter(d=>abSel().mop.includes(d.mop));if(abSel().faixa.length)f=f.filter(d=>abSel().faixa.includes(d.faixa));
   if(abSel().sub.length)f=f.filter(d=>abSel().sub.includes(fmtSubstatus(d.substatus)));if(abSel().uf.length)f=f.filter(d=>abSel().uf.includes(d.uf));
   if(srch)f=f.filter(d=>nk(d.cliente).includes(nk(srch))||nk(d.id).includes(nk(srch))||(isAirItem(d)&&nk(d.logradouro).includes(nk(srch))));
+  if(abPainelAtivo==='air')f=airFiltrarExtras(f);
   if(abHideInactive)f=f.filter(d=>!abIsInactiveForCount(d));
   return f.slice().sort((a,b)=>typeof a[scAb]==='number'?(a[scAb]-b[scAb])*sdAb:String(a[scAb]).localeCompare(String(b[scAb]))*sdAb);
 }
