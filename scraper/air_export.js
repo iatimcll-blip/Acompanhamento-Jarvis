@@ -109,8 +109,8 @@ function lerCsv(texto) {
 }
 
 /* Colunas só para a janela de detalhes do chamado (mesma lista de AIR_EXTRAS no painel). Opcionais: se o AIR
-   não trouxer alguma, segue sem ela. CNPJ, telefones e IP da OLT ficam de fora de propósito. */
-const COLUNAS_EXTRAS = ['unidade', 'prioridade', 'classificacao_abertura', 'atribuido', 'responsavel_projeto', 'data_agendamento', 'data_confirmacao_agendamento', 'data_transferencia', 'data_encerramento', 'os', 'numero_os', 'status_os', 'status_contrato', 'identificador', 'tv', 'placa', 'pon'];
+   não trouxer alguma, segue sem ela. CNPJ e telefones ficam de fora de propósito. */
+const COLUNAS_EXTRAS = ['unidade', 'prioridade', 'classificacao_abertura', 'atribuido', 'responsavel_projeto', 'data_agendamento', 'data_confirmacao_agendamento', 'data_transferencia', 'data_encerramento', 'os', 'numero_os', 'status_os', 'status_contrato', 'identificador', 'tv', 'olt', 'placa', 'pon'];
 
 function csvSomenteColunas(textoOriginal) {
   const linhas = lerCsv(textoOriginal);
