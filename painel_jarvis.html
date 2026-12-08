@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-08T09:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-08T12:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -12904,7 +12904,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
           <p>Chamados do AIR (Alloha): mesmo acompanhamento do B2B Abertos, com base própria.</p>
         </div>
         <div class="ab-head-actions">
-          <span class="ab-upd-badge" id="air-upd-badge-air" title=""><i class="ti ti-clock-hour-4"></i><span id="ts-air-panel">Nenhuma base carregada</span></span>
+          <span class="ab-upd-badge" id="air-upd-badge-air" title=""><i class="ti ti-clock-hour-4"></i><span id="ts-air-panel">Nenhuma base carregada</span></span> <span class="ab-upd-badge" id="air-erros-badge" style="display:none"><i class="ti ti-alert-triangle"></i><span id="air-erros-txt"></span></span>
           <button class="mop-ref-btn" onclick="document.getElementById('modal-mop').style.display='flex'"><i class="ti ti-map-2"></i> Cobertura por região</button>
           <button class="mop-ref-btn" onclick="abrirModalRegrasSla()" title="Como o relógio de SLA é calculado"><i class="ti ti-clock-hour-4"></i> Regras de SLA</button>
           <span class="ab-bi-grupo"><span class="ab-bi-ticket" hidden title="Ticket mais recente no relatório do Power BI quando o botão BI buscou a base que está na tela"><i class="ti ti-clock"></i> Ticket mais recente: <b></b></span><button data-up="bi" class="mop-ref-btn admin-only air-bi-run" onclick="airAtualizarPainel()" title="Atualiza a base do B2B Open (AIR) pelo agente automático"><i class="ti ti-chart-bar"></i> <span class="air-bi-txt">AIR</span></button><button class="mop-ref-btn ab-bi-btn" onclick="abrirBiAb()" title="Abrir o relatório no Power BI"><i class="ti ti-external-link"></i></button><button class="mop-ref-btn admin-only adm-strict" onclick="configurarBiAb()" title="Configurar o link do botão BI (só Admin) — vale para todos os aparelhos"><i class="ti ti-settings"></i></button></span>
@@ -16943,6 +16943,8 @@ let dAb=[],dEnc=[],dAtiv=[],dAbCleared=false,dAbClearedAt='';
    abSrc() devolve a base certa e abEl() o elemento do painel certo (ids com sufixo -air). */
 let dAir=[];
 let lastAirAt='',lastAirBaseAt='',lastAirFile='',airLastUpd='';
+/* erros do último export do agente (chamados sem protocolo), e chamados fora dos clusters na base */
+let airErrosQtd=0,airErrosAt='',airForaQtd=0;
 /* CSV bruto da última base do AIR (vem do agente automático ou de Anexar base AIR) — vai no estado sincronizado */
 let airCsvSrc='',airCsvAtSrc='';
 function serializeAir(){return dAir.map(d=>({...d,openedAt:d.openedAt?d.openedAt.toISOString():'',pauseStart:d.pauseStart?d.pauseStart.toISOString():''}))}
@@ -19707,7 +19709,7 @@ function shouldApplyRemoteState(st){
 const REMOTE_MERGE_SECTIONS=[
   {at:'ofsMeta.uploadedAtIso',keys:['ofsRows','ofsMeta']},
   {at:'lastAbBaseAt',keys:['dAb','dAbCleared','dAbClearedAt','lastAbAt','lastAbBaseAt','lastAbFile','abLastUpd','selAbMop','selAbFaixa','selAbSub','selAbUf','selSwapMop','selSwapFaixa','selSwapSub','selSwapUf','selEveMop','selEveFaixa','selEveSub','selEveUf']},
-  {at:'lastAirBaseAt',keys:['dAir','lastAirAt','lastAirBaseAt','lastAirFile','airLastUpd','airCsv','airCsvAt','selAirMop','selAirFaixa','selAirSub','selAirUf']},
+  {at:'lastAirBaseAt',keys:['dAir','lastAirAt','lastAirBaseAt','lastAirFile','airLastUpd','airErrosQtd','airErrosAt','airCsv','airCsvAt','selAirMop','selAirFaixa','selAirSub','selAirUf']},
   {at:'lastEncBaseAt',keys:['dEnc','lastEncAt','lastEncBaseAt','lastEncFile','selWeek','selCluster','selMes','selYear','selEncCluster','selEncAging','selEncCausa','selEncUf','selEncSemana','selEncSeg','selEncOut','selSiCluster','selSiAging','selSiCausa','selSiUf','selSiSemana','selSiSeg','selSiOut','selPrefCluster','selPrefAging','selPrefCausa','selPrefUf','selPrefSemana','selPrefSeg','selPrefOut','selRepMes','selRepSemana','selRepCluster','selRepCausa','selRepSeg']},
   {at:'fuelBaseAtIso',keys:['dFuelRequests','dFuelWithdrawals','dFuelAportes','fuelBalanceTotal','fuelCardBalance','fuelCardBalanceAt','fuelCycleStartDay','fuelCycleEndDay','fuelCycleStartDate','fuelCycleEndDate','fuelBaseAt','fuelBaseAtIso','fuelBaseFile','fuelRFilter']},
   {at:'fuelVeiculosBaseAtIso',keys:['dFuelVehicles','fuelVeiculosBaseAt','fuelVeiculosBaseAtIso','fuelVeiculosBaseFile','fuelVeiculosCleared','fuelVeiculosClearedAt','fuelVFilter']},
@@ -19765,7 +19767,7 @@ function buildRedeState(){return{version:3,BD:rdeBD||[],AD:rdeAD||[],fileName:rd
    #f-srch-swap, #f-srch-enc, #f-srch-si, #f-srch-pref, #f-srch-pop, #prevent-q-srch)
    já leem o valor direto do DOM a cada render, sem variável global nem saveState() —
    conferido nesta mesma auditoria, não têm esse problema. */
-function buildState(){return{version:8,atrixLastTrigger,atrixTriggerLog,atrixLeituraSync,abBiLink,abPbiAplicadoAt,abPbiTicket,encPbiTicket,rsBaseSync,rsIndSync,rsDraftsSync,mxSync,ampliSync,wppTunelSync,dAb:serializeAb(),dAbCleared,dAbClearedAt,dAir:serializeAir(),lastAirAt,lastAirBaseAt,lastAirFile,airLastUpd,selAirMop:AB_SEL.air.mop,selAirFaixa:AB_SEL.air.faixa,selAirSub:AB_SEL.air.sub,selAirUf:AB_SEL.air.uf,airCsv:airCsvSrc,airCsvAt:airCsvAtSrc,dEnc,dFuelVehicles,dFuelRequests,dFuelWithdrawals,dFuelAportes,fuelBalanceTotal,fuelCardBalance,fuelCardBalanceAt,fuelCycleStartDay,fuelCycleEndDay,fuelCycleStartDate,fuelCycleEndDate,monitorAudio:monAudioState||null,users:getUsers(),usersAt,selWeek,selCluster,selMes,selYear,selRepMes,selRepSemana,selRepCluster,selRepCausa,selRepSeg,selAbMop:AB_SEL.ab.mop,selAbFaixa:AB_SEL.ab.faixa,selAbSub:AB_SEL.ab.sub,selAbUf:AB_SEL.ab.uf,selSwapMop,selSwapFaixa,selSwapSub,selSwapUf,selEveMop,selEveFaixa,selEveSub,selEveUf,selEncCluster,selEncAging,selEncCausa,selEncUf,selEncSemana,selEncSeg,selEncOut,redirSelAno,rdeRedirSelAno,selSiCluster,selSiAging,selSiCausa,selSiUf,selSiSemana,selSiSeg,selSiOut,selPrefCluster,selPrefAging,selPrefCausa,selPrefUf,selPrefSemana,selPrefSeg,selPrefOut,fuelRFilter:{...fuelRFilter,q:''},fuelVFilter:{...fuelVFilter,placa:'',condutor:''},activeTab,lastAbAt,lastAbBaseAt,lastEncAt,lastEncBaseAt,lastAbFile,lastEncFile,abLastUpd,fuelBaseAt,fuelBaseAtIso,fuelBaseFile,fuelVeiculosBaseAt,fuelVeiculosBaseAtIso,fuelVeiculosBaseFile,fuelVeiculosCleared,fuelVeiculosClearedAt,ofsTecs:ofsTecTodos(),ofsRows:ofsRowsParaSync(),ofsMeta,rdeState:buildRedeState(),dAtiv,lastAtivAt,lastAtivBaseAt,lastAtivFile,selAtivUf,selAtivCidade,selAtivDep,selAtivStatusAtual,selAtivAging,selAtivSeg,selAtivFc,selAtivSubstatus,selAtivProd,selAtivTec,selAtivCluster,selAtivYear,ativGran,ativPeriod,dPrevent,dPrevTecnicos,lastPreventAt,dPop,lastPopAt,lastPopBaseAt,lastPopFile,amTickets:AM_TICKETS,amTicketsClearedAt,amLastEditAt,SB_STOCK,sbStockAt,FAP_PLACAS,FAP_APORTES,FAP_PLACAS_DEL,FAP_APORTES_DEL,fapCleared,fapClearedAt,fapAt,fapSaldoMes,fapCartao,fapCotaOverrides:{...FAP_COTA_CATEGORIA},fapCotaCondutorOverrides:{...FAP_COTA_CONDUTOR_OVERRIDES},FAP_CONSUMO_CONDUTOR,fapConsumoAt,fapConsumoCleared,fapConsumoClearedAt,FAP_CONSUMO_MC,fapConsumoMcAt,fapConsumoMcCleared,fapConsumoMcClearedAt,FAP_AUDIT,fapAuditAt,FAP_AUDIT_JUST,FAP_SALDO_CICLOS,FAP_HIER,fapHierAt,FAP_HIER_EDIT,fapBaseAlelo,fapBaseAleloAt,b2cSummary:B2C_SUMMARY,b2cSummaryAt,selB2cCluster,selB2cAno,selB2cMes,selB2cSemana,b2cMetaOverrides:b2cMetaOverrides(),selExecAno,selExecMes,selExecSemana,selExecRedeCluster,selExecEncCluster,selExecB2cCluster,execTab,AOF_SYNC_TABLE,AOF_SYNC_FILENAME,AOF_SYNC_AT,AOF_SYNC_CFG,WM_SYNC_RECORDS,WM_SYNC_FILENAME,WM_SYNC_AT,WM_SYNC_CFG,savedAt:new Date().toISOString(),savedBy:currentUser&&currentUser.username||''}}
+function buildState(){return{version:8,atrixLastTrigger,atrixTriggerLog,atrixLeituraSync,abBiLink,abPbiAplicadoAt,abPbiTicket,encPbiTicket,rsBaseSync,rsIndSync,rsDraftsSync,mxSync,ampliSync,wppTunelSync,dAb:serializeAb(),dAbCleared,dAbClearedAt,dAir:serializeAir(),lastAirAt,lastAirBaseAt,lastAirFile,airLastUpd,airErrosQtd,airErrosAt,selAirMop:AB_SEL.air.mop,selAirFaixa:AB_SEL.air.faixa,selAirSub:AB_SEL.air.sub,selAirUf:AB_SEL.air.uf,airCsv:airCsvSrc,airCsvAt:airCsvAtSrc,dEnc,dFuelVehicles,dFuelRequests,dFuelWithdrawals,dFuelAportes,fuelBalanceTotal,fuelCardBalance,fuelCardBalanceAt,fuelCycleStartDay,fuelCycleEndDay,fuelCycleStartDate,fuelCycleEndDate,monitorAudio:monAudioState||null,users:getUsers(),usersAt,selWeek,selCluster,selMes,selYear,selRepMes,selRepSemana,selRepCluster,selRepCausa,selRepSeg,selAbMop:AB_SEL.ab.mop,selAbFaixa:AB_SEL.ab.faixa,selAbSub:AB_SEL.ab.sub,selAbUf:AB_SEL.ab.uf,selSwapMop,selSwapFaixa,selSwapSub,selSwapUf,selEveMop,selEveFaixa,selEveSub,selEveUf,selEncCluster,selEncAging,selEncCausa,selEncUf,selEncSemana,selEncSeg,selEncOut,redirSelAno,rdeRedirSelAno,selSiCluster,selSiAging,selSiCausa,selSiUf,selSiSemana,selSiSeg,selSiOut,selPrefCluster,selPrefAging,selPrefCausa,selPrefUf,selPrefSemana,selPrefSeg,selPrefOut,fuelRFilter:{...fuelRFilter,q:''},fuelVFilter:{...fuelVFilter,placa:'',condutor:''},activeTab,lastAbAt,lastAbBaseAt,lastEncAt,lastEncBaseAt,lastAbFile,lastEncFile,abLastUpd,fuelBaseAt,fuelBaseAtIso,fuelBaseFile,fuelVeiculosBaseAt,fuelVeiculosBaseAtIso,fuelVeiculosBaseFile,fuelVeiculosCleared,fuelVeiculosClearedAt,ofsTecs:ofsTecTodos(),ofsRows:ofsRowsParaSync(),ofsMeta,rdeState:buildRedeState(),dAtiv,lastAtivAt,lastAtivBaseAt,lastAtivFile,selAtivUf,selAtivCidade,selAtivDep,selAtivStatusAtual,selAtivAging,selAtivSeg,selAtivFc,selAtivSubstatus,selAtivProd,selAtivTec,selAtivCluster,selAtivYear,ativGran,ativPeriod,dPrevent,dPrevTecnicos,lastPreventAt,dPop,lastPopAt,lastPopBaseAt,lastPopFile,amTickets:AM_TICKETS,amTicketsClearedAt,amLastEditAt,SB_STOCK,sbStockAt,FAP_PLACAS,FAP_APORTES,FAP_PLACAS_DEL,FAP_APORTES_DEL,fapCleared,fapClearedAt,fapAt,fapSaldoMes,fapCartao,fapCotaOverrides:{...FAP_COTA_CATEGORIA},fapCotaCondutorOverrides:{...FAP_COTA_CONDUTOR_OVERRIDES},FAP_CONSUMO_CONDUTOR,fapConsumoAt,fapConsumoCleared,fapConsumoClearedAt,FAP_CONSUMO_MC,fapConsumoMcAt,fapConsumoMcCleared,fapConsumoMcClearedAt,FAP_AUDIT,fapAuditAt,FAP_AUDIT_JUST,FAP_SALDO_CICLOS,FAP_HIER,fapHierAt,FAP_HIER_EDIT,fapBaseAlelo,fapBaseAleloAt,b2cSummary:B2C_SUMMARY,b2cSummaryAt,selB2cCluster,selB2cAno,selB2cMes,selB2cSemana,b2cMetaOverrides:b2cMetaOverrides(),selExecAno,selExecMes,selExecSemana,selExecRedeCluster,selExecEncCluster,selExecB2cCluster,execTab,AOF_SYNC_TABLE,AOF_SYNC_FILENAME,AOF_SYNC_AT,AOF_SYNC_CFG,WM_SYNC_RECORDS,WM_SYNC_FILENAME,WM_SYNC_AT,WM_SYNC_CFG,savedAt:new Date().toISOString(),savedBy:currentUser&&currentUser.username||''}}
 /* Bases carregadas com a aba "Chamados UF" antes do fix do commit 8214a4a podem ter
    ficado com "cliente" salvo como o texto de auditoria interno da coluna "Origem
    UF/Cidade" (ex.: "Coluna V (ufservico)", "Inferido do Título (Col C)") — esse dado
@@ -19840,6 +19842,8 @@ function applyState(st,label){
     if(typeof st.lastAirBaseAt==='string')lastAirBaseAt=st.lastAirBaseAt;
     if(typeof st.lastAirFile==='string')lastAirFile=st.lastAirFile;
     if(typeof st.airLastUpd==='string')airLastUpd=st.airLastUpd;
+    if(typeof st.airErrosQtd==='number')airErrosQtd=st.airErrosQtd;
+    if(typeof st.airErrosAt==='string')airErrosAt=st.airErrosAt;
     if(Array.isArray(st.selAirMop))AB_SEL.air.mop=st.selAirMop;
     if(Array.isArray(st.selAirFaixa))AB_SEL.air.faixa=st.selAirFaixa;
     if(Array.isArray(st.selAirSub))AB_SEL.air.sub=st.selAirSub;
@@ -21120,10 +21124,12 @@ function _airData(dataV,horaV){
   return new Date(base.getFullYear(),base.getMonth(),base.getDate(),hh,mi);
 }
 function procAir(rows,fname,opts){
-  dAir=rows.map(r=>_airMapa(r)).filter(m=>_airValor(m,'PROTOCOLO')!=='').map((m,rowKey)=>{
+  const _airTodos=rows.map(r=>_airMapa(r)).filter(m=>_airValor(m,'PROTOCOLO')!=='').map((m,rowKey)=>{
     const protocolo=_airValor(m,'PROTOCOLO');
-    const uf=_airValor(m,'UF').toUpperCase();
-    const cidade=repairPtBR(_airValor(m,'CIDADE'));
+    let uf=_airValor(m,'UF').toUpperCase();
+    let cidade=repairPtBR(_airValor(m,'CIDADE'));
+    /* UF em branco: identifica a UF pela cidade (mesma lista de municípios do Abertos) */
+    if(!uf&&cidade){const inf=_abInferirUfCidadeDoTitulo(cidade);if(inf){uf=inf.uf;if(!cidade)cidade=inf.cidade;}}
     const contrato=_airValor(m,'CONTRATO'),cliente=_airValor(m,'CLIENTE');
     const substatus=fmtSubstatus(_airValor(m,'STATUS'));
     const openedAt=_airData(m[_airNomeCol('DATA_ABERTURA')],m[_airNomeCol('HORA_ABERTURA')]);
@@ -21140,6 +21146,9 @@ function procAir(rows,fname,opts){
     item.statusSla=statusSla(item.slaH,mop,0);
     return item;
   });
+  /* só entram os clusters do Abertos (SLN MA, GIGA+ MA, GIGA+ PI, SLN PA, ADX); UF fora disso fica de fora */
+  dAir=_airTodos.filter(it=>it.mop);
+  airForaQtd=_airTodos.length-dAir.length;
   finishAirUpload(fname,opts);
 }
 /* Importa o CSV que o agente automático gravou na sincronização (sem gravar de volta). */
@@ -21163,6 +21172,7 @@ function finishAirUpload(fname,opts){
   if(vazio)vazio.style.display=dAir.length?'none':'block';
   if(painel)painel.style.display=dAir.length?'block':'none';
   const ts=document.getElementById('ts-air-panel');if(ts)ts.textContent='Atualizada em '+lastAirAt;
+  airRenderErros();
   /* base vinda da sincronização: já está no estado remoto, não regrava nem reenvia */
   if(opts&&opts.deSync)return;
   saveState();
@@ -21180,6 +21190,18 @@ function airBotoes(txt,rodando,titulo,cor){
     b.classList.toggle('air-bi-erro',cor==='erro');
     b.title=titulo||'Atualiza a base do B2B Open (AIR) pelo agente automático';
   });
+}
+/* mostra no painel os erros do último export (chamados sem protocolo) e os chamados fora dos clusters */
+function airRenderErros(){
+  const b=document.getElementById('air-erros-badge'),t=document.getElementById('air-erros-txt');
+  if(!b||!t)return;
+  if(!airErrosAt&&!airErrosQtd&&!airForaQtd){b.style.display='none';return;}
+  const partes=[airErrosQtd?`${airErrosQtd} chamado(s) com erro no último export`:'sem erros no último export'];
+  if(airForaQtd)partes.push(`${airForaQtd} fora dos clusters (fora de MA, PA, AP, AM e PI)`);
+  t.textContent=partes.join(' · ');
+  b.style.display='flex';
+  b.style.color=airErrosQtd?'var(--red)':'';
+  b.title=airErrosQtd?'Chamados que o agente não conseguiu gravar (sem protocolo). Confira o export no AIR.':'';
 }
 async function airAtualizarPainel(){
   if(!currentUser||currentUser.isGuest||normRole(currentUser.role)!=='admin'){_ghToast('Só o Admin pode atualizar a base do AIR.','var(--orange)',5000);return;}
@@ -21208,6 +21230,8 @@ async function airAtualizarPainel(){
       if(s.state==='running'){airBotoes('AIR · '+(s.stepTxt||'rodando…'),true,s.stepTxt||'');continue;}
       if(s.lastRunConclusion==='error')throw new Error(s.lastError||'erro no agente');
       await restoreGhState();
+      if(typeof s.chamadosComErro==='number'){airErrosQtd=s.chamadosComErro;airErrosAt=s.finishedAt||'';}
+      airRenderErros();
       airBotoes('AIR ✓',false,'Base do AIR atualizada em '+(s.finishedAt||'')+' — '+(s.chamados??'—')+' chamados','ok');
       _ghToast('Base do AIR atualizada: '+(s.chamados??'—')+' chamados, sincronizada para todos os aparelhos.','var(--green-dk)',8000);
       return;

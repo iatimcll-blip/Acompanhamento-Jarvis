@@ -363,7 +363,7 @@ async function rodada() {
     fs.unlinkSync(arquivo);
     if (!n) throw Object.assign(new Error('O export do AIR veio sem chamados.'), { code: 'vazio' });
     await status({ lastRunStartedAt: inicio, step: 4, stepTxt: `Gravando ${n} chamados na sincronização…` });
-    await gravarNaSincronizacao(csv, n, inicio);
+    await gravarNaSincronizacao(csv, n, inicio, descartados);
     await status({ lastRunStartedAt: inicio, lastRunConclusion: 'success', state: 'done', step: 4, stepTxt: `${n} chamados atualizados${descartados ? `, ${descartados} com erro` : ''}`, chamados: n, chamadosComErro: descartados, errorCode: '', lastError: '', finishedAt: new Date().toISOString() });
     console.log(`AIR: ${n} chamados gravados na sincronização.`);
   } finally {
@@ -372,7 +372,7 @@ async function rodada() {
   }
 }
 
-async function gravarNaSincronizacao(csv, n, inicio) {
+async function gravarNaSincronizacao(csv, n, inicio, descartados = 0) {
   const agora = new Date().toISOString();
   for (let tentativa = 1; tentativa <= 3; tentativa++) {
     const { sha, text } = await lerArquivo(SYNC_FILE);
@@ -384,6 +384,8 @@ async function gravarNaSincronizacao(csv, n, inicio) {
     st.lastAirBaseAt = agora;
     st.lastAirFile = 'AIR (agente automático) ' + agora.slice(0, 16).replace('T', ' ');
     st.airLastUpd = agora;
+    st.airErrosQtd = descartados;
+    st.airErrosAt = agora;
     const conteudo = Buffer.from(JSON.stringify({ z: 1, d: zlib.gzipSync(Buffer.from(JSON.stringify(st), 'utf8')).toString('base64') }), 'utf8');
     try {
       await escreverArquivo(SYNC_FILE, conteudo, sha, `sync: base AIR via agente (${n} chamados)`);
@@ -416,7 +418,7 @@ async function importarExport(arquivo) {
   if (descartados) console.log(`${descartados} chamados sem protocolo ficaram de fora (contados como com erro).`);
   if (n >= Number(LIMITE_EXPORT)) console.log(`Atenção: ${n} linhas (limite ${LIMITE_EXPORT}). O prompt manda dividir por "Aberto em".`);
   await status({ lastRunStartedAt: inicio, step: 4, stepTxt: `Gravando ${n} chamados na sincronização…`, errorCode: '' });
-  await gravarNaSincronizacao(csv, n, inicio);
+  await gravarNaSincronizacao(csv, n, inicio, descartados);
   await status({ lastRunConclusion: 'success', state: 'done', step: 4, stepTxt: `${n} chamados atualizados`, chamados: n, errorCode: '', lastError: '', finishedAt: new Date().toISOString() });
   console.log(`AIR: ${n} chamados gravados na sincronização.`);
 }
