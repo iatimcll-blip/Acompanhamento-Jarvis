@@ -43,6 +43,8 @@ const COLUNAS = ['protocolo', 'data_abertura', 'hora_abertura', 'classificacao',
 /* Filtros do prompt (Prompt-AIR_B2B.txt). */
 const FILA = ['CMO - REPARO B2B', 'CMO - REPARO CORRETIVO B2B'];
 const REGIONAIS_MARCAR = ['NORDESTE', 'R4', 'R5', 'R6', 'R7'];
+/* UFs dos clusters do B2B Abertos (mesma regra do painel). Fora disso (CE, PE, RJ…) não sobe para a sincronização. */
+const UFS_CLUSTER = ['MA', 'PA', 'AP', 'AM', 'PI'];
 
 /* ---------- GitHub (mesma API que o agente do BI usa) ---------- */
 function ghRequest(method, pathUrl, body) {
@@ -115,10 +117,15 @@ function csvSomenteColunas(textoOriginal) {
   if (faltando.length) throw Object.assign(new Error('Colunas ausentes no export do AIR: ' + faltando.join(', ')), { code: 'colunas' });
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
   const todas = linhas.slice(1);
-  const validas = todas.filter(l => (l[idx[0]] || '').trim() !== '');
-  const corpo = validas.map(l => idx.map(i => q(l[i] || '')).join(','));
   /* chamados sem protocolo não entram na base: contados como "com erro" */
-  return { csv: [COLUNAS.map(q).join(','), ...corpo].join('\n') + '\n', n: corpo.length, descartados: todas.length - validas.length };
+  const comProtocolo = todas.filter(l => (l[idx[0]] || '').trim() !== '');
+  /* UFs fora dos clusters (CE, PE, RJ…) ficam de fora e não são gravados. UF em branco fica:
+     o painel tenta identificar a UF pela cidade. */
+  const ufIdx = idx[COLUNAS.indexOf('uf')];
+  const dentro = l => { const uf = (l[ufIdx] || '').trim().toUpperCase(); return !uf || UFS_CLUSTER.includes(uf); };
+  const validas = comProtocolo.filter(dentro);
+  const corpo = validas.map(l => idx.map(i => q(l[i] || '')).join(','));
+  return { csv: [COLUNAS.map(q).join(','), ...corpo].join('\n') + '\n', n: corpo.length, descartados: todas.length - comProtocolo.length, foraClusters: comProtocolo.length - validas.length };
 }
 
 /* ---------- Sessão do AIR ---------- */
@@ -398,12 +405,12 @@ async function rodada() {
     }
     if (!arquivo) throw Object.assign(new Error(`Não foi possível exportar após 2 tentativas: ${ultimoErro.message.split('\n')[0]}`), { code: 'travou' });
     const bruto = fs.readFileSync(arquivo, 'utf8');
-    const { csv, n, descartados } = csvSomenteColunas(bruto);
+    const { csv, n, descartados, foraClusters } = csvSomenteColunas(bruto);
     fs.unlinkSync(arquivo);
     if (!n) throw Object.assign(new Error('O export do AIR veio sem chamados.'), { code: 'vazio' });
     await status({ lastRunStartedAt: inicio, step: 4, stepTxt: `Gravando ${n} chamados na sincronização…` });
     await gravarNaSincronizacao(csv, n, inicio, descartados);
-    await status({ lastRunStartedAt: inicio, lastRunConclusion: 'success', state: 'done', step: 4, stepTxt: `${n} chamados atualizados${descartados ? `, ${descartados} com erro` : ''}`, chamados: n, chamadosComErro: descartados, errorCode: '', lastError: '', finishedAt: new Date().toISOString() });
+    await status({ lastRunStartedAt: inicio, lastRunConclusion: 'success', state: 'done', step: 4, stepTxt: `${n} chamados atualizados${descartados ? `, ${descartados} com erro` : ''}`, chamados: n, chamadosComErro: descartados, foraClusters, errorCode: '', lastError: '', finishedAt: new Date().toISOString() });
     console.log(`AIR: ${n} chamados gravados na sincronização.`);
   } finally {
     /* no Chrome do usuário não se fecha o navegador: ele continua aberto e logado */
