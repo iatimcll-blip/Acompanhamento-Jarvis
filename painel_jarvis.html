@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-09T01:30:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-09T01:50:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -12962,6 +12962,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
           <div class="tsec-meta">
             <span id="cnt-air" style="color:var(--tx3)"></span>
             <span class="card-action" onclick="manualRefreshAb()" title="Recalcula o SLA e atualiza a lista de chamados"><i class="ti ti-refresh" style="font-size:11px;vertical-align:-1px"></i> Atualizar</span>
+            <span class="card-action" id="air-so-swap" onclick="airToggleSoSwap()" title="Mostra só os chamados SWAP (fila ou classificação com SWAP)"><i class="ti ti-arrows-exchange" style="font-size:11px;vertical-align:-1px"></i> Só SWAP</span>
             <span class="card-action" id="air-toggle-hide-inactive" onclick="toggleAbHideInactive()" title="Ocultar chamados Cancelados, Fechados ou Pendente Validação."><i class="ti ti-eye" style="font-size:11px;vertical-align:-1px"></i> Ocultar cancelados/fechados</span>
           </div>
         </div>
@@ -21281,7 +21282,7 @@ function airAbrirDetalhe(rowKey){
   document.getElementById('air-detalhe-titulo').textContent='Chamado '+d.id;
   document.getElementById('air-detalhe-body').innerHTML=
     secao('Cliente e local',[['Contrato - Cliente',d.cliente],['Logradouro',repairPtBR(d.logradouro)],['Bairro',d.bairro],['Cidade/UF',[d.cidade,d.uf].filter(Boolean).join('/')],['Unidade',x.unidade],['MOP/EPS',d.mop]])+
-    secao('Chamado',[['Protocolo',d.protocolo],['Aberto em',d.openedAt?now2(d.openedAt):''],['Status no AIR',d.statusAir],['Substatus no painel',d.substatus],['Fila',d.fila],['Classificação',d.classificacao],['Classificação de abertura',x.classificacao_abertura],['Prioridade',x.prioridade],['Atribuído',x.atribuido],['Responsável do projeto',x.responsavel_projeto]])+
+    secao('Chamado',[['Protocolo',d.protocolo],['SWAP',airEhSwap(d)?'Sim':'Não'],['Aberto em',d.openedAt?now2(d.openedAt):''],['Status no AIR',d.statusAir],['Substatus no painel',d.substatus],['Fila',d.fila],['Classificação',d.classificacao],['Classificação de abertura',x.classificacao_abertura],['Prioridade',x.prioridade],['Atribuído',x.atribuido],['Responsável do projeto',x.responsavel_projeto]])+
     secao('SLA',[['Tempo contado',fd(computeSlaHours(d))],['Situação',airPausado(d)?'Congelado':'Contando'],['Pausas',pausas]])+
     secao('Agendamento e OS',[['Agendamento',x.data_agendamento],['Confirmação',x.data_confirmacao_agendamento],['Transferência',x.data_transferencia],['Encerramento',x.data_encerramento],['OS',x.os],['Número da OS',x.numero_os],['Status da OS',x.status_os]])+
     secao('Contrato e rede',[['Status do contrato',x.status_contrato],['Identificador',x.identificador],['TV',x.tv],['OLT (IP)',x.olt],['Placa',x.placa],['PON',x.pon]])+
@@ -24815,7 +24816,7 @@ function gFAb(){
   if(abSel().mop.length)f=f.filter(d=>abSel().mop.includes(d.mop));if(abSel().faixa.length)f=f.filter(d=>abSel().faixa.includes(d.faixa));
   if(abSel().sub.length)f=f.filter(d=>abSel().sub.includes(fmtSubstatus(d.substatus)));if(abSel().uf.length)f=f.filter(d=>abSel().uf.includes(d.uf));
   if(srch)f=f.filter(d=>nk(d.cliente).includes(nk(srch))||nk(d.id).includes(nk(srch))||(isAirItem(d)&&nk(d.logradouro).includes(nk(srch))));
-  if(abPainelAtivo==='air')f=airFiltrarExtras(f);
+  if(abPainelAtivo==='air'){f=airFiltrarExtras(f);if(airSoSwap)f=f.filter(airEhSwap);}
   if(abHideInactive)f=f.filter(d=>!abIsInactiveForCount(d));
   return f.slice().sort((a,b)=>typeof a[scAb]==='number'?(a[scAb]-b[scAb])*sdAb:String(a[scAb]).localeCompare(String(b[scAb]))*sdAb);
 }
@@ -24827,6 +24828,7 @@ function toggleAbHideInactive(){
 function renderTAb(){
   const f=gFAb();
   abEl('cnt-ab').textContent=f.length+' de '+slnAbTodos().length+' chamados';
+  if(abPainelAtivo==='air'){const b=document.getElementById('air-so-swap');if(b){b.innerHTML='<i class="ti ti-arrows-exchange" style="font-size:11px;vertical-align:-1px"></i> '+(airSoSwap?'Mostrar todos':'Só SWAP ('+slnAbTodos().filter(airEhSwap).length+')');b.classList.toggle('ab-eye-active',airSoSwap);}}
   const eyeBtn=abEl('ab-toggle-hide-inactive');
   if(eyeBtn){
     eyeBtn.classList.toggle('ab-eye-active',abHideInactive);
@@ -24861,7 +24863,7 @@ function renderTAb(){
     const clienteDisplay=destaque?`<span class="abc-cli-nome">${eh(destaque)}</span><span class="abc-cliente-final">${eh(linhaBaixo)}</span>`:eh(linhaBaixo);
     const profCell=canEdit('abertos')?abAnnProfSelect(d.id):abAnnProfReadonly(d.id);
     const obsCell=canEdit('abertos')?abAnnObsInput(d.id):abAnnObsReadonly(d.id);
-    return`<div class="ab-card ${rowCls}" data-rowkey="${eh(String(d.rowKey))}"><${ticketTag} class="abc-ticket"${ticketAttrs}><div class="abc-ticket-top"><div class="abc-id">${idHtml}${lk}</div></div><div class="abc-route"><span class="abc-mop"><span style="width:8px;height:8px;border-radius:50%;background:${MOP_CLR[d.mop]||'#8e8e93'};flex-shrink:0;display:inline-block"></span>${eh(d.mop)}</span><span class="abc-city">${eh(d.uf)}${d.cidade?' · '+eh(d.cidade):''}</span></div></${ticketTag}><div class="abc-main"><div class="abc-client-line"><span class="abc-cliente">${clienteDisplay}</span></div><span class="abc-substatus">${substatusLamp(d)}<span class="substatus-cell">${subHtml}</span>${checkBtn}${_atrixTsBadge(d)}${_atxTkMark(d)}</span></div><div class="abc-sla-panel"><div class="abc-sla-head"><span><span class="abc-sla-label">SLA</span><span class="sla-clock" style="${sc}">${fd(d.slaH)}</span></span><span class="badge ${ss}">${eh(d.statusSla)}</span></div><div class="abc-sla-badges"><span class="badge ${bc}">${eh(d.faixa)}</span></div></div><div class="abc-prof"><span class="abc-mini-label">Responsável</span>${profCell}</div><div class="abc-obs"><span class="abc-mini-label">Anotações</span>${obsCell}</div></div>`;
+    return`<div class="ab-card ${rowCls}" data-rowkey="${eh(String(d.rowKey))}"><${ticketTag} class="abc-ticket"${ticketAttrs}><div class="abc-ticket-top"><div class="abc-id">${idHtml}${lk}${abPainelAtivo==='air'?abTagExtraHtml(d):''}</div></div><div class="abc-route"><span class="abc-mop"><span style="width:8px;height:8px;border-radius:50%;background:${MOP_CLR[d.mop]||'#8e8e93'};flex-shrink:0;display:inline-block"></span>${eh(d.mop)}</span><span class="abc-city">${eh(d.uf)}${d.cidade?' · '+eh(d.cidade):''}</span></div></${ticketTag}><div class="abc-main"><div class="abc-client-line"><span class="abc-cliente">${clienteDisplay}</span></div><span class="abc-substatus">${substatusLamp(d)}<span class="substatus-cell">${subHtml}</span>${checkBtn}${_atrixTsBadge(d)}${_atxTkMark(d)}</span></div><div class="abc-sla-panel"><div class="abc-sla-head"><span><span class="abc-sla-label">SLA</span><span class="sla-clock" style="${sc}">${fd(d.slaH)}</span></span><span class="badge ${ss}">${eh(d.statusSla)}</span></div><div class="abc-sla-badges"><span class="badge ${bc}">${eh(d.faixa)}</span></div></div><div class="abc-prof"><span class="abc-mini-label">Responsável</span>${profCell}</div><div class="abc-obs"><span class="abc-mini-label">Anotações</span>${obsCell}</div></div>`;
   }).join('')||'<div class="nores" style="padding:24px;text-align:center"><i class="ti ti-search-off"></i> Nenhum resultado</div>';
   /* auto-resize textareas com conteúdo já salvo */
   requestAnimationFrame(()=>{document.querySelectorAll('#tb-ab .ann-obs').forEach(t=>{t.style.height='auto';t.style.height=t.scrollHeight+'px';});});
@@ -25078,7 +25080,11 @@ function abFaixaDot(f){
    grupos próprios (depois dos substatus) e nos blocos por MOP/EPS ganham uma etiqueta. Os mesmos
    filtros do Abertos (MOP, faixa, substatus, UF, busca) valem para eles. Painéis SWAP/EVE não mudam. */
 const AB_TIPO_SWAP='SWAP',AB_TIPO_EVE='TIM (EVE)';
-function abTipoExtra(c){return isEveTitle(c)?AB_TIPO_EVE:isSwapDep(c)?AB_TIPO_SWAP:'';}
+/* No AIR, é SWAP quando a fila ou a classificação traz "SWAP" (REPARO SWAP PROPRIO/TERCEIROS, INCIDENTE SWAP CEDENTE…) */
+function airEhSwap(d){return /swap/i.test([d.fila,d.classificacao,(d.extra||{}).classificacao_abertura].join(' '));}
+let airSoSwap=false;
+function airToggleSoSwap(){airSoSwap=!airSoSwap;abComContexto('air',()=>{renderTAb();renderAbResumo();});}
+function abTipoExtra(c){return isEveTitle(c)?AB_TIPO_EVE:isSwapDep(c)||(isAirItem(c)&&airEhSwap(c))?AB_TIPO_SWAP:'';}
 function abChavePivot(c){return abTipoExtra(c)||fmtSubstatus(c.substatus);}
 function abOrdemPivot(a,b){const x=[AB_TIPO_SWAP,AB_TIPO_EVE],ia=x.indexOf(a),ib=x.indexOf(b);if(ia>=0||ib>=0)return(ia<0?-1:ia)-(ib<0?-1:ib)||0;return abOrdenarPor(AB_ORDEM_SUB)(a,b);}
 function abExtrasSwapEve(){
@@ -25320,7 +25326,7 @@ function renderAbResumo(){
   if(!body||body.style.display==='none')return;
   abIncluirSync();
   const cfg=abIncluirCfg();
-  const ch=abResumoWhatsappScope(gFAb()).filter(c=>{const t=abTipoExtra(c);return t===AB_TIPO_SWAP?cfg.swap:t===AB_TIPO_EVE?cfg.eve:true;});
+  const ch=abResumoWhatsappScope(gFAb()).filter(c=>{if(abPainelAtivo==='air')return true;const t=abTipoExtra(c);return t===AB_TIPO_SWAP?cfg.swap:t===AB_TIPO_EVE?cfg.eve:true;});
   abRenderPivot(ch);
   abRenderBlocos(ch);
   const pb=abEl('ab-btn-pivot');if(pb)pb.disabled=ch.length===0;
