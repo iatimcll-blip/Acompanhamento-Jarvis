@@ -40,8 +40,9 @@ const LIMITE_EXPORT = '5000';
 /* Colunas do CSV do AIR que o painel usa para importar (nomes em minúsculas, como vêm do AIR). */
 const COLUNAS = ['protocolo', 'data_abertura', 'hora_abertura', 'classificacao', 'status', 'fila', 'uf', 'cidade', 'contrato', 'cliente', 'logradouro', 'bairro'];
 
-/* Filtros do prompt (Prompt-AIR_B2B.txt). */
-const FILA = ['CMO - REPARO B2B', 'CMO - REPARO CORRETIVO B2B'];
+/* Filtros do prompt (Prompt-AIR_B2B.txt). As filas podem ser trocadas no painel ("Filas do AIR");
+   sem escolha, valem as duas do roteiro (mesma lista de AIR_FILAS_PADRAO no painel). */
+const FILA_PADRAO = ['CMO - REPARO B2B', 'CMO - REPARO CORRETIVO B2B'];
 const REGIONAIS_MARCAR = ['NORDESTE', 'R4', 'R5', 'R6', 'R7'];
 /* UFs dos clusters do B2B Abertos (mesma regra do painel). Fora disso (CE, PE, RJ…) não sobe para a sincronização. */
 const UFS_CLUSTER = ['MA', 'PA', 'AP', 'AM', 'PI'];
@@ -269,7 +270,7 @@ async function modoLogin() {
 /* Filtros do roteiro confirmado: Situação Aberto; Fila só CMO - REPARO B2B e CMO - REPARO CORRETIVO B2B;
    todos os status; regionais NORDESTE e R4–R7; "Aberto em" sem data.
    A lupa abre o formulário direto: não clica em "Carregar Chamados", que travava a tela. */
-async function aplicarFiltros(page) {
+async function abrirFormulario(page) {
   /* o formulário pode já estar aberto (rodada anterior ou 2ª tentativa): a lupa fecha se clicar de novo */
   const formAberto = () => page.evaluate(() => [...document.querySelectorAll('label.b-radio')].some(l => l.offsetParent !== null && /^\s*Aberto\s*$/i.test(l.textContent || '')));
   if (!(await formAberto())) {
@@ -278,6 +279,28 @@ async function aplicarFiltros(page) {
     await lupa.click();
     await page.waitForTimeout(1200);
   }
+}
+
+/* Todas as filas que o AIR oferece no formulário (bloco "Fila (N)", em que N é a quantidade marcada). */
+async function lerFilas(page) {
+  await page.waitForFunction(() => document.querySelectorAll('section.listagem').length > 0, null, { timeout: 60000 });
+  const filas = await page.evaluate(() => {
+    const norm = s => s.replace(/\s+/g, ' ').trim().toUpperCase();
+    const bloco = [...document.querySelectorAll('section.listagem')].find(s => s.parentElement.previousElementSibling && /^FILA \(\d+\)$/.test(norm(s.parentElement.previousElementSibling.textContent)));
+    if (!bloco) return [];
+    return [...new Set([...bloco.querySelectorAll('input[type=checkbox]')].map(c => norm((c.closest('label') || c.parentElement).textContent)).filter(n => n && n !== 'TODAS AS FILAS'))];
+  });
+  if (!filas.length) throw Object.assign(new Error('Não encontrei a lista de filas no formulário do AIR'), { code: 'filtros' });
+  return filas.sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
+async function aplicarFiltros(page, filas) {
+  await abrirFormulario(page);
+  const disponiveis = await lerFilas(page);
+  const norm = s => String(s).replace(/\s+/g, ' ').trim().toUpperCase();
+  const FILA = [...new Set(filas.map(norm))];
+  const ausentes = FILA.filter(f => !disponiveis.includes(f));
+  if (ausentes.length) throw Object.assign(new Error('Fila(s) não encontrada(s) no AIR: ' + ausentes.join(', ')), { code: 'filtros' });
   const r = await page.evaluate(({ FILA, REG }) => {
     const norm = s => s.replace(/\s+/g, ' ').trim().toUpperCase();
     const lab = c => { const l = c.closest('label') || (c.id && document.querySelector('label[for="' + c.id + '"]')) || c.parentElement; return l ? norm(l.textContent) : ''; };
@@ -291,10 +314,15 @@ async function aplicarFiltros(page) {
     const i1 = labs.indexOf('TODOS OS STATUS');
     const i2 = labs.indexOf('TODOS OS STATUS', i1 + 1);
     const grupoStatus = i1 >= 0 ? new Set(vis.slice(i1, i2 > 0 ? i2 : i1 + 26)) : new Set();
+    const blocoFila = [...document.querySelectorAll('section.listagem')].find(s => s.parentElement.previousElementSibling && /^FILA \(\d+\)$/.test(norm(s.parentElement.previousElementSibling.textContent)));
+    const cbsFila = [...blocoFila.querySelectorAll('input[type=checkbox]')];
+    const doBlocoFila = new Set(cbsFila);
     vis.forEach((c, i) => {
-      const want = grupoStatus.has(c) || fila.includes(labs[i]);
-      if (want !== c.checked) c.click();
+      if (!doBlocoFila.has(c) && grupoStatus.has(c) !== c.checked) c.click();
     });
+    /* filas: primeiro o "TODAS AS FILAS" (que mexe em todas), depois uma a uma */
+    const nomeFila = c => norm((c.closest('label') || c.parentElement).textContent);
+    cbsFila.forEach(c => { const quer = fila.includes(nomeFila(c)); if (quer !== c.checked) c.click(); });
     /* Regionais: cada uma é um cabeçalho (.containerRegional) que abre o grupo das suas unidades
        (ARA, ABT… para NORDESTE). Marca todas as unidades das regionais pedidas e desmarca as demais.
        O grupo pode estar recolhido: o clique no input funciona mesmo assim. */
@@ -309,7 +337,7 @@ async function aplicarFiltros(page) {
       cbs.forEach(c => { if (c.checked !== quer) c.click(); });
       if (quer) { unidadesTotal += cbs.length; unidadesMarcadas += cbs.filter(c => c.checked).length; }
     });
-    const marcadosFila = vis.filter((c, i) => fila.includes(labs[i]) && c.checked).length;
+    const marcadosFila = new Set(cbsFila.filter(c => c.checked).map(nomeFila)).size;
     const marcadosReg = grupos.filter(g => reg.includes(g.nome)).length;
     const marcadosStatus = [...grupoStatus].filter(c => c.checked).length;
     return { aberto, marcadosFila, marcadosReg, unidadesTotal, unidadesMarcadas, marcadosStatus };
@@ -324,6 +352,7 @@ async function aplicarFiltros(page) {
   /* espera a lista carregar por completo (o botão de exportar volta ao normal) */
   await page.locator('button:not(.is-loading):has(i.fa-table) >> visible=true').first().waitFor({ state: 'visible', timeout: 360000 });
   await page.waitForTimeout(1500);
+  return disponiveis;
 }
 
 async function exportarCsv(page, downloadDir) {
@@ -413,13 +442,23 @@ async function rodada() {
       await esperarLoginNoPC(ctx, page);
       await status({ lastRunStartedAt: inicio, step: 2, pct: 35, state: 'running', errorCode: '', stepTxt: 'Login feito — aplicando os filtros…' });
     }
+    /* painel pediu só a lista de filas: lê o formulário e termina, sem filtrar nem exportar */
+    if (local && local.soFilas) {
+      await status({ lastRunStartedAt: inicio, step: 2, pct: 60, stepTxt: 'Lendo as filas do AIR…' });
+      await abrirFormulario(page);
+      local.filas(await lerFilas(page));
+      await status({ lastRunStartedAt: inicio, lastRunConclusion: 'success', state: 'done', pct: 100, stepTxt: 'Lista de filas atualizada', errorCode: '', lastError: '' });
+      return;
+    }
+    const filas = (local && local.escolhidas && local.escolhidas.length) ? local.escolhidas : FILA_PADRAO;
     /* até 2 tentativas: se a tela travar ou o export falhar, recarrega o AIR e tenta de novo */
     let arquivo = null;
     let ultimoErro = null;
     for (let t = 1; t <= 2 && !arquivo; t++) {
       try {
         await status({ lastRunStartedAt: inicio, step: 2, pct: 40, stepTxt: `Aplicando os filtros (tentativa ${t} de 2)…` });
-        await aplicarFiltros(page);
+        const disponiveis = await aplicarFiltros(page, filas);
+        if (local) local.filas(disponiveis);
         await status({ lastRunStartedAt: inicio, step: 3, pct: 60, stepTxt: `Exportando os chamados (tentativa ${t} de 2)…` });
         arquivo = await exportarCsv(page, downloadDir);
       } catch (e) {
@@ -433,8 +472,10 @@ async function rodada() {
     }
     if (!arquivo) throw Object.assign(new Error(`Não foi possível exportar após 2 tentativas: ${ultimoErro.message.split('\n')[0]}`), { code: 'travou' });
     const bruto = fs.readFileSync(arquivo, 'utf8');
-    const { csv, n, descartados, foraClusters } = csvSomenteColunas(bruto);
     fs.unlinkSync(arquivo);
+    /* export cheio = AIR cortou a lista: melhor não atualizar do que mostrar uma base pela metade */
+    if (lerCsv(bruto).length - 1 >= Number(LIMITE_EXPORT)) throw Object.assign(new Error(`As filas marcadas passam do limite de ${LIMITE_EXPORT} chamados do export. Marque menos filas.`), { code: 'limite' });
+    const { csv, n, descartados, foraClusters } = csvSomenteColunas(bruto);
     if (!n) throw Object.assign(new Error('O export do AIR veio sem chamados.'), { code: 'vazio' });
     await status({ lastRunStartedAt: inicio, step: 4, pct: 80, chamados: n, stepTxt: `Gravando ${n} chamados na sincronização…` });
     await (local ? local.entregar : gravarNaSincronizacao)(csv, n, inicio, descartados);
@@ -530,8 +571,8 @@ async function importarExport(arquivo) {
 
 module.exports = {
   comPausas,
-  rodadaLocal: async (relatar, entregar) => {
-    local = { relatar, entregar };
+  rodadaLocal: async (relatar, entregar, opcoes = {}) => {
+    local = { relatar, entregar, escolhidas: opcoes.filas, soFilas: !!opcoes.soFilas, filas: opcoes.aoLerFilas || (() => {}) };
     await rodada();
   },
 };

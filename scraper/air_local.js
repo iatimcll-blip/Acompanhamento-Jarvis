@@ -11,21 +11,25 @@ const PORTA = 47831;
 /* só o painel publicado pode pedir: outro site aberto no navegador não recebe os chamados */
 const ORIGEM = 'https://iatimcll-blip.github.io';
 
+/* 2 = aceita as filas escolhidas no painel. O painel confere antes de pedir. */
+const VERSAO = 2;
 let estado = { state: 'idle' };
 let rodando = false;
 
-async function atualizar(anteriores) {
+async function atualizar(anteriores, filas, soFilas) {
   rodando = true;
   const id = Date.now();
   let base = null;
+  let lista = null;
   estado = { id, state: 'running', pct: 5, stepTxt: 'Iniciando…' };
   try {
     await air.rodadaLocal(
-      s => { estado = { ...s, id, ...(s.lastRunConclusion === 'success' ? base : {}) }; },
+      s => { estado = { ...s, id, ...(s.lastRunConclusion === 'success' ? { ...base, filas: lista } : {}) }; },
       (csv, n, inicio, descartados) => {
         const at = new Date().toISOString();
         base = { at, csv: air.comPausas(csv, { dAir: anteriores }, at), descartados };
-      });
+      },
+      { filas, soFilas, aoLerFilas: f => { lista = f; } });
   } catch (e) {
     console.log('Erro:', e.message);
     estado = { id, state: 'done', lastRunConclusion: 'error', errorCode: e.code || 'erro', lastError: String(e.message).split('\n')[0] };
@@ -45,15 +49,20 @@ http.createServer((req, res) => {
     res.writeHead(204, { 'Access-Control-Allow-Origin': ORIGEM, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Private-Network': 'true' });
     return res.end();
   }
-  if (req.method === 'GET' && req.url === '/status') return responder(res, 200, estado);
+  if (req.method === 'GET' && req.url === '/status') return responder(res, 200, { ...estado, versao: VERSAO });
   if (req.method === 'POST' && req.url === '/atualizar' && req.headers['content-type'] === 'application/json') {
     let corpo = '';
     req.on('data', c => { corpo += c; if (corpo.length > 2e6) req.destroy(); });
     req.on('end', () => {
-      let anteriores = [];
-      try { const j = JSON.parse(corpo); if (Array.isArray(j.anteriores)) anteriores = j.anteriores; } catch (_) {}
+      let anteriores = [], filas = [], soFilas = false;
+      try {
+        const j = JSON.parse(corpo);
+        if (Array.isArray(j.anteriores)) anteriores = j.anteriores;
+        if (Array.isArray(j.filas)) filas = j.filas.filter(f => typeof f === 'string' && f.length <= 150).slice(0, 500);
+        soFilas = j.soFilas === true;
+      } catch (_) {}
       const emAndamento = rodando;
-      if (!rodando) atualizar(anteriores);
+      if (!rodando) atualizar(anteriores, filas, soFilas);
       responder(res, 200, { ok: true, id: estado.id, emAndamento });
     });
     return;

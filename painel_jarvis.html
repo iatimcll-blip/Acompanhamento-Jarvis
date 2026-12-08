@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-08T23:30:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-09T00:10:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -12910,6 +12910,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
           <button class="mop-ref-btn" onclick="abrirModalRegrasSla()" title="Como o relógio de SLA é calculado"><i class="ti ti-clock-hour-4"></i> Regras de SLA</button>
                     <button class="mop-ref-btn admin-only" onclick="document.getElementById('file-air').click()" data-up="abertos"><i class="ti ti-database"></i> Atualizar base</button>
           <label data-up="abertos" class="mop-ref-btn admin-only" style="cursor:pointer" title="Base nacional sem filtro prévio (aba Export) — separa automaticamente os chamados de PI/MA/PA/AM/AP, inferindo a cidade pelo Título quando a UF não vier preenchida. Vale para Abertos e SWAP juntos."><i class="ti ti-world-upload"></i> Anexar base AIR<input type="file" id="file-air" accept=".csv,.xlsx,.xls" multiple style="display:none"></label>
+          <button class="mop-ref-btn admin-only" id="air-filas-btn" onclick="airAbrirFilas()" title="Escolher as filas do AIR que o botão Atualizar busca"><i class="ti ti-list-check"></i> <span id="air-filas-txt">Filas do AIR</span></button>
           <button data-up="*" class="mop-ref-btn admin-only air-atualizar-run" onclick="airAtualizarPainel()" title="Busca os chamados no AIR pelo agente deste computador e atualiza o painel em todos os aparelhos"><i class="ti ti-refresh"></i> <span class="air-atualizar-txt">Atualizar</span></button>
           <span data-up="atrix" class="ab-upd-badge admin-only" id="atrix-timer-badge-air" title="Tempo desde a última sincronização de substatus via Atrix"><i class="ti ti-hourglass-low"></i><span id="atrix-timer-txt-air">—</span><span class="atrix-who" id="atrix-who-air" hidden></span></span>
           <button data-up="atrix" class="mop-ref-btn admin-only" onclick="abrirAtrixLog()" title="Quem clicou em Atualizar: todos os registros por usuário, data e horário"><i class="ti ti-list-details"></i> Log</button>
@@ -16515,6 +16516,25 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
   </div>
 </div>
 <style>#tb-air .ab-card{cursor:pointer}</style>
+<div id="modal-air-filas" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);align-items:center;justify-content:center;padding:16px">
+  <div style="background:var(--bg2,#fff);border:1px solid rgba(128,128,128,.3);border-radius:12px;padding:16px 18px;width:min(620px,100%);max-height:92vh;display:flex;flex-direction:column;gap:8px;font-size:13px">
+    <div style="font-weight:700;color:var(--tx);font-size:15px">Filas do AIR <span id="air-filas-cont" style="font-weight:500;font-size:12px;color:var(--tx3)"></span></div>
+    <div style="color:var(--tx3);font-size:12px">O botão Atualizar busca só as filas marcadas. Os chamados vão para a sincronização, que é pública: não marque filas de clientes residenciais.</div>
+    <input class="finput" id="air-filas-busca" placeholder="Contém…" oninput="airDesenharFilas()" style="width:100%">
+    <div style="display:flex;flex-wrap:wrap;gap:6px">
+      <button type="button" class="mop-ref-btn" onclick="airBuscarFilas()"><i class="ti ti-refresh"></i> Buscar filas no AIR</button>
+      <button type="button" class="mop-ref-btn" onclick="airMarcarVisiveis(true)">Marcar listadas</button>
+      <button type="button" class="mop-ref-btn" onclick="airMarcarVisiveis(false)">Desmarcar listadas</button>
+      <button type="button" class="mop-ref-btn" onclick="airFilasPadrao()">Só as 2 do roteiro</button>
+    </div>
+    <div id="air-filas-msg" style="color:var(--blue);font-size:12px"></div>
+    <div id="air-filas-body" style="overflow:auto;flex:1;min-height:90px;border:1px solid rgba(128,128,128,.25);border-radius:8px;padding:6px 10px"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button type="button" class="mop-ref-btn" onclick="document.getElementById('modal-air-filas').style.display='none'">Cancelar</button>
+      <button type="button" class="mop-ref-btn" onclick="airSalvarFilas()"><i class="ti ti-check"></i> Salvar</button>
+    </div>
+  </div>
+</div>
 <div id="modal-air-filtros" onclick="if(event.target===this)this.style.display='none'" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);align-items:center;justify-content:center;padding:16px">
   <div style="background:var(--bg2,#fff);border:1px solid rgba(128,128,128,.3);border-radius:12px;padding:16px 18px;width:min(560px,100%);max-height:90vh;overflow:auto;font-size:13px">
     <div style="font-weight:700;color:var(--tx);font-size:15px">Filtros do B2B Open (AIR)</div>
@@ -17028,6 +17048,12 @@ let prefChartBucket='';
 let selRepMes=[],selRepSemana=[],selRepCluster=[],selRepCausa=[],selRepSeg=[],selRepSrch='';
 const AB_SEL={ab:{mop:[],faixa:[],sub:[],uf:[]},air:{mop:[],faixa:[],sub:[],uf:[]}};
 function abSel(){return AB_SEL[abPainelAtivo];}
+/* Filas do AIR que o agente marca ao atualizar. A escolha sincroniza (qualquer PC busca a mesma base);
+   a lista completa que o AIR oferece fica só no aparelho (localStorage). */
+const AIR_FILAS_PADRAO=['CMO - REPARO B2B','CMO - REPARO CORRETIVO B2B'];
+let airFilasSync={at:'',lista:[]};
+function airFilasEscolhidas(){return airFilasSync.lista.length?airFilasSync.lista:AIR_FILAS_PADRAO;}
+function airFilasAdotar(v){if(v&&typeof v.at==='string'&&v.at>airFilasSync.at&&Array.isArray(v.lista)){airFilasSync={at:v.at,lista:v.lista.filter(f=>typeof f==='string')};if(typeof airRotuloFilas==='function')airRotuloFilas();}}
 let selSwapMop=[],selSwapFaixa=[],selSwapSub=[],selSwapUf=[];
 let selEveMop=[],selEveFaixa=[],selEveSub=[],selEveUf=[];
 let selEncCluster=[],selEncAging=[],selEncCausa=[],selEncUf=[],selEncSemana=[],selEncSeg=[],selEncOut=[];
@@ -17766,6 +17792,7 @@ async function fetchGhRawState(){
    mesclar o que ela trouxe. */
 function _mergeGhRemoteIntoLocal(remoteSt){
   if(!(remoteSt&&remoteSt.savedAt))return;
+  airFilasAdotar(remoteSt.airFilasSync);
   /* quem atualizou o Atrix: o mais recente vence, antes do gate de savedAt abaixo */
   try{if(remoteSt.atrixLastTrigger)_atrixTrigAdopt(remoteSt.atrixLastTrigger);_atrixLogAdopt(remoteSt.atrixTriggerLog);}catch(_){}
   try{_abBiAdopt(remoteSt.abBiLink);_pbiAdopt(remoteSt.abPbiAplicadoAt);_pbiTicketAdopt(remoteSt.abPbiTicket);_encTicketAdopt(remoteSt.encPbiTicket);}catch(_){}
@@ -19803,6 +19830,7 @@ const REMOTE_MERGE_SECTIONS=[
   {at:'mxSync.at',keys:['mxSync']},
   {at:'ampliSync.at',keys:['ampliSync']},
   {at:'wppTunelSync.at',keys:['wppTunelSync']},
+  {at:'airFilasSync.at',keys:['airFilasSync']},
 ];
 function _stPath(obj,path){return path.split('.').reduce((o,k)=>o&&o[k],obj);}
 function mergeRemoteStateForRestore(remoteSt){
@@ -19835,7 +19863,7 @@ function buildRedeState(){return{version:3,BD:rdeBD||[],AD:rdeAD||[],fileName:rd
    #f-srch-swap, #f-srch-enc, #f-srch-si, #f-srch-pref, #f-srch-pop, #prevent-q-srch)
    já leem o valor direto do DOM a cada render, sem variável global nem saveState() —
    conferido nesta mesma auditoria, não têm esse problema. */
-function buildState(){return{version:8,atrixLastTrigger,atrixTriggerLog,atrixLeituraSync,abBiLink,abPbiAplicadoAt,abPbiTicket,encPbiTicket,rsBaseSync,rsIndSync,rsDraftsSync,mxSync,ampliSync,wppTunelSync,dAb:serializeAb(),dAbCleared,dAbClearedAt,dAir:serializeAir(),lastAirAt,lastAirBaseAt,lastAirFile,airLastUpd,airErrosQtd,airErrosAt,selAirMop:AB_SEL.air.mop,selAirFaixa:AB_SEL.air.faixa,selAirSub:AB_SEL.air.sub,selAirUf:AB_SEL.air.uf,airCsv:airCsvSrc,airCsvAt:airCsvAtSrc,dEnc,dFuelVehicles,dFuelRequests,dFuelWithdrawals,dFuelAportes,fuelBalanceTotal,fuelCardBalance,fuelCardBalanceAt,fuelCycleStartDay,fuelCycleEndDay,fuelCycleStartDate,fuelCycleEndDate,monitorAudio:monAudioState||null,users:getUsers(),usersAt,selWeek,selCluster,selMes,selYear,selRepMes,selRepSemana,selRepCluster,selRepCausa,selRepSeg,selAbMop:AB_SEL.ab.mop,selAbFaixa:AB_SEL.ab.faixa,selAbSub:AB_SEL.ab.sub,selAbUf:AB_SEL.ab.uf,selSwapMop,selSwapFaixa,selSwapSub,selSwapUf,selEveMop,selEveFaixa,selEveSub,selEveUf,selEncCluster,selEncAging,selEncCausa,selEncUf,selEncSemana,selEncSeg,selEncOut,redirSelAno,rdeRedirSelAno,selSiCluster,selSiAging,selSiCausa,selSiUf,selSiSemana,selSiSeg,selSiOut,selPrefCluster,selPrefAging,selPrefCausa,selPrefUf,selPrefSemana,selPrefSeg,selPrefOut,fuelRFilter:{...fuelRFilter,q:''},fuelVFilter:{...fuelVFilter,placa:'',condutor:''},activeTab,lastAbAt,lastAbBaseAt,lastEncAt,lastEncBaseAt,lastAbFile,lastEncFile,abLastUpd,fuelBaseAt,fuelBaseAtIso,fuelBaseFile,fuelVeiculosBaseAt,fuelVeiculosBaseAtIso,fuelVeiculosBaseFile,fuelVeiculosCleared,fuelVeiculosClearedAt,ofsTecs:ofsTecTodos(),ofsRows:ofsRowsParaSync(),ofsMeta,rdeState:buildRedeState(),dAtiv,lastAtivAt,lastAtivBaseAt,lastAtivFile,selAtivUf,selAtivCidade,selAtivDep,selAtivStatusAtual,selAtivAging,selAtivSeg,selAtivFc,selAtivSubstatus,selAtivProd,selAtivTec,selAtivCluster,selAtivYear,ativGran,ativPeriod,dPrevent,dPrevTecnicos,lastPreventAt,dPop,lastPopAt,lastPopBaseAt,lastPopFile,amTickets:AM_TICKETS,amTicketsClearedAt,amLastEditAt,SB_STOCK,sbStockAt,FAP_PLACAS,FAP_APORTES,FAP_PLACAS_DEL,FAP_APORTES_DEL,fapCleared,fapClearedAt,fapAt,fapSaldoMes,fapCartao,fapCotaOverrides:{...FAP_COTA_CATEGORIA},fapCotaCondutorOverrides:{...FAP_COTA_CONDUTOR_OVERRIDES},FAP_CONSUMO_CONDUTOR,fapConsumoAt,fapConsumoCleared,fapConsumoClearedAt,FAP_CONSUMO_MC,fapConsumoMcAt,fapConsumoMcCleared,fapConsumoMcClearedAt,FAP_AUDIT,fapAuditAt,FAP_AUDIT_JUST,FAP_SALDO_CICLOS,FAP_HIER,fapHierAt,FAP_HIER_EDIT,fapBaseAlelo,fapBaseAleloAt,b2cSummary:B2C_SUMMARY,b2cSummaryAt,selB2cCluster,selB2cAno,selB2cMes,selB2cSemana,b2cMetaOverrides:b2cMetaOverrides(),selExecAno,selExecMes,selExecSemana,selExecRedeCluster,selExecEncCluster,selExecB2cCluster,execTab,AOF_SYNC_TABLE,AOF_SYNC_FILENAME,AOF_SYNC_AT,AOF_SYNC_CFG,WM_SYNC_RECORDS,WM_SYNC_FILENAME,WM_SYNC_AT,WM_SYNC_CFG,savedAt:new Date().toISOString(),savedBy:currentUser&&currentUser.username||''}}
+function buildState(){return{version:8,airFilasSync,atrixLastTrigger,atrixTriggerLog,atrixLeituraSync,abBiLink,abPbiAplicadoAt,abPbiTicket,encPbiTicket,rsBaseSync,rsIndSync,rsDraftsSync,mxSync,ampliSync,wppTunelSync,dAb:serializeAb(),dAbCleared,dAbClearedAt,dAir:serializeAir(),lastAirAt,lastAirBaseAt,lastAirFile,airLastUpd,airErrosQtd,airErrosAt,selAirMop:AB_SEL.air.mop,selAirFaixa:AB_SEL.air.faixa,selAirSub:AB_SEL.air.sub,selAirUf:AB_SEL.air.uf,airCsv:airCsvSrc,airCsvAt:airCsvAtSrc,dEnc,dFuelVehicles,dFuelRequests,dFuelWithdrawals,dFuelAportes,fuelBalanceTotal,fuelCardBalance,fuelCardBalanceAt,fuelCycleStartDay,fuelCycleEndDay,fuelCycleStartDate,fuelCycleEndDate,monitorAudio:monAudioState||null,users:getUsers(),usersAt,selWeek,selCluster,selMes,selYear,selRepMes,selRepSemana,selRepCluster,selRepCausa,selRepSeg,selAbMop:AB_SEL.ab.mop,selAbFaixa:AB_SEL.ab.faixa,selAbSub:AB_SEL.ab.sub,selAbUf:AB_SEL.ab.uf,selSwapMop,selSwapFaixa,selSwapSub,selSwapUf,selEveMop,selEveFaixa,selEveSub,selEveUf,selEncCluster,selEncAging,selEncCausa,selEncUf,selEncSemana,selEncSeg,selEncOut,redirSelAno,rdeRedirSelAno,selSiCluster,selSiAging,selSiCausa,selSiUf,selSiSemana,selSiSeg,selSiOut,selPrefCluster,selPrefAging,selPrefCausa,selPrefUf,selPrefSemana,selPrefSeg,selPrefOut,fuelRFilter:{...fuelRFilter,q:''},fuelVFilter:{...fuelVFilter,placa:'',condutor:''},activeTab,lastAbAt,lastAbBaseAt,lastEncAt,lastEncBaseAt,lastAbFile,lastEncFile,abLastUpd,fuelBaseAt,fuelBaseAtIso,fuelBaseFile,fuelVeiculosBaseAt,fuelVeiculosBaseAtIso,fuelVeiculosBaseFile,fuelVeiculosCleared,fuelVeiculosClearedAt,ofsTecs:ofsTecTodos(),ofsRows:ofsRowsParaSync(),ofsMeta,rdeState:buildRedeState(),dAtiv,lastAtivAt,lastAtivBaseAt,lastAtivFile,selAtivUf,selAtivCidade,selAtivDep,selAtivStatusAtual,selAtivAging,selAtivSeg,selAtivFc,selAtivSubstatus,selAtivProd,selAtivTec,selAtivCluster,selAtivYear,ativGran,ativPeriod,dPrevent,dPrevTecnicos,lastPreventAt,dPop,lastPopAt,lastPopBaseAt,lastPopFile,amTickets:AM_TICKETS,amTicketsClearedAt,amLastEditAt,SB_STOCK,sbStockAt,FAP_PLACAS,FAP_APORTES,FAP_PLACAS_DEL,FAP_APORTES_DEL,fapCleared,fapClearedAt,fapAt,fapSaldoMes,fapCartao,fapCotaOverrides:{...FAP_COTA_CATEGORIA},fapCotaCondutorOverrides:{...FAP_COTA_CONDUTOR_OVERRIDES},FAP_CONSUMO_CONDUTOR,fapConsumoAt,fapConsumoCleared,fapConsumoClearedAt,FAP_CONSUMO_MC,fapConsumoMcAt,fapConsumoMcCleared,fapConsumoMcClearedAt,FAP_AUDIT,fapAuditAt,FAP_AUDIT_JUST,FAP_SALDO_CICLOS,FAP_HIER,fapHierAt,FAP_HIER_EDIT,fapBaseAlelo,fapBaseAleloAt,b2cSummary:B2C_SUMMARY,b2cSummaryAt,selB2cCluster,selB2cAno,selB2cMes,selB2cSemana,b2cMetaOverrides:b2cMetaOverrides(),selExecAno,selExecMes,selExecSemana,selExecRedeCluster,selExecEncCluster,selExecB2cCluster,execTab,AOF_SYNC_TABLE,AOF_SYNC_FILENAME,AOF_SYNC_AT,AOF_SYNC_CFG,WM_SYNC_RECORDS,WM_SYNC_FILENAME,WM_SYNC_AT,WM_SYNC_CFG,savedAt:new Date().toISOString(),savedBy:currentUser&&currentUser.username||''}}
 /* Bases carregadas com a aba "Chamados UF" antes do fix do commit 8214a4a podem ter
    ficado com "cliente" salvo como o texto de auditoria interno da coluna "Origem
    UF/Cidade" (ex.: "Coluna V (ufservico)", "Inferido do Título (Col C)") — esse dado
@@ -19908,6 +19936,7 @@ function applyState(st,label){
     if(Array.isArray(st.dAir)){dAir=normalizeAbState(st.dAir);}
     if(typeof st.lastAirAt==='string')lastAirAt=st.lastAirAt;
     if(typeof st.lastAirBaseAt==='string'){lastAirBaseAt=st.lastAirBaseAt;airRotuloAtualizacao();}
+    airFilasAdotar(st.airFilasSync);
     if(typeof st.lastAirFile==='string')lastAirFile=st.lastAirFile;
     if(typeof st.airLastUpd==='string')airLastUpd=st.airLastUpd;
     if(typeof st.airErrosQtd==='number')airErrosQtd=st.airErrosQtd;
@@ -21333,7 +21362,11 @@ async function airAtualizarPainel(){
   let pct=0;
   const andamento=(p,titulo,n)=>{pct=Math.max(pct,p||0);airBotoes('AIR · '+pct+'%'+(n?' · '+n+' chamados':''),true,titulo);};
   try{
-    await airAgente('/atualizar',{anteriores:dAir.map(d=>({protocolo:d.protocolo,pausas:d.pausas||''}))});
+    const filas=airFilasEscolhidas();
+    /* agente antigo ignora as filas e traria só as do roteiro, sem avisar */
+    if(filas.slice().sort().join('|')!==AIR_FILAS_PADRAO.slice().sort().join('|'))await airExigirAgenteNovo();
+    const pedido=await airAgente('/atualizar',{anteriores:dAir.map(d=>({protocolo:d.protocolo,pausas:d.pausas||''})),filas});
+    if(pedido.emAndamento)throw new Error('o agente deste computador ainda está em outra busca; aguarde terminar');
     while(Date.now()-t0<20*60000){
       await new Promise(r=>setTimeout(r,2000));
       const s=await airAgente('/status');
@@ -21342,6 +21375,7 @@ async function airAtualizarPainel(){
         andamento(s.pct,s.stepTxt||'Atualizando…',s.chamados);continue;
       }
       if(s.lastRunConclusion!=='success'||!s.csv)throw new Error(s.lastError||'o agente não concluiu a busca');
+      airGuardarLista(s.filas);
       andamento(95,'Carregando a base no painel…',s.chamados);
       const wb=XLSX.read(s.csv,{type:'string',raw:true});
       airErrosQtd=s.descartados||0;airErrosAt=s.at;
@@ -21358,6 +21392,71 @@ async function airAtualizarPainel(){
     if(e.semAgente)airLinkInstalar(true);
     _ghToast('AIR: '+e.message,'#ea580c',9000);
   }finally{_airRodando=false;}
+}
+async function airExigirAgenteNovo(){
+  const s=await airAgente('/status');
+  if(!(s.versao>=2)){const e=new Error('o agente deste computador está desatualizado e não escolhe filas. Instale de novo pelo ícone "Instalar agente neste PC", no menu do topo');e.semAgente=true;throw e;}
+}
+const AIR_FILAS_LISTA_KEY='jarvis:air:filas-lista';
+function airListaFilas(){
+  let l=[];try{l=JSON.parse(localStorage.getItem(AIR_FILAS_LISTA_KEY))||[];}catch(_){}
+  return [...new Set([...airFilasEscolhidas(),...l])];
+}
+function airGuardarLista(l){if(Array.isArray(l)&&l.length){try{localStorage.setItem(AIR_FILAS_LISTA_KEY,JSON.stringify(l));}catch(_){}}}
+function airRotuloFilas(){const t=document.getElementById('air-filas-txt');if(t)t.textContent='Filas do AIR ('+airFilasEscolhidas().length+')';}
+setTimeout(airRotuloFilas,1500);
+let _airMarcadas=new Set(),_airBuscandoFilas=false;
+function airAbrirFilas(){
+  _airMarcadas=new Set(airFilasEscolhidas());
+  document.getElementById('air-filas-busca').value='';
+  document.getElementById('air-filas-msg').textContent='';
+  airDesenharFilas();
+  document.getElementById('modal-air-filas').style.display='flex';
+}
+function airDesenharFilas(){
+  const q=nk(document.getElementById('air-filas-busca').value);
+  const escolhidas=new Set(airFilasEscolhidas()),todas=airListaFilas();
+  /* marcadas primeiro; a ordem usa o que está salvo, para a linha não pular ao clicar */
+  const lista=todas.filter(f=>!q||nk(f).includes(q)).sort((a,b)=>(escolhidas.has(b)-escolhidas.has(a))||a.localeCompare(b,'pt-BR'));
+  document.getElementById('air-filas-body').innerHTML=lista.map(f=>`<label style="display:flex;gap:8px;align-items:center;cursor:pointer;color:var(--tx);padding:3px 0"><input type="checkbox" value="${eh(f)}"${_airMarcadas.has(f)?' checked':''} onchange="airMarcarFila(this)"><span>${eh(f)}</span></label>`).join('')||'<div style="color:var(--tx3)">Nenhuma fila com esse nome.</div>';
+  airContarFilas(todas.length);
+}
+function airContarFilas(total){document.getElementById('air-filas-cont').textContent=_airMarcadas.size+' marcada(s) de '+(total||airListaFilas().length);}
+function airMarcarFila(i){if(i.checked)_airMarcadas.add(i.value);else _airMarcadas.delete(i.value);airContarFilas();}
+function airMarcarVisiveis(marcar){document.querySelectorAll('#air-filas-body input').forEach(i=>{i.checked=marcar;airMarcarFila(i);});}
+function airFilasPadrao(){_airMarcadas=new Set(AIR_FILAS_PADRAO);airDesenharFilas();}
+function airSalvarFilas(){
+  const msg=document.getElementById('air-filas-msg');
+  if(!_airMarcadas.size){msg.textContent='Marque pelo menos uma fila.';return;}
+  airFilasSync={at:new Date().toISOString(),lista:[..._airMarcadas]};
+  airRotuloFilas();saveState();
+  document.getElementById('modal-air-filas').style.display='none';
+  _ghToast('Filas salvas. Clique em Atualizar para buscar os chamados dessas filas.','var(--blue)',8000);
+}
+async function airBuscarFilas(){
+  const msg=document.getElementById('air-filas-msg');
+  if(_airBuscandoFilas||_airRodando){msg.textContent='O agente está ocupado; aguarde a busca atual terminar.';return;}
+  _airBuscandoFilas=true;airLinkInstalar(false);
+  try{
+    msg.textContent='Chamando o agente deste computador…';
+    await airExigirAgenteNovo();
+    const pedido=await airAgente('/atualizar',{soFilas:true});
+    if(pedido.emAndamento)throw new Error('o agente deste computador ainda está em outra busca; aguarde terminar');
+    const t0=Date.now();
+    while(Date.now()-t0<15*60000){
+      await new Promise(r=>setTimeout(r,2000));
+      const s=await airAgente('/status');
+      if(s.state==='running'){msg.textContent=s.stepTxt||'Buscando…';continue;}
+      if(s.lastRunConclusion!=='success'||!s.filas)throw new Error(s.lastError||'o agente não conseguiu ler as filas');
+      airGuardarLista(s.filas);airDesenharFilas();
+      msg.textContent=s.filas.length+' filas lidas do AIR.';
+      return;
+    }
+    throw new Error('a busca passou de 15 min sem terminar');
+  }catch(e){
+    msg.textContent='Não foi possível buscar: '+e.message.replace(/\.$/,'')+'.';
+    if(e.semAgente)airLinkInstalar(true);
+  }finally{_airBuscandoFilas=false;}
 }
 function airAnexarArquivos(fileList){
   const arr=Array.from(fileList||[]);if(!arr.length)return;
