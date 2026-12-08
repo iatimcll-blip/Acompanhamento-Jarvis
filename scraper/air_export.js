@@ -70,7 +70,10 @@ function ghRequest(method, pathUrl, body) {
 async function lerArquivo(filePath) {
   const r = await ghRequest('GET', `/repos/${GH_REPO}/contents/${filePath}?ref=${GH_BRANCH}&t=${Date.now()}`);
   if (r.notFound) return { sha: null, text: null };
-  return { sha: r.sha, text: Buffer.from(r.content, 'base64').toString('utf8') };
+  if (r.content) return { sha: r.sha, text: Buffer.from(r.content, 'base64').toString('utf8') };
+  /* arquivo grande (>1 MB): a API de contents não devolve o conteúdo; lê pelo blob */
+  const b = await ghRequest('GET', `/repos/${GH_REPO}/git/blobs/${r.sha}`);
+  return { sha: r.sha, text: Buffer.from(b.content, 'base64').toString('utf8') };
 }
 
 async function escreverArquivo(filePath, conteudoBuffer, sha, mensagem) {
