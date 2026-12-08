@@ -259,7 +259,8 @@ async function aplicarFiltros(page) {
     const norm = s => s.replace(/\s+/g, ' ').trim().toUpperCase();
     const lab = c => { const l = c.closest('label') || (c.id && document.querySelector('label[for="' + c.id + '"]')) || c.parentElement; return l ? norm(l.textContent) : ''; };
     /* o botão "Aberto" da Situação já vem selecionado no AIR (roteiro); aqui só confirma que existe */
-    const aberto = [...document.querySelectorAll('button')].some(b => b.offsetParent !== null && norm(b.innerText || '') === 'ABERTO');
+    /* Situação: rótulos "Concluído | Todos | Aberto" (radios); o selecionado tem a classe is-primary */
+    const aberto = [...document.querySelectorAll('label.b-radio')].some(l => l.offsetParent !== null && norm(l.textContent || '') === 'ABERTO' && (l.classList.contains('is-primary') || !!(l.querySelector('input') || {}).checked));
     const vis = [...document.querySelectorAll('input[type=checkbox]')].filter(c => c.offsetParent !== null);
     const labs = vis.map(lab);
     const fila = FILA.map(norm), reg = REG.map(norm);
