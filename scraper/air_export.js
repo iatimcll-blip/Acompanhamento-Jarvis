@@ -300,7 +300,8 @@ async function aplicarFiltros(page) {
   if (r.marcadosReg !== REGIONAIS_MARCAR.length) throw Object.assign(new Error(`Regionais: ${r.marcadosReg} de ${REGIONAIS_MARCAR.length} encontradas na tela`), { code: 'filtros' });
   if (!r.unidadesTotal || r.unidadesMarcadas !== r.unidadesTotal) throw Object.assign(new Error(`Unidades das regionais: ${r.unidadesMarcadas} de ${r.unidadesTotal} marcadas`), { code: 'filtros' });
   if (r.marcadosStatus < 20) throw Object.assign(new Error(`Status: ${r.marcadosStatus} marcados (esperado: todos)`), { code: 'filtros' });
-  await page.getByRole('button', { name: /^filtrar$/i }).first().click();
+  /* o nome acessível do botão é "🔍 Filtrar" (ícone + texto): regex sem âncoras */
+  await page.getByRole('button', { name: /filtrar/i }).first().click();
   /* espera a lista carregar por completo (o botão de exportar volta ao normal) */
   await page.locator('button:not(.is-loading):has(i.fa-table) >> visible=true').first().waitFor({ state: 'visible', timeout: 360000 });
   await page.waitForTimeout(1500);
@@ -312,7 +313,7 @@ async function exportarCsv(page, downloadDir) {
   await page.locator('#quantidadeExport').selectOption(LIMITE_EXPORT);
   const [download] = await Promise.all([
     page.waitForEvent('download', { timeout: 180000 }),
-    page.locator('.modal-card, .modal-content, .modal, [role=dialog]').getByRole('button', { name: /^confirmar$/i }).first().click(),
+    page.locator('.modal-card, .modal-content, .modal, [role=dialog]').getByRole('button', { name: /confirmar/i }).first().click(),
   ]);
   const destino = path.join(downloadDir, 'air-export-' + Date.now() + '.csv');
   await download.saveAs(destino);
