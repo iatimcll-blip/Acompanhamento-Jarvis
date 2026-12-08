@@ -163,17 +163,35 @@ async function clicarEntrarAlloha(page) {
     }
   }
   /* a sessão vale para o contexto inteiro: recarrega a página principal para pegar o login */
-  await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
+  await abrirChamados(page).catch(() => {});
   return true;
 }
 
-/* Só conta como logado quando a tela de chamados aparece de fato. Página vazia ou de permissões
-   (rota #/permissoes) NÃO é login: antes isso fechava o --login com uma sessão inválida. */
+/* Tela de chamados do AIR (rota de lista). A raiz do AIR (/logistica/) cai na rota #/permissoes, que
+   renderiza em branco com a sessão já logada: por isso a rodada sempre vai direto para #/chamado. */
+const AIR_CHAMADOS = AIR_URL + '#/chamado';
+/* Lupa de filtros na barra da lista: é um <a class="button is-light"> (versão 2.8.26 do AIR), não um <button> */
+const LUPA = ':is(button,a):has(i.fa-search)';
+
+/* Abre a lista de chamados; se a tela ficar em branco (o SPA não renderizou), recarrega a página. */
+async function abrirChamados(page) {
+  await page.goto(AIR_CHAMADOS, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
+  await page.waitForTimeout(3000);
+  const tam = await page.evaluate(() => ((document.body && document.body.innerText) || '').trim().length).catch(() => 0);
+  if (tam < 5) {
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
+    await page.waitForTimeout(3000);
+  }
+}
+
+/* Logado = a tela de chamados apareceu: pelo texto dos botões OU pela lupa de filtros visível.
+   Página vazia, de permissões ou de login NÃO é sessão válida. */
 async function estaLogado(page) {
   if (/\/login/.test(page.url())) return false;
   const txt = await page.evaluate(() => document.body.innerText || '');
   if (/Entrar com login Alloha|Autentique-se/.test(txt)) return false;
-  return /Carregar Chamados|Carregar Resumo|Ver todos/.test(txt);
+  if (/Carregar Chamados|Carregar Resumo|Ver todos/.test(txt)) return true;
+  return (await page.locator(LUPA + ' >> visible=true').count().catch(() => 0)) > 0;
 }
 
 /* Estado atual da página (URL + texto visível), para o log e para detectar tela em branco. */
@@ -193,16 +211,16 @@ async function passoLogin(page) {
   if (abas.length) {
     const voltou = abas.some(p => /air\.sumicity\.net\.br/.test(p.url()) && !/\/login/.test(p.url()));
     if (!voltou) return 'aguardando a aba do Alloha';
-    await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
+    await abrirChamados(page).catch(() => {});
     return 'login feito na aba do Alloha; recarreguei o AIR';
   }
   const d = await diagnostico(page);
   if (/\/login/.test(d.url) || d.vazia) {
     if (await clicarEntrarAlloha(page)) return 'cliquei em "Entrar com login Alloha"';
-    await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
+    await abrirChamados(page).catch(() => {});
     return 'recarreguei a página de login';
   }
-  await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
+  await abrirChamados(page).catch(() => {});
   return 'voltei ao AIR';
 }
 
@@ -211,7 +229,7 @@ async function passoLogin(page) {
 async function modoLogin() {
   const { ctx } = await abrirContexto(false);
   const page = ctx.pages()[0] || await ctx.newPage();
-  await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
+  await abrirChamados(page).catch(() => {});
   console.log('Janela aberta. Entre no AIR com o seu login Alloha. O agente percebe quando a lista de chamados aparecer, salva a sessão e fecha a janela sozinho.');
   const t0 = Date.now();
   let ok = false;
@@ -233,7 +251,7 @@ async function modoLogin() {
    todos os status; regionais NORDESTE e R4–R7; "Aberto em" sem data.
    A lupa abre o formulário direto: não clica em "Carregar Chamados", que travava a tela. */
 async function aplicarFiltros(page) {
-  const lupa = page.locator('button:has(i.fa-search) >> visible=true').first();
+  const lupa = page.locator(LUPA + ' >> visible=true').first();
   await lupa.waitFor({ state: 'visible', timeout: 60000 });
   await lupa.click();
   await page.waitForTimeout(1200);
@@ -292,7 +310,7 @@ async function esperarLoginNoPC(ctx, page) {
   while (Date.now() - t0 < ESPERA_LOGIN_MIN * 60000) {
     await page.waitForTimeout(5000);
     if (await estaLogado(page).catch(() => false)) {
-      await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
+      await abrirChamados(page).catch(() => {});
       await page.waitForTimeout(2000);
       return true;
     }
@@ -312,7 +330,7 @@ async function rodada() {
   try {
     /* no Chrome já aberto, usa a aba do AIR que a pessoa deixou logada */
     let page = (cdp && ctx.pages().find(p => /air\.sumicity\.net\.br/.test(p.url()))) || ctx.pages()[0] || await ctx.newPage();
-    await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 });
+    await abrirChamados(page);
     /* espera até 30 s a tela carregar antes de concluir que não há sessão (evita abrir login à toa) */
     const esperarLogin = async (ms) => {
       for (let t = 0; t < ms / 2000; t++) {
@@ -333,7 +351,7 @@ async function rodada() {
       await ctx.close();
       ({ ctx, downloadDir } = await abrirContexto(false));
       page = ctx.pages()[0] || await ctx.newPage();
-      await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 });
+      await abrirChamados(page);
       await page.waitForTimeout(2000);
       await clicarEntrarAlloha(page);
       await esperarLoginNoPC(ctx, page);
@@ -352,7 +370,7 @@ async function rodada() {
         ultimoErro = e;
         console.log(`Tentativa ${t} falhou: ${e.message.split('\n')[0]}`);
         if (t < 2) {
-          await page.goto(AIR_URL, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
+          await abrirChamados(page).catch(() => {});
           await page.waitForTimeout(3000);
         }
       }
