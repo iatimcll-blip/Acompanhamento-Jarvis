@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-08T13:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-08T14:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -19452,7 +19452,11 @@ function abStatusCardClass(v){
   if(s.includes('PENDENTE')&&s.includes('AGENDAMENTO'))return'row-blue';
   return'';
 }
+/* chamado da base AIR (só ela traz o campo logradouro). SLA do AIR: da abertura (data + hora) até agora,
+   contando só horário comercial — sem pausa por substatus e sem relógio 24h de operadora. */
+function isAirItem(d){return !!d&&typeof d.logradouro==='string';}
 function substatusLamp(d){
+  if(isAirItem(d))return'<span class="sla-lamp lamp-green" title="SLA contando em horário comercial"></span>';
   if(isPausedSubstatus(d.substatus))return'<span class="sla-lamp lamp-orange" title="SLA congelado por substatus"></span>';
   if(isOperatorClient(d))return'<span class="sla-lamp lamp-blue" title="Operadora: contagem continua"></span>';
   return'<span class="sla-lamp lamp-green" title="SLA contando normalmente"></span>';
@@ -19470,7 +19474,7 @@ function slaActiveHoursBetween(start,end,d){if(!start||!end||end<=start)return 0
    slaActiveHoursBetween) tratava isSwapRepair(); nos formatos antigos isso nunca aparecia porque
    a planilha sempre trazia um SLA pronto (dynamicSheetSla ficava true pra todo mundo, inclusive
    Swap), mas pra uma base sem esse campo o Swap caía por engano no cálculo de horário comercial. */
-function computeSlaHours(d,now=new Date()){if(d.dynamicSheetSla){const base=Number(d.sheetSlaH??d.originalSlaH??d.slaH??0);const anchor=parseOpeningDate(d.slaBaseAt)||now;const end=isPausedSubstatus(d.substatus)?(d.pauseStart||anchor):now;return Math.max(0,base+slaActiveHoursBetween(anchor,end,d))}if(!d.openedAt)return d.originalSlaH||d.slaLimitH||0;if(isOperatorClient(d)||isSwapRepair(d))return Math.max(0,(now-d.openedAt)/3600000);const base=businessHoursBetween(d.openedAt,now);const paused=Number(d.pausedBusinessH||0)+(d.pauseStart?businessHoursBetween(d.pauseStart,now):0);return Math.max(0,base-paused)}
+function computeSlaHours(d,now=new Date()){if(isAirItem(d))return d.openedAt?businessHoursBetween(d.openedAt,now):0;if(d.dynamicSheetSla){const base=Number(d.sheetSlaH??d.originalSlaH??d.slaH??0);const anchor=parseOpeningDate(d.slaBaseAt)||now;const end=isPausedSubstatus(d.substatus)?(d.pauseStart||anchor):now;return Math.max(0,base+slaActiveHoursBetween(anchor,end,d))}if(!d.openedAt)return d.originalSlaH||d.slaLimitH||0;if(isOperatorClient(d)||isSwapRepair(d))return Math.max(0,(now-d.openedAt)/3600000);const base=businessHoursBetween(d.openedAt,now);const paused=Number(d.pausedBusinessH||0)+(d.pauseStart?businessHoursBetween(d.pauseStart,now):0);return Math.max(0,base-paused)}
 function slaBaseLimit(r){const v=gv(r,['SLA Base','SLA Meta','Meta SLA','Prazo SLA','SLA Prazo','SLA Contratado','SLA Limite','SLA limite (h)','Prazo (h)','Prazo']);return v===''?0:ph(v)}
 const SLA_LIMIT_POR_MOP={'MA CAP':8,'MA INT':8,'PI CAP':8,'PI INT':8,'PA CAP':8,'PA INT':8,'AP / AM':4,'SLN MA':8,'SLN PA':8,'GIGA+ MA':8,'GIGA+ PI':8,'ADX':4};
 function statusSla(slaH,mop,limitH){const lim=limitH||SLA_LIMIT_POR_MOP[mop]||8;return slaH>lim?'FORA DO PRAZO':'NO PRAZO'}
@@ -19486,6 +19490,12 @@ function slaRegrasModalHtml(){
   const pausaHtml=`<ul style="margin:6px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:3px">${PAUSE_SUBSTATUS.map(s=>`<li>${eh(s)}</li>`).join('')}</ul>`;
   const operadorasHtml=OPERATOR_CLIENTS.map(eh).join(', ');
   const faixasHtml=`<div style="display:flex;flex-direction:column;gap:5px;margin-top:6px">${SLA_ORDER.map(f=>`<span class="badge ${SLA_BADGE[f]||'b-blue'}" style="width:fit-content">${eh(f)}</span>`).join('')}</div>`;
+  if(abPainelAtivo==='air')return [
+    secao('Cálculo do SLA (AIR)','ti-briefcase',
+      `Da <b>data e hora de abertura</b> até <b>agora</b>, contando só horário comercial: segunda a sexta <b>08h às 18h</b>, sábado <b>08h às 12h</b>; domingo e feriados nacionais não contam. Não há pausa por substatus nem relógio 24h.`),
+    secao('Prazo limite por MOP (quando estoura)','ti-alarm',limitesHtml),
+    secao('Faixas visuais (badge colorido)','ti-flag',faixasHtml),
+  ].join('');
   return [
     secao('Cálculo base — só conta horário comercial','ti-briefcase',
       `Segunda a sexta: <b>08h às 18h</b>. Sábado: <b>08h às 12h</b>. Domingo e feriados nacionais não contam (feriados fixos + Carnaval, Sexta-feira Santa, Corpus Christi, calculados pela data da Páscoa).`),
@@ -19531,10 +19541,11 @@ function manualRefreshAb(){refreshAbTimes();renderTAb();}
    relógio/badge, então não interfere em nada que o usuário esteja editando. */
 function atualizarSlaDinamico(){
   refreshAbTimes();
-  document.querySelectorAll('#tb-ab .ab-card[data-rowkey], #tb-swap .ab-card[data-rowkey]').forEach(card=>{
+  document.querySelectorAll('#tb-ab .ab-card[data-rowkey], #tb-swap .ab-card[data-rowkey], #tb-air .ab-card[data-rowkey]').forEach(card=>{
     const rk=Number(card.dataset.rowkey);
-    const d=abSrc().find(x=>x.rowKey===rk);
+    const d=(card.closest('#tb-air')?dAir:dAb).find(x=>x.rowKey===rk);
     if(!d)return;
+    d.slaH=computeSlaHours(d);d.faixa=cf(d.slaH);d.statusSla=statusSla(d.slaH,d.mop,d.slaLimitH);
     const bc=SLA_BADGE[d.faixa]||'b-blue';
     const ss=d.statusSla==='FORA DO PRAZO'?'b-out':'b-in';
     const sc=d.slaH>24?'color:var(--red);font-weight:600':d.slaH>8?'color:var(--orange);font-weight:600':'color:var(--green-dk);font-weight:600';
@@ -24538,7 +24549,7 @@ function gFAb(){
   let f=slnAbTodos();
   if(abSel().mop.length)f=f.filter(d=>abSel().mop.includes(d.mop));if(abSel().faixa.length)f=f.filter(d=>abSel().faixa.includes(d.faixa));
   if(abSel().sub.length)f=f.filter(d=>abSel().sub.includes(fmtSubstatus(d.substatus)));if(abSel().uf.length)f=f.filter(d=>abSel().uf.includes(d.uf));
-  if(srch)f=f.filter(d=>nk(d.cliente).includes(nk(srch))||nk(d.id).includes(nk(srch)));
+  if(srch)f=f.filter(d=>nk(d.cliente).includes(nk(srch))||nk(d.id).includes(nk(srch))||(isAirItem(d)&&nk(d.logradouro).includes(nk(srch))));
   if(abHideInactive)f=f.filter(d=>!abIsInactiveForCount(d));
   return f.slice().sort((a,b)=>typeof a[scAb]==='number'?(a[scAb]-b[scAb])*sdAb:String(a[scAb]).localeCompare(String(b[scAb]))*sdAb);
 }
@@ -24578,7 +24589,8 @@ function renderTAb(){
        (col F da base — mais específico, ex.: "Atendimento para: Escola X - Unidade Y"),
        linha de baixo (cinza) sempre com o cliente (col G — costuma ser um nome
        genérico/guarda-chuva, ex.: "MUNICIPIO DE SAO LUIS SEMED"). */
-    const clienteDisplay=d.assunto?`<span class="abc-cli-nome">${eh(d.assunto)}</span><span class="abc-cliente-final">${eh(d.cliente)}</span>`:eh(d.cliente);
+    const destaque=isAirItem(d)?repairPtBR(d.logradouro):d.assunto;
+    const clienteDisplay=destaque?`<span class="abc-cli-nome">${eh(destaque)}</span><span class="abc-cliente-final">${eh(d.cliente)}</span>`:eh(d.cliente);
     const profCell=canEdit('abertos')?abAnnProfSelect(d.id):abAnnProfReadonly(d.id);
     const obsCell=canEdit('abertos')?abAnnObsInput(d.id):abAnnObsReadonly(d.id);
     return`<div class="ab-card ${rowCls}" data-rowkey="${eh(String(d.rowKey))}"><${ticketTag} class="abc-ticket"${ticketAttrs}><div class="abc-ticket-top"><div class="abc-id">${idHtml}${lk}</div></div><div class="abc-route"><span class="abc-mop"><span style="width:8px;height:8px;border-radius:50%;background:${MOP_CLR[d.mop]||'#8e8e93'};flex-shrink:0;display:inline-block"></span>${eh(d.mop)}</span><span class="abc-city">${eh(d.uf)}${d.cidade?' · '+eh(d.cidade):''}</span></div></${ticketTag}><div class="abc-main"><div class="abc-client-line"><span class="abc-cliente">${clienteDisplay}</span></div><span class="abc-substatus">${substatusLamp(d)}<span class="substatus-cell">${subHtml}</span>${checkBtn}${_atrixTsBadge(d)}${_atxTkMark(d)}</span></div><div class="abc-sla-panel"><div class="abc-sla-head"><span><span class="abc-sla-label">SLA</span><span class="sla-clock" style="${sc}">${fd(d.slaH)}</span></span><span class="badge ${ss}">${eh(d.statusSla)}</span></div><div class="abc-sla-badges"><span class="badge ${bc}">${eh(d.faixa)}</span></div></div><div class="abc-prof"><span class="abc-mini-label">Responsável</span>${profCell}</div><div class="abc-obs"><span class="abc-mini-label">Anotações</span>${obsCell}</div></div>`;
