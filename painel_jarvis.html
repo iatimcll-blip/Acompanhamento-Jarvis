@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-09T09:30:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-09T10:30:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -12710,6 +12710,8 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
   #panel-executivo .exec-subtab{background:none;border:none;border-bottom:2px solid transparent;color:var(--tx3);font-family:inherit;font-size:12.5px;font-weight:600;padding:8px 12px;cursor:pointer;display:flex;align-items:center;gap:6px;}
   #panel-executivo .exec-subtab:hover{color:var(--tx);}
   #panel-executivo .exec-subtab.active{color:var(--blue);border-bottom-color:var(--blue);}
+  /* B2C retirado do Executivo (09/12): card, aba, filtro e secao ocultos; calculo mantido */
+  #exec-summary-b2c,#exec-subtab-b2c,#exec-tab-b2c,#exec-b2c-cluster-lbl,#exec-b2c-cluster-lbl+.msel{display:none !important;}
   #panel-executivo .exec-section{display:none;}
   #panel-executivo .exec-section.active{display:block;}
   #panel-executivo .exec-kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px;}
@@ -12761,7 +12763,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
         <div class="msel"><button type="button" class="msel-btn" id="msel-btn-exec-rede-cluster-selector" onclick="mselToggleOpen('exec-rede-cluster-selector')"><span class="msel-btn-lbl">Todos os clusters</span></button></div>
         <span class="week-label" style="margin-left:6px"><i class="ti ti-circle-check" style="font-size:13px;vertical-align:-2px"></i> Cluster Encerrados</span>
         <div class="msel"><button type="button" class="msel-btn" id="msel-btn-exec-enc-cluster-selector" onclick="mselToggleOpen('exec-enc-cluster-selector')"><span class="msel-btn-lbl">Todos os clusters</span></button></div>
-        <span class="week-label" style="margin-left:6px"><i class="ti ti-users" style="font-size:13px;vertical-align:-2px"></i> Cluster B2C</span>
+        <span class="week-label" id="exec-b2c-cluster-lbl" style="margin-left:6px"><i class="ti ti-users" style="font-size:13px;vertical-align:-2px"></i> Cluster B2C</span>
         <div class="msel"><button type="button" class="msel-btn" id="msel-btn-exec-b2c-cluster-selector" onclick="mselToggleOpen('exec-b2c-cluster-selector')"><span class="msel-btn-lbl">Todos os clusters</span></button></div>
         <span class="card-action" style="margin-left:6px" onclick="clearExecFilters()">Limpar filtros</span>
       </div>
@@ -20469,7 +20471,7 @@ function applyState(st,label){
     if(Array.isArray(st.selExecRedeCluster))selExecRedeCluster=st.selExecRedeCluster;
     if(Array.isArray(st.selExecEncCluster))selExecEncCluster=st.selExecEncCluster;
     if(Array.isArray(st.selExecB2cCluster))selExecB2cCluster=st.selExecB2cCluster;
-    if(typeof st.execTab==='string')execTab=st.execTab;
+    if(typeof st.execTab==='string')execTab=(st.execTab==='b2c'?'rede':st.execTab);
     if(st.b2cMetaOverrides&&typeof st.b2cMetaOverrides==='object'){
       Object.keys(st.b2cMetaOverrides).forEach(k=>{
         if(B2C_INDICATOR_META[k]&&typeof st.b2cMetaOverrides[k]==='number')B2C_INDICATOR_META[k].meta=st.b2cMetaOverrides[k];
@@ -42353,6 +42355,7 @@ function execSyncTabUI(tab){
   const card=document.getElementById('exec-summary-'+tab);if(card)card.classList.add('active');
 }
 function execSetTab(tab){
+  if(tab==='b2c')tab='rede';
   execTab=tab;
   execSyncTabUI(tab);
   execRenderGlobal();
@@ -43017,8 +43020,6 @@ const EXEC_PPT_ITENS=[
   {k:'rb_prazo',g:'Redir B2B',l:'Redir B2B — Prazo < 8h',redir:'b2b',m:'prazo',padrao:true},
   {k:'rb_outlier',g:'Redir B2B',l:'Redir B2B — Outlier > 12h',redir:'b2b',m:'outlier',padrao:true},
   {k:'rb_fca',g:'Redir B2B',l:'Redir B2B — FCA dos quadros escolhidos',redir:'b2b'},
-  {k:'b2c',g:'B2C',l:'B2C — baremo e semana contra semana'},
-  {k:'b2cFca',g:'B2C',l:'B2C — FCA'},
   {k:'pofs',g:'Produtividade OFS',l:'Produt. OFS — taxas por grupo e UF'},
   {k:'pofs_prazo',g:'Produtividade OFS',l:'Produt. OFS — prazo de fechamento (até 8h, 8h a 12h, acima de 12h)'},
   {k:'pofs_tec',g:'Produtividade OFS',l:'Produt. OFS — por técnico'},
@@ -43047,7 +43048,6 @@ const EXEC_PPT_GRAFICOS=[
   {k:'g_4a_qtd',g:'Gráficos — Rede 4-Analytics',l:'Rede 4-Analytics — Quantidade (mensal e diário)',painel:'rede',cv:['rde4-qtd-m-ch','rde4-qtd-d-ch']},
   {k:'g_enc_dist',g:'Gráficos — B2B Encerrados',l:'B2B Encerrados — distribuição por prazo e volume por semana',painel:'enc',cv:['ch-enc','ch-sem']},
   {k:'g_enc_meta',g:'Gráficos — B2B Encerrados',l:'B2B Encerrados — evolução da meta semanal e WoW',painel:'enc',cv:['ch-meta-enc','ch-wow-enc']},
-  {k:'g_b2c',g:'Gráficos — B2C',l:'B2C — indicadores (maior e menor é melhor)',painel:'b2c',cv:['b2c-chart-higher','b2c-chart-lower']},
 ];
 EXEC_PPT_ITENS.push(...EXEC_PPT_GRAFICOS);
 function _execGrafTitulo(cv,ch){
