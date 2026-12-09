@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-09T15:20:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-09T16:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -13204,7 +13204,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
               <span style="color:var(--tx3);font-size:12px">Desmarcado = fica de fora da tabela, dos blocos e do texto copiado/enviado.</span>
             </div>
             <div id="air-pivot-cap" class="ab-pivot-cap">
-              <div id="air-pivot-copy" class="ab-pivot-copy"><div class="ab-pivot-scroll"><table class="ab-pivot" id="air-pivot"></table></div></div>
+              <div id="air-pivot-copy" class="ab-pivot-copy"><div class="ab-pivot-scroll"><table class="ab-pivot" id="air-pivot"></table></div><div class="ab-pivot-scroll" style="margin-top:10px"><table class="ab-pivot" id="air-pivot-cls"></table></div></div>
               <p style="font-size:15px;color:var(--tx2);margin:10px 0 2px">Bom dia, segue backlog B2B reapros.</p>
             </div>
             <div class="ab-section-hd"><span class="ab-section-title">Resumo em blocos por MOP/EPS</span></div>
@@ -25637,7 +25637,7 @@ function abRenderBlocos(chamados){
     const extraCols=(mostraResp?1:0)+(mostraObs?1:0);
     const linhas=itens.length?itens.map(c=>{
       const cl=safeUrl(c.link);
-      const idCell=(cl?`<a href="${eh(cl)}" target="_blank" rel="noopener noreferrer" style="color:var(--blue);font-weight:600">${eh(c.id)}</a>`:`<span style="font-weight:600;color:var(--blue)">${eh(c.id)}</span>`)+abTagExtraHtml(c);
+      const idCell=(cl?`<a href="${eh(cl)}" target="_blank" rel="noopener noreferrer" style="color:var(--blue);font-weight:600">${eh(c.id)}</a>`:`<span style="font-weight:600;color:var(--blue)">${eh(c.id)}</span>`)+abTagExtraHtml(c)+(isAirItem(c)&&c.classificacao?'<div style="margin-top:3px">'+airClsHtml(c)+'</div>':'');
       const ufCidade=c.cidade?`${c.uf}/${c.cidade}`:c.uf||'—';
       const linha2=isAirItem(c)?repairPtBR(c.logradouro):c.assunto;
       const clienteCF=linha2?`<span style="font-weight:600;color:var(--tx)">${eh(c.cliente)}</span><span style="display:block;font-size:13px;color:var(--tx2);margin-top:1px">${eh(linha2)}</span>`:eh(c.cliente);
@@ -25686,7 +25686,7 @@ function abTextoBloco(mop,chamados,marcarTipo){
     const obs=(abAnnotations[c.id]||{}).obs||'';
     t+=`\n${fora(c)?'🔴':'🟢'} *${i+1}. ${c.cliente}* — #${c.id}${marcarTipo&&abTipoExtra(c)?' · *['+abTipoExtra(c)+']*':''}\n`;
     if(fora(c))t+=`*⚠ FORA DO PRAZO*\n`;
-    if(isAirItem(c)){if(c.logradouro)t+=`Logradouro: ${repairPtBR(c.logradouro)}\n`;}
+    if(isAirItem(c)){if(c.logradouro)t+=`Logradouro: ${repairPtBR(c.logradouro)}\n`;if(c.classificacao)t+=`Classificação: ${c.classificacao}\n`;}
     else if(c.assunto&&nk(c.assunto)!==nk(c.cliente))t+=`${c.assunto}\n`;
     t+=`⏱ ${fora(c)?'*'+fd(c.slaH)+'*':fd(c.slaH)} · Departamento: ${c.depAtual||'—'} · ${c.faixa} · ${c.cidade}/${c.uf}\nSubstatus: ${c.substatus}\n`;
     if(resp)t+=`Responsável: ${resp}\n`;
@@ -25705,6 +25705,21 @@ function toggleAbResumo(btn){
   btn.classList.toggle('open',!aberto);
   if(!aberto)renderAbResumo();
 }
+/* Resumo do AIR: classificação × UF (fica dentro da área copiada da tabela dinâmica) */
+function airRenderClsPivot(ch){
+  const el=document.getElementById('air-pivot-cls');if(!el)return;
+  const ufs=[...new Set(ch.map(c=>c.uf).filter(Boolean))].sort();
+  const mapa={};
+  ch.forEach(c=>{const k=String(c.classificacao||'').trim()||'(sem classificação)';const o=mapa[k]=mapa[k]||{};o[c.uf]=(o[c.uf]||0)+1;});
+  const soma=o=>Object.values(o).reduce((x,y)=>x+y,0);
+  const cls=Object.keys(mapa).sort((a,b)=>soma(mapa[b])-soma(mapa[a])||a.localeCompare(b,'pt-BR'));
+  if(!cls.length){el.innerHTML='';return;}
+  const tot={};ufs.forEach(u=>tot[u]=0);let geral=0;
+  let h='<thead><tr><th class="l">Classificação</th>'+ufs.map(u=>'<th>'+eh(u)+'</th>').join('')+'<th>Total</th></tr></thead><tbody>';
+  cls.forEach(k=>{const o=mapa[k];const t=ufs.reduce((a,u)=>a+(o[u]||0),0);ufs.forEach(u=>{tot[u]+=o[u]||0;});geral+=t;h+='<tr class="aps"><td class="l">'+eh(k)+'</td>'+ufs.map(u=>'<td>'+(o[u]||'')+'</td>').join('')+'<td>'+t+'</td></tr>';});
+  h+='<tr class="apr"><td class="l">Total geral</td>'+ufs.map(u=>'<td>'+(tot[u]||'')+'</td>').join('')+'<td>'+geral+'</td></tr></tbody>';
+  el.innerHTML=h;
+}
 function renderAbResumo(){
   const body=abEl('ab-resumo-body');
   if(!body||body.style.display==='none')return;
@@ -25712,6 +25727,7 @@ function renderAbResumo(){
   const cfg=abIncluirCfg();
   const ch=abResumoWhatsappScope(gFAb()).filter(c=>{if(abPainelAtivo==='air')return true;const t=abTipoExtra(c);return t===AB_TIPO_SWAP?cfg.swap:t===AB_TIPO_EVE?cfg.eve:true;});
   abRenderPivot(ch);
+  if(abPainelAtivo==='air')airRenderClsPivot(ch);
   abRenderBlocos(ch);
   const pb=abEl('ab-btn-pivot');if(pb)pb.disabled=ch.length===0;
 }
