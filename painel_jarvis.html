@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-09T22:40:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-09T23:10:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -7981,6 +7981,7 @@ body #panel-air.air-c2 #tb-air .abc-prof{display:none!important}
 body #panel-air.air-c2 #reg-air-card{display:none!important}
 body #panel-air:not(.air-c2) #stat-air-card{display:none!important}
 body #panel-air.air-c2 #air-so-swap{display:none!important}
+body #panel-air.air-c2 #air-dup-wrap{display:none!important}
 @media(max-width:1180px){body #panel-air.air-c2 #tb-air .ab-card{grid-template-columns:minmax(120px,150px) minmax(0,1fr) minmax(168px,190px)!important;grid-template-areas:"ticket main sla" "ticket obs obs"!important}}
 @media(max-width:700px){body #panel-air.air-c2 #tb-air .ab-card{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;grid-template-areas:"ticket sla" "main main" "obs obs"!important}}
 /* telas médias: duas fileiras */
@@ -13178,6 +13179,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
           <div class="tsec-meta">
             <span id="cnt-air" style="color:var(--tx3)"></span>
             <span class="card-action" onclick="manualRefreshAb()" title="Recalcula o SLA e atualiza a lista de chamados"><i class="ti ti-refresh" style="font-size:11px;vertical-align:-1px"></i> Atualizar</span>
+            <label class="card-action" id="air-dup-wrap" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer" title="Marca para mostrar só os chamados cujo Contrato - Cliente aparece em mais de um chamado; desmarca para voltar a todos"><input type="checkbox" id="air-dup-chk" onchange="airToggleDup(this.checked)" style="margin:0"> <span id="air-dup-lbl">Duplicados</span></label>
             <span class="card-action" id="air-so-swap" onclick="airToggleSoSwap()" title="Mostra só os chamados SWAP (fila ou classificação com SWAP)"><i class="ti ti-arrows-exchange" style="font-size:11px;vertical-align:-1px"></i> Só SWAP</span>
             <span class="card-action" id="air-toggle-hide-inactive" onclick="toggleAbHideInactive()" title="Ocultar chamados Cancelados, Fechados ou Pendente Validação."><i class="ti ti-eye" style="font-size:11px;vertical-align:-1px"></i> Ocultar cancelados/fechados</span>
           </div>
@@ -17338,7 +17340,7 @@ function airCtxIr(c){
   airCtxSwap();
   AIR_FILTROS_KEY=airCtx==='b2c'?'jarvis:airc:filtros':'jarvis:air:filtros';
   AIR_ERRO_KEY=airCtx==='b2c'?'jarvis_airc_erro':'jarvis_air_erro';
-  airSoSwap=false;
+  airSoSwap=false;airSoDup=false;
   if(!_airRodando){
     airBotoes('Atualizar AIR',false,'Atualiza a base do '+airNome()+' pelo agente automático');
     try{const e=JSON.parse(localStorage.getItem(AIR_ERRO_KEY)||'null');if(e)airBotaoErro(e[0],e[1]);}catch(_){}
@@ -25256,7 +25258,7 @@ function gFAb(){
   if(abSel().mop.length)f=f.filter(d=>abSel().mop.includes(d.mop));if(abSel().faixa.length)f=f.filter(d=>abSel().faixa.includes(d.faixa));
   if(abSel().sub.length)f=f.filter(d=>abSel().sub.includes(fmtSubstatus(d.substatus)));if(abSel().uf.length)f=f.filter(d=>abSel().uf.includes(d.uf));
   if(srch)f=f.filter(d=>nk(d.cliente).includes(nk(srch))||nk(d.id).includes(nk(srch))||(isAirItem(d)&&nk(airEndereco(d)).includes(nk(srch))));
-  if(abPainelAtivo==='air'){f=airFiltrarExtras(f);if(airSoSwap)f=f.filter(airEhSwap);}
+  if(abPainelAtivo==='air'){f=airFiltrarExtras(f);if(airSoSwap)f=f.filter(airEhSwap);if(airSoDup&&airCtx==='b2b'){const dp=airDupSet();f=f.filter(d=>dp.has(nk(d.cliente)));}}
   if(abHideInactive)f=f.filter(d=>!abIsInactiveForCount(d));
   return f.slice().sort((a,b)=>typeof a[scAb]==='number'?(a[scAb]-b[scAb])*sdAb:String(a[scAb]).localeCompare(String(b[scAb]))*sdAb);
 }
@@ -25268,7 +25270,7 @@ function toggleAbHideInactive(){
 function renderTAb(){
   const f=gFAb();
   abEl('cnt-ab').textContent=f.length+' de '+slnAbTodos().length+' chamados';
-  if(abPainelAtivo==='air'){const b=document.getElementById('air-so-swap');if(b){b.innerHTML='<i class="ti ti-arrows-exchange" style="font-size:11px;vertical-align:-1px"></i> '+(airSoSwap?'Mostrar todos':'Só SWAP ('+slnAbTodos().filter(airEhSwap).length+')');b.classList.toggle('ab-eye-active',airSoSwap);}}
+  if(abPainelAtivo==='air'){airAtualizaDupUi();const b=document.getElementById('air-so-swap');if(b){b.innerHTML='<i class="ti ti-arrows-exchange" style="font-size:11px;vertical-align:-1px"></i> '+(airSoSwap?'Mostrar todos':'Só SWAP ('+slnAbTodos().filter(airEhSwap).length+')');b.classList.toggle('ab-eye-active',airSoSwap);}}
   const eyeBtn=abEl('ab-toggle-hide-inactive');
   if(eyeBtn){
     eyeBtn.classList.toggle('ab-eye-active',abHideInactive);
@@ -25523,6 +25525,11 @@ const AB_TIPO_SWAP='SWAP',AB_TIPO_EVE='TIM (EVE)';
 /* No AIR, é SWAP quando a fila ou a classificação traz "SWAP" (REPARO SWAP PROPRIO/TERCEIROS, INCIDENTE SWAP CEDENTE…) */
 function airEhSwap(d){return /swap/i.test([d.fila,d.classificacao,(d.extra||{}).classificacao_abertura].join(' '));}
 let airSoSwap=false;
+let airSoDup=false;
+/* B2B Open (AIR): chamados cujo "Contrato - Cliente" se repete em mais de um chamado */
+function airDupSet(){const n=new Map();slnAbTodos().forEach(d=>{const k=nk(d.cliente);if(k)n.set(k,(n.get(k)||0)+1);});const r=new Set();n.forEach((v,k)=>{if(v>1)r.add(k);});return r;}
+function airAtualizaDupUi(){const l=document.getElementById('air-dup-lbl'),c=document.getElementById('air-dup-chk');if(!l||!c)return;const dp=airDupSet();const q=slnAbTodos().filter(d=>dp.has(nk(d.cliente))).length;l.textContent='Duplicados ('+q+')';c.checked=!!airSoDup;}
+function airToggleDup(v){airSoDup=!!v;abComContexto('air',()=>{renderTAb();renderAbResumo();});}
 function airToggleSoSwap(){airSoSwap=!airSoSwap;abComContexto('air',()=>{renderTAb();renderAbResumo();});}
 function abTipoExtra(c){return isEveTitle(c)?AB_TIPO_EVE:isSwapDep(c)||(isAirItem(c)&&airEhSwap(c))?AB_TIPO_SWAP:'';}
 function abChavePivot(c){return abTipoExtra(c)||fmtSubstatus(c.substatus);}
