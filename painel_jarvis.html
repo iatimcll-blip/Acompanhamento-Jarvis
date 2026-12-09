@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-09T18:30:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-09T19:10:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -17782,7 +17782,7 @@ function userPerms(){
   if(currentUser.scope==='sln')return{mops:['SLN MA','SLN PA'],clusters:['C','N'],panels:DEFAULT_VIEWER_PANELS};
   return null;
 }
-function userAllowedMops(){const p=userPerms();const m=(p&&Array.isArray(p.mops))?p.mops:null;return(m&&abPainelAtivo==='air')?m.map(x=>AIR_MOP_DE_PARA[x]||x):m;}
+function userAllowedMops(){const p=userPerms();const m=(p&&Array.isArray(p.mops))?p.mops:null;return(m&&abPainelAtivo==='air'&&airCtx==='b2c')?m.map(x=>AIR_MOP_DE_PARA[x]||x):m;}
 function userAllowedClusters(){const p=userPerms();return(p&&Array.isArray(p.clusters))?p.clusters:null;}
 function userAllowedPanels(){const p=userPerms();return(p&&Array.isArray(p.panels))?p.panels:DEFAULT_VIEWER_PANELS;}
 /* Dashboard (pedido do usuário): aparece só pro Admin — nunca configurável por
@@ -19001,11 +19001,12 @@ function colVal(r,idx,ns){const byName=gv(r,ns);if(byName!==undefined&&byName!==
    OUTRA Santarém (região ADX). Os demais .includes() desta função (RIBAMAR/
    PACODOLUMIAR/ALMEIRIM/BELEM/ANANINDEUA) continuam de propósito — são sufixo/prefixo
    de nomes maiores sem colisão conhecida (ex.: "São José de Ribamar"). */
-/* AIR (pedido 09/12): SLN MA -> MA CAP; SLN PA -> MIRA PA; ADX excluído; todas as atividades da UF PA são do MIRA PA.
-   Só vale para B2B/B2C Open (AIR); os demais painéis continuam com os nomes de sempre. */
+/* B2C Open (AIR) (pedido 09/12): SLN MA -> MA CAP; SLN PA -> MIRA PA; ADX excluído; todas as atividades da UF PA são do MIRA PA.
+   SÓ vale para o B2C Open (AIR): o B2B Open (AIR) e os demais painéis continuam com os nomes de sempre. */
 const AIR_ORDEM_MOP=['MA CAP','GIGA+ MA','GIGA+ PI','MIRA PA'];
 const AIR_MOP_DE_PARA={'SLN MA':'MA CAP','SLN PA':'MIRA PA'};
 function airMopDe(uf,cidade){
+  if(airCtx!=='b2c')return normMopByCity(uf,cidade);
   if(String(uf||'').toUpperCase().trim()==='PA')return'MIRA PA';
   const m=normMopByCity(uf,cidade);
   if(m==='ADX')return'';
@@ -19013,6 +19014,13 @@ function airMopDe(uf,cidade){
 }
 /* base já gravada/sincronizada com os nomes antigos: renomeia e tira o ADX */
 function airMigrarMops(lista){
+  /* B2B: desfaz os nomes novos que ficaram gravados por engano (MA CAP -> SLN MA; MIRA PA -> SLN PA/ADX pela cidade) */
+  if(airCtx!=='b2c')return(lista||[]).map(d=>{
+    if(!d)return d;
+    if(d.mop==='MA CAP')d.mop='SLN MA';
+    else if(d.mop==='MIRA PA')d.mop=normMopByCity(d.uf,d.cidade)||'SLN PA';
+    return d;
+  });
   return(lista||[]).map(d=>{
     if(!d)return d;
     if(String(d.uf||'').toUpperCase().trim()==='PA')d.mop='MIRA PA';
@@ -19020,7 +19028,7 @@ function airMigrarMops(lista){
     return d;
   }).filter(d=>d&&d.mop!=='ADX');
 }
-function abOrdemMop(){return abPainelAtivo==='air'?AIR_ORDEM_MOP:AB_ORDEM_MOP;}
+function abOrdemMop(){return(abPainelAtivo==='air'&&airCtx==='b2c')?AIR_ORDEM_MOP:AB_ORDEM_MOP;}
 function normMopByCity(uf,cidade){const u=String(uf||'').toUpperCase().trim(),c=nk(cidade);if(u==='MA'){if(c==='SAOLUIS'||c.includes('PACODOLUMIAR')||c.includes('RIBAMAR'))return'SLN MA';return'GIGA+ MA'}if(u==='PI')return'GIGA+ PI';if(u==='PA'){if(c==='SANTAREM'||c.includes('ALMEIRIM'))return'ADX';if(c.includes('BELEM')||c.includes('ANANINDEUA'))return'SLN PA';return'SLN PA'}if(u==='AM'||u==='AP')return'ADX';return''}
 function fmtMop(v){const raw=String(v||'').trim().replace(/\s+/g,' ');const up=raw.toUpperCase(),k=up.replace(/\s+/g,'');if(k==='MACAP')return'MA CAP';if(k==='MAINT')return'MA INT';if(k==='PICAP')return'PI CAP';if(k==='PIINT')return'PI INT';if(k==='PACAP')return'PA CAP';if(k==='PAINT')return'PA INT';if(k==='AP/AM'||k==='APAM')return'AP / AM';if(k==='GIGA+PI'||k==='GIGAPI')return'GIGA+ PI';if(k==='GIGA+MA'||k==='GIGAMA')return'GIGA+ MA';if(k==='SLNMA')return'SLN MA';if(k==='SLNPA')return'SLN PA';if(k==='ADX')return'ADX';return up||''}
 function iMop(uf,reg){return normMopByCity(uf,'')||''}
@@ -20240,7 +20248,7 @@ function _applyAirPart(st){
     if(typeof st.airLastUpd==='string')airLastUpd=st.airLastUpd;
     if(typeof st.airErrosQtd==='number')airErrosQtd=st.airErrosQtd;
     if(typeof st.airErrosAt==='string')airErrosAt=st.airErrosAt;
-    if(Array.isArray(st.selAirMop))AB_SEL.air.mop=st.selAirMop.map(x=>AIR_MOP_DE_PARA[x]||x).filter(x=>x!=='ADX');
+    if(Array.isArray(st.selAirMop))AB_SEL.air.mop=(airCtx==='b2c'?st.selAirMop.map(x=>AIR_MOP_DE_PARA[x]||x).filter(x=>x!=='ADX'):st.selAirMop.map(x=>x==='MA CAP'?'SLN MA':x==='MIRA PA'?'SLN PA':x));
     if(Array.isArray(st.selAirFaixa))AB_SEL.air.faixa=st.selAirFaixa;
     if(Array.isArray(st.selAirSub))AB_SEL.air.sub=st.selAirSub;
     if(Array.isArray(st.selAirUf))AB_SEL.air.uf=st.selAirUf;
@@ -21656,7 +21664,7 @@ function airRenderErros(){
   if(!b||!t)return;
   if(!airErrosAt&&!airErrosQtd&&!airForaQtd){b.style.display='none';return;}
   const partes=[airErrosQtd?`${airErrosQtd} chamado(s) com erro no último export`:'sem erros no último export'];
-  if(airForaQtd)partes.push(`${airForaQtd} fora dos clusters (fora de MA, PA e PI)`);
+  if(airForaQtd)partes.push(`${airForaQtd} fora dos clusters (fora de ${airCtx==='b2c'?'MA, PA e PI':'MA, PA, AP, AM e PI'})`);
   t.textContent=partes.join(' · ');
   b.style.display='flex';
   b.style.color=airErrosQtd?'var(--red)':'';
@@ -23806,7 +23814,7 @@ function renderMopQuick(){
   const el=abEl('quick-mop-ab');if(!el)return;
   const base=slnAbTodos();
   const allowedMops=userAllowedMops();
-  const quick=abPainelAtivo==='air'?AIR_ORDEM_MOP:MOP_QUICK;
+  const quick=(abPainelAtivo==='air'&&airCtx==='b2c')?AIR_ORDEM_MOP:MOP_QUICK;
   const mopOpts=allowedMops?quick.filter(m=>allowedMops.includes(m)):quick;
   const btns=['',...mopOpts].map(m=>{
     const label=m||'Todos',active=(m?abSel().mop.includes(m):!abSel().mop.length)?' active':'';
