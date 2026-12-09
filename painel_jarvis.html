@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-09T22:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-09T22:40:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -7979,6 +7979,8 @@ body #panel-air #tb-air .ann-sel,body #panel-air #tb-air .ann-obs{box-sizing:bor
 body #panel-air.air-c2 #tb-air .ab-card{grid-template-columns:minmax(128px,150px) minmax(0,1.7fr) minmax(0,1fr) minmax(168px,190px)!important;grid-template-areas:"ticket main obs sla"!important}
 body #panel-air.air-c2 #tb-air .abc-prof{display:none!important}
 body #panel-air.air-c2 #reg-air-card{display:none!important}
+body #panel-air:not(.air-c2) #stat-air-card{display:none!important}
+body #panel-air.air-c2 #air-so-swap{display:none!important}
 @media(max-width:1180px){body #panel-air.air-c2 #tb-air .ab-card{grid-template-columns:minmax(120px,150px) minmax(0,1fr) minmax(168px,190px)!important;grid-template-areas:"ticket main sla" "ticket obs obs"!important}}
 @media(max-width:700px){body #panel-air.air-c2 #tb-air .ab-card{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;grid-template-areas:"ticket sla" "main main" "obs obs"!important}}
 /* telas médias: duas fileiras */
@@ -13141,6 +13143,10 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
         <div class="card">
           <div class="card-hd"><span class="card-title">Fila</span></div>
           <div id="sla-air"></div>
+        </div>
+        <div class="card" id="stat-air-card">
+          <div class="card-hd"><span class="card-title">Status</span></div>
+          <div id="stat-air"></div>
         </div>
         <div class="card" id="reg-air-card">
           <div class="card-hd"><span class="card-title">Atendimento Técnicos</span></div>
@@ -19836,6 +19842,9 @@ function abStatusCardClass(v){
 function isAirItem(d){return !!d&&typeof d.logradouro==='string';}
 /* B2C Open (AIR): endereço completo = logradouro + bairro; sem Responsável nem bloco Atendimento Técnicos */
 function airC2(){return airCtx==='b2c'&&abPainelAtivo==='air';}
+/* B2C: agrupa os chamados de um bloco por fila (fila com mais chamados primeiro) */
+function airFilaDe(c){return String(c.fila||'').trim()||'(sem fila)';}
+function airOrdenaPorFila(itens){const n={};itens.forEach(c=>{const k=airFilaDe(c);n[k]=(n[k]||0)+1;});return {lista:[...itens].sort((a,b)=>{const ka=airFilaDe(a),kb=airFilaDe(b);return ka===kb?0:(n[kb]-n[ka]||ka.localeCompare(kb,'pt-BR'));}),n};}
 function airOsAg(d){const x=d.extra||{};return {os:String(x.numero_os||x.os||'').trim(),ag:String(x.data_agendamento||'').trim()};}
 function airEndereco(d){const l=repairPtBR(d.logradouro||'');if(airCtx!=='b2c')return l;const b=repairPtBR(d.bairro||'');return [l,b].filter(Boolean).join(' - ');}
 function airStatusPausa(v){const k=nk(String(v||''));return k.includes('EMESPERA')||k.includes('CONCLUID')||k.includes('CANCELAD')||k.includes('FECHAD')||(k.includes('PENDENTE')&&(k.includes('CLIENTE')||k.includes('AGENDAMENTO')||k.includes('VALIDA')))||(k.includes('AGUARDANDO')&&(k.includes('CLIENTE')||(k.includes('LIBER')&&k.includes('ACESSO'))));}
@@ -23870,6 +23879,9 @@ function rSlaAb(){
     const porFila={};data.forEach(d=>{const k=String(d.fila||'').trim()||'(sem fila)';porFila[k]=(porFila[k]||0)+1;});
     const ent=Object.entries(porFila).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR'));
     abEl('sla-ab').innerHTML=ent.length?barRows(ent,()=>'#475569',Math.max(...ent.map(e=>e[1]),1)):'<div style="color:var(--tx3);font-size:12px;padding:4px 0">Sem chamados.</div>';
+    /* B2C: card Status = chamados por Status_OS */
+    const st=document.getElementById('stat-air');
+    if(st){if(airCtx==='b2c'){const porSt={};data.forEach(d=>{const k=String(d.substatus||'').trim()||'(sem status)';porSt[k]=(porSt[k]||0)+1;});const es=Object.entries(porSt).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR'));st.innerHTML=es.length?barRows(es,k=>airEncerradoOS(k)?'#34c759':'#475569',Math.max(...es.map(e=>e[1]),1)):'<div style="color:var(--tx3);font-size:12px;padding:4px 0">Sem chamados.</div>';}else st.innerHTML='';}
     return;
   }
   const c={};SLA_ORDER.forEach(f=>c[f]=0);data.forEach(d=>{if(d.faixa)c[d.faixa]=(c[d.faixa]||0)+1});
@@ -25689,7 +25701,9 @@ function abRenderBlocos(chamados){
   const mopsExtra=mopsData.filter(m=>!abOrdemMop().some(x=>nk(x)===nk(m)));
   const mopsFull=[...abOrdemMop(),...mopsExtra];
   el.innerHTML=mopsFull.map(mop=>{
-    const itens=chamados.filter(c=>nk(c.mop)===nk(mop));
+    let itens=chamados.filter(c=>nk(c.mop)===nk(mop));
+    let filaN=null,filaAnt=null;if(airC2()){const o=airOrdenaPorFila(itens);itens=o.lista;filaN=o.n;}
+    const filaHd=(c,cols)=>{if(!filaN)return'';const k=airFilaDe(c);if(k===filaAnt)return'';filaAnt=k;return`<tr class="ab-fila-hd"><td colspan="${cols}" style="background:rgba(71,85,105,.14);font-weight:700;color:var(--tx);padding:5px 8px">Fila: ${eh(k)} <span style="font-weight:500;color:var(--tx3)">· ${filaN[k]} chamado(s)</span></td></tr>`;};
     const mostraResp=!(abPainelAtivo==='air'&&airCtx==='b2c')&&itens.some(c=>(abAnnotations[c.id]||{}).prof);
     const mostraObs=itens.some(c=>(abAnnotations[c.id]||{}).obs);
     const extraCols=(mostraResp?1:0)+(mostraObs?1:0)+(airC2()?2:0);
@@ -25701,7 +25715,7 @@ function abRenderBlocos(chamados){
       const clienteCF=linha2?`<span style="font-weight:600;color:var(--tx)">${eh(c.cliente)}</span><span style="display:block;font-size:13px;color:var(--tx2);margin-top:1px">${eh(linha2)}</span>`:eh(c.cliente);
       const resp=(abAnnotations[c.id]||{}).prof||'';
       const obs=(abAnnotations[c.id]||{}).obs||'';
-      return`<tr${airEncerradoItem(c)?' class="ab-row-ok" style="background:rgba(52,199,89,.18)" title="Encerrado (Status OS)"':abForaDoPrazo(c)?' class="ab-row-fora" title="Fora do prazo"':''}><td style="white-space:nowrap">${idCell}</td><td class="col-cliente">${clienteCF}</td><td style="white-space:nowrap;color:var(--tx3)">${ufCidade}</td><td class="col-dep" style="color:var(--tx2)">${eh(c.depAtual||'—')}</td><td style="text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap">${fd(c.slaH)}</td><td><span class="ab-faixa-tag"><span class="ab-faixa-dot" style="background:${SLA_CLR[c.faixa]||'#8e8e93'}"></span>${c.faixa||'—'}</span></td><td class="col-causa" style="color:var(--tx3)">${eh(c.substatus||'—')}</td>${airC2()?`<td style="white-space:nowrap">${eh(airOsAg(c).os||'—')}</td><td style="white-space:nowrap">${eh(airOsAg(c).ag||'—')}</td>`:''}${mostraResp?`<td style="white-space:nowrap;font-weight:700;color:var(--tx2)">${resp?eh(resp):'—'}</td>`:''}${mostraObs?`<td class="col-causa" style="color:var(--tx2)">${obs?eh(obs):'—'}</td>`:''}</tr>`;
+      return filaHd(c,7+extraCols)+`<tr${airEncerradoItem(c)?' class="ab-row-ok" style="background:rgba(52,199,89,.18)" title="Encerrado (Status OS)"':abForaDoPrazo(c)?' class="ab-row-fora" title="Fora do prazo"':''}><td style="white-space:nowrap">${idCell}</td><td class="col-cliente">${clienteCF}</td><td style="white-space:nowrap;color:var(--tx3)">${ufCidade}</td><td class="col-dep" style="color:var(--tx2)">${eh(c.depAtual||'—')}</td><td style="text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap">${fd(c.slaH)}</td><td><span class="ab-faixa-tag"><span class="ab-faixa-dot" style="background:${SLA_CLR[c.faixa]||'#8e8e93'}"></span>${c.faixa||'—'}</span></td><td class="col-causa" style="color:var(--tx3)">${eh(c.substatus||'—')}</td>${airC2()?`<td style="white-space:nowrap">${eh(airOsAg(c).os||'—')}</td><td style="white-space:nowrap">${eh(airOsAg(c).ag||'—')}</td>`:''}${mostraResp?`<td style="white-space:nowrap;font-weight:700;color:var(--tx2)">${resp?eh(resp):'—'}</td>`:''}${mostraObs?`<td class="col-causa" style="color:var(--tx2)">${obs?eh(obs):'—'}</td>`:''}</tr>`;
     }).join(''):`<tr><td colspan="${7+extraCols}" style="text-align:center;color:var(--tx3);padding:14px;font-style:italic">Nenhum chamado em aberto neste MOP/EPS.</td></tr>`;
     return`<div class="ab-bloco"><div class="ab-bloco-hd"><span class="ab-bloco-titulo">▸ ${eh(mop)} <span class="ab-bloco-qtd">· ${itens.length} chamado(s)</span></span><span class="ab-bloco-acts"><button class="ab-copy-btn ab-wpp-btn" onclick="abEnviarWpp('${abPainelAtivo}','${eh(mop)}')"${itens.length?'':' disabled'} title="Abre o WhatsApp com os chamados deste bloco em texto — escolha o grupo/contato e envie"><i class="ti ti-brand-whatsapp"></i> Enviar no WhatsApp</button><button class="ab-copy-btn" onclick="abCopiarBloco('${eh(mop)}',this)"${itens.length?'':' disabled'}>Copiar bloco</button></span></div><div class="ab-bloco-scroll"><table class="ab-bloco-tbl"><thead><tr><th>ID Ticket</th><th>${abPainelAtivo==='air'?(airCtx==='b2c'?'Cliente / Endereço':'Cliente / Logradouro'):'Cliente / Cliente Final'}</th><th>UF/Cidade</th><th>Departamento</th><th style="text-align:right">SLA</th><th>Faixa</th><th>${airC2()?'Status OS':'Substatus'}</th>${airC2()?'<th>Número OS</th><th>Data Agendamento</th>':''}${mostraResp?'<th>Responsável</th>':''}${mostraObs?'<th>Anotações</th>':''}</tr></thead><tbody>${linhas}</tbody></table></div></div>`;
   }).join('');
@@ -25729,7 +25743,8 @@ async function abEnviarWpp(painel,mop){
 /* fora do prazo pelo SLA AO VIVO (mesma regra do card: statusSla) */
 function abForaDoPrazo(c){try{return statusSla(c.slaH,c.mop,c.slaLimitH)==='FORA DO PRAZO';}catch(_){return c.statusSla==='FORA DO PRAZO';}}
 function abTextoBloco(mop,chamados,marcarTipo){
-  const itens=chamados.filter(c=>nk(c.mop)===nk(mop));
+  let itens=chamados.filter(c=>nk(c.mop)===nk(mop));
+  const _filaN=(airCtx==='b2c'&&itens.some(isAirItem))?(()=>{const o=airOrdenaPorFila(itens);itens=o.lista;return o.n;})():null;let _filaAnt=null;
   const agora=new Date().toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
   /* (2026-11-12) WhatsApp não aceita cor: fora do prazo vai com 🔴 e "FORA DO PRAZO" em negrito; no prazo com 🟢 */
   const fora=c=>abForaDoPrazo(c);
@@ -25740,6 +25755,7 @@ function abTextoBloco(mop,chamados,marcarTipo){
   let t=`📋 *${mop}* — ${itens.length} chamado(s)${nf?' · 🔴 *'+nf+' fora do prazo*':''}\n_Última atualização (botão Atualizar): ${ua}_\n`;
   if(!itens.length){return t+'\nSem chamados em aberto.';}
   itens.forEach((c,i)=>{
+    if(_filaN&&airFilaDe(c)!==_filaAnt){_filaAnt=airFilaDe(c);t+=`\n📂 *Fila: ${_filaAnt}* — ${_filaN[_filaAnt]} chamado(s)\n`;}
     const resp=(abAnnotations[c.id]||{}).prof||'';
     const obs=(abAnnotations[c.id]||{}).obs||'';
     t+=`\n${fora(c)?'🔴':'🟢'} *${i+1}. ${c.cliente}* — #${c.id}${marcarTipo&&abTipoExtra(c)?' · *['+abTipoExtra(c)+']*':''}\n`;
