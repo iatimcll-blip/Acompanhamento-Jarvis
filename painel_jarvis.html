@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-09T23:30:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-10T00:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -17847,7 +17847,9 @@ function abIncluirToggle(){const a=abEl('ab-inc-swap'),b=abEl('ab-inc-eve');cons
 /* 2026-11-23 (pedido do usuário): o PAINEL B2B Abertos (contadores, cards, filtros, lista "Chamados em
    aberto", Resumo) conta TODOS os chamados da base, incluindo SWAP e EVE (identificados com etiqueta).
    slnAb() continua sem eles para o Executivo/relatório, que mostram SWAP e EVE separados. */
-function slnAbTodos(){const m=userAllowedMops();return m?abSrc().filter(d=>m.includes(d.mop)):abSrc().slice();}
+function slnAbBase(){const m=userAllowedMops();return m?abSrc().filter(d=>m.includes(d.mop)):abSrc().slice();}
+/* B2B Open (AIR) com "Ocultar duplicados" marcado: cards, contadores dos clusters e lista já não contam os duplicados */
+function slnAbTodos(){const b=slnAbBase();if(airSoDup&&abPainelAtivo==='air'&&airCtx==='b2b'){const oc=airDupOcultos();return b.filter(d=>!oc.has(d));}return b;}
 /* View espelhada de slnAb(), mutuamente exclusiva (um chamado nunca aparece nos dois). */
 function slnSwap(){const m=userAllowedMops();const base=dAb.filter(d=>isSwapDep(d)&&!isEveTitle(d));return m?base.filter(d=>m.includes(d.mop)):base;}
 /* Terceira view mutuamente exclusiva das duas acima — qualquer chamado com "EVE" no
@@ -19823,7 +19825,7 @@ function airEncerradoItem(c){return airCtx==='b2c'&&isAirItem(c)&&airEncerradoOS
 function abIsInactiveForCount(c){const s=nk(c&&c.substatus);return s.includes('CANCELADO')||s.includes('FECHADO')||isValidationSubstatus(c&&c.substatus)||airEncerradoItem(c)}
 function abActiveCount(list){return(Array.isArray(list)?list:[]).filter(c=>!abIsInactiveForCount(c)).length}
 function refreshAbBadge(){const el=document.getElementById('nb-ab');if(el)el.textContent=abComContexto('ab',()=>abActiveCount(slnAbTodos()));refreshAirBadge()}
-function refreshAirBadge(){[['b2b','nb-air'],['b2c','nb-airc']].forEach(([c,id])=>{const el=document.getElementById(id);if(el)el.textContent=airCtxComo(c,()=>abComContexto('air',()=>abActiveCount(slnAbTodos())));});}
+function refreshAirBadge(){const _sd=airSoDup;airSoDup=false;try{[['b2b','nb-air'],['b2c','nb-airc']].forEach(([c,id])=>{const el=document.getElementById(id);if(el)el.textContent=airCtxComo(c,()=>abComContexto('air',()=>abActiveCount(slnAbTodos())));});}finally{airSoDup=_sd;}}
 function refreshSwapBadge(){const el=document.getElementById('nb-swap');if(el)el.textContent=abActiveCount(slnSwap())}
 function refreshEveBadge(){const el=document.getElementById('nb-eve');if(el)el.textContent=abActiveCount(slnEve())}
 function isPurpleResponsavel(v){return ['SEA','TIM','CLARO','ONLINE','CARAJANET','MASTERNET','VIVO','GARRATELECOM','SOSTELECOM','ST1'].includes(nk(v))}
@@ -25258,7 +25260,7 @@ function gFAb(){
   if(abSel().mop.length)f=f.filter(d=>abSel().mop.includes(d.mop));if(abSel().faixa.length)f=f.filter(d=>abSel().faixa.includes(d.faixa));
   if(abSel().sub.length)f=f.filter(d=>abSel().sub.includes(fmtSubstatus(d.substatus)));if(abSel().uf.length)f=f.filter(d=>abSel().uf.includes(d.uf));
   if(srch)f=f.filter(d=>nk(d.cliente).includes(nk(srch))||nk(d.id).includes(nk(srch))||(isAirItem(d)&&nk(airEndereco(d)).includes(nk(srch))));
-  if(abPainelAtivo==='air'){f=airFiltrarExtras(f);if(airSoSwap)f=f.filter(airEhSwap);if(airSoDup&&airCtx==='b2b'){const oc=airDupOcultos();f=f.filter(d=>!oc.has(d));}}
+  if(abPainelAtivo==='air'){f=airFiltrarExtras(f);if(airSoSwap)f=f.filter(airEhSwap);}
   if(abHideInactive)f=f.filter(d=>!abIsInactiveForCount(d));
   return f.slice().sort((a,b)=>typeof a[scAb]==='number'?(a[scAb]-b[scAb])*sdAb:String(a[scAb]).localeCompare(String(b[scAb]))*sdAb);
 }
@@ -25528,10 +25530,10 @@ let airSoSwap=false;
 let airSoDup=false;
 /* B2B Open (AIR): chamados cujo "Contrato - Cliente" se repete em mais de um chamado */
 /* duplicados: de cada Contrato - Cliente repetido fica só o chamado de MENOR SLA; os demais são ocultados */
-function airDupOcultos(){const g=new Map();slnAbTodos().forEach(d=>{const k=nk(d.cliente);if(!k)return;(g.get(k)||g.set(k,[]).get(k)).push(d);});const oc=new Set();g.forEach(l=>{if(l.length<2)return;const ord=[...l].sort((a,b)=>(a.slaH||0)-(b.slaH||0));ord.slice(1).forEach(d=>oc.add(d));});return oc;}
+function airDupOcultos(){const g=new Map();slnAbBase().forEach(d=>{const k=nk(d.cliente);if(!k)return;(g.get(k)||g.set(k,[]).get(k)).push(d);});const oc=new Set();g.forEach(l=>{if(l.length<2)return;const ord=[...l].sort((a,b)=>(a.slaH||0)-(b.slaH||0));ord.slice(1).forEach(d=>oc.add(d));});return oc;}
 function airDupSet(){const n=new Map();slnAbTodos().forEach(d=>{const k=nk(d.cliente);if(k)n.set(k,(n.get(k)||0)+1);});const r=new Set();n.forEach((v,k)=>{if(v>1)r.add(k);});return r;}
 function airAtualizaDupUi(){const l=document.getElementById('air-dup-lbl'),c=document.getElementById('air-dup-chk');if(!l||!c)return;l.textContent='Ocultar duplicados ('+airDupOcultos().size+')';c.checked=!!airSoDup;}
-function airToggleDup(v){airSoDup=!!v;abComContexto('air',()=>{renderTAb();renderAbResumo();});}
+function airToggleDup(v){airSoDup=!!v;abComContexto('air',()=>{renderAllAb();renderAbResumo();});refreshAirBadge();}
 function airToggleSoSwap(){airSoSwap=!airSoSwap;abComContexto('air',()=>{renderTAb();renderAbResumo();});}
 function abTipoExtra(c){return isEveTitle(c)?AB_TIPO_EVE:isSwapDep(c)||(isAirItem(c)&&airEhSwap(c))?AB_TIPO_SWAP:'';}
 function abChavePivot(c){return abTipoExtra(c)||fmtSubstatus(c.substatus);}
