@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-09T12:40:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-09T14:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -13113,6 +13113,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
           <div class="air-head-linha air-head-acoes">
             <label data-up="abertos" class="mop-ref-btn admin-only" style="cursor:pointer" title="Base nacional sem filtro prévio (aba Export) — separa automaticamente os chamados de PI/MA/PA/AM/AP, inferindo a cidade pelo Título quando a UF não vier preenchida. Vale para Abertos e SWAP juntos."><i class="ti ti-world-upload"></i> Anexar base AIR<input type="file" id="file-air" accept=".csv,.xlsx,.xls" multiple style="display:none"></label>
             <button class="mop-ref-btn admin-only" id="air-filas-btn" onclick="airAbrirFilas()" title="Escolher as filas do AIR que o botão Atualizar AIR busca"><i class="ti ti-list-check"></i> <span>Filas AIR</span></button>
+            <button class="mop-ref-btn admin-only" id="air-reg-btn" onclick="airAbrirRegionais()" title="Escolher as regionais e unidades do AIR que o botão Atualizar AIR busca"><i class="ti ti-map-pin"></i> <span>Regionais</span></button>
             <button data-up="*" class="mop-ref-btn admin-only air-atualizar-run" onclick="airAtualizarPainel()" title="Busca os chamados no AIR pelo agente deste computador e atualiza o painel em todos os aparelhos"><i class="ti ti-refresh"></i> <span class="air-atualizar-txt">Atualizar AIR</span></button>
           </div>
           <div hidden>
@@ -16740,6 +16741,25 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
     </div>
   </div>
 </div>
+<div id="modal-air-regionais" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);align-items:center;justify-content:center;padding:16px">
+  <div style="background:var(--bg2,#fff);border:1px solid rgba(128,128,128,.3);border-radius:12px;padding:16px 18px;width:min(620px,100%);max-height:92vh;display:flex;flex-direction:column;gap:8px;font-size:13px">
+    <div style="font-weight:700;color:var(--tx);font-size:15px">Regionais e unidades <span id="air-reg-cont" style="font-weight:500;font-size:12px;color:var(--tx3)"></span></div>
+    <div style="color:var(--tx3);font-size:12px">O botão Atualizar AIR busca só as regionais/unidades marcadas. Marcar a regional marca todas as unidades dela; abra a regional para escolher unidades específicas.</div>
+    <input class="finput" id="air-reg-busca" placeholder="Contém…" oninput="airDesenharRegionais()" style="width:100%">
+    <div style="display:flex;flex-wrap:wrap;gap:6px">
+      <button type="button" class="mop-ref-btn" onclick="airBuscarFilas(true)"><i class="ti ti-refresh"></i> Buscar regionais no AIR</button>
+      <button type="button" class="mop-ref-btn" onclick="airRegMarcarTudo(true)">Marcar todas</button>
+      <button type="button" class="mop-ref-btn" onclick="airRegMarcarTudo(false)">Desmarcar todas</button>
+      <button type="button" class="mop-ref-btn" onclick="airRegPadrao()">Padrão do roteiro</button>
+    </div>
+    <div id="air-reg-msg" style="color:var(--blue);font-size:12px"></div>
+    <div id="air-reg-body" style="overflow:auto;flex:1;min-height:90px;border:1px solid rgba(128,128,128,.25);border-radius:8px;padding:6px 10px"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button type="button" class="mop-ref-btn" onclick="document.getElementById('modal-air-regionais').style.display='none'">Cancelar</button>
+      <button type="button" class="mop-ref-btn" onclick="airRegSalvar()"><i class="ti ti-check"></i> Salvar</button>
+    </div>
+  </div>
+</div>
 <div id="modal-air-filtros" onclick="if(event.target===this)this.style.display='none'" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);align-items:center;justify-content:center;padding:16px">
   <div style="background:var(--bg2,#fff);border:1px solid rgba(128,128,128,.3);border-radius:12px;padding:16px 18px;width:min(560px,100%);max-height:90vh;overflow:auto;font-size:13px">
     <button type="button" class="mop-ref-btn admin-only" style="width:100%;justify-content:center;margin-bottom:12px;background:#1d4ed8;color:#fff" onclick="document.getElementById('modal-air-filtros').style.display='none';airAbrirFilas()"><i class="ti ti-list-check"></i> Escolher as filas do AIR que o agente busca (todas)</button>
@@ -17258,6 +17278,8 @@ function abSel(){return AB_SEL[abPainelAtivo];}
    a lista completa que o AIR oferece fica só no aparelho (localStorage). */
 const AIR_FILAS_PADRAO=['CMO - REPARO B2B','CMO - REPARO CORRETIVO B2B'];
 let airFilasSync={at:'',lista:[]};
+/* Regionais/unidades do AIR que o agente marca. sel = [{r:'NORDESTE',u:[]}] (u vazio = todas as unidades). Vazio = roteiro do agente. */
+function airRegAdotar(v){if(v&&typeof v.at==='string'&&v.at>airRegSync.at&&Array.isArray(v.sel)){airRegSync={at:v.at,sel:v.sel.filter(x=>x&&typeof x.r==='string').map(x=>({r:x.r,u:(Array.isArray(x.u)?x.u:[]).filter(u=>typeof u==='string')}))};}}
 function airFilasEscolhidas(){return airFilasSync.lista.length?airFilasSync.lista:(airCtx==='b2c'?[]:AIR_FILAS_PADRAO);}
 function airFilasAdotar(v){if(v&&typeof v.at==='string'&&v.at>airFilasSync.at&&Array.isArray(v.lista)){airFilasSync={at:v.at,lista:v.lista.filter(f=>typeof f==='string')};}}
 
@@ -17266,10 +17288,11 @@ function airFilasAdotar(v){if(v&&typeof v.at==='string'&&v.at>airFilasSync.at&&A
    dAir, lastAir*, airCsv*, AB_SEL.air e airFilasSync são SEMPRE as do contexto ativo; as do outro ficam em AIR_OUT
    e trocam de lugar em airCtxSwap(). Para ler/gravar um contexto específico use airCtxComo(ctx, fn). ─── */
 let airCtx='b2b';
-const AIR_OUT={dAir:[],lastAirAt:'',lastAirBaseAt:'',lastAirFile:'',airLastUpd:'',airErrosQtd:0,airErrosAt:'',airForaQtd:0,airCsvSrc:'',airCsvAtSrc:'',sel:{mop:[],faixa:[],sub:[],uf:[]},filas:{at:'',lista:[]}};
+let airRegSync={at:'',sel:[]};
+const AIR_OUT={reg:{at:'',sel:[]},dAir:[],lastAirAt:'',lastAirBaseAt:'',lastAirFile:'',airLastUpd:'',airErrosQtd:0,airErrosAt:'',airForaQtd:0,airCsvSrc:'',airCsvAtSrc:'',sel:{mop:[],faixa:[],sub:[],uf:[]},filas:{at:'',lista:[]}};
 function airCtxSwap(){
-  const t=AIR_OUT,a={dAir,lastAirAt,lastAirBaseAt,lastAirFile,airLastUpd,airErrosQtd,airErrosAt,airForaQtd,airCsvSrc,airCsvAtSrc,sel:AB_SEL.air,filas:airFilasSync};
-  dAir=t.dAir;lastAirAt=t.lastAirAt;lastAirBaseAt=t.lastAirBaseAt;lastAirFile=t.lastAirFile;airLastUpd=t.airLastUpd;airErrosQtd=t.airErrosQtd;airErrosAt=t.airErrosAt;airForaQtd=t.airForaQtd;airCsvSrc=t.airCsvSrc;airCsvAtSrc=t.airCsvAtSrc;AB_SEL.air=t.sel;airFilasSync=t.filas;
+  const t=AIR_OUT,a={reg:airRegSync,dAir,lastAirAt,lastAirBaseAt,lastAirFile,airLastUpd,airErrosQtd,airErrosAt,airForaQtd,airCsvSrc,airCsvAtSrc,sel:AB_SEL.air,filas:airFilasSync};
+  dAir=t.dAir;lastAirAt=t.lastAirAt;lastAirBaseAt=t.lastAirBaseAt;lastAirFile=t.lastAirFile;airLastUpd=t.airLastUpd;airErrosQtd=t.airErrosQtd;airErrosAt=t.airErrosAt;airForaQtd=t.airForaQtd;airCsvSrc=t.airCsvSrc;airCsvAtSrc=t.airCsvAtSrc;AB_SEL.air=t.sel;airFilasSync=t.filas;airRegSync=t.reg;
   Object.assign(AIR_OUT,a);
   airCtx=airCtx==='b2c'?'b2b':'b2c';
 }
@@ -18055,7 +18078,7 @@ async function fetchGhRawState(){
    mesclar o que ela trouxe. */
 function _mergeGhRemoteIntoLocal(remoteSt){
   if(!(remoteSt&&remoteSt.savedAt))return;
-  airCtxComo('b2b',()=>airFilasAdotar(remoteSt.airFilasSync));airCtxComo('b2c',()=>airFilasAdotar(remoteSt.aircFilas));
+  airCtxComo('b2b',()=>{airFilasAdotar(remoteSt.airFilasSync);airRegAdotar(remoteSt.airRegSync);});airCtxComo('b2c',()=>{airFilasAdotar(remoteSt.aircFilas);airRegAdotar(remoteSt.aircReg);});
   /* quem atualizou o Atrix: o mais recente vence, antes do gate de savedAt abaixo */
   try{if(remoteSt.atrixLastTrigger)_atrixTrigAdopt(remoteSt.atrixLastTrigger);_atrixLogAdopt(remoteSt.atrixTriggerLog);}catch(_){}
   try{_abBiAdopt(remoteSt.abBiLink);_pbiAdopt(remoteSt.abPbiAplicadoAt);_pbiTicketAdopt(remoteSt.abPbiTicket);_encTicketAdopt(remoteSt.encPbiTicket);}catch(_){}
@@ -20096,6 +20119,8 @@ const REMOTE_MERGE_SECTIONS=[
   {at:'airFilasSync.at',keys:['airFilasSync']},
   {at:'airc.lastAirBaseAt',keys:['airc']},
   {at:'aircFilas.at',keys:['aircFilas']},
+  {at:'airRegSync.at',keys:['airRegSync']},
+  {at:'aircReg.at',keys:['aircReg']},
 ];
 function _stPath(obj,path){return path.split('.').reduce((o,k)=>o&&o[k],obj);}
 function mergeRemoteStateForRestore(remoteSt){
@@ -20129,9 +20154,9 @@ function buildRedeState(){return{version:3,BD:rdeBD||[],AD:rdeAD||[],fileName:rd
    já leem o valor direto do DOM a cada render, sem variável global nem saveState() —
    conferido nesta mesma auditoria, não têm esse problema. */
 function buildState(){
-  return airCtxComo('b2b',()=>{const st=_buildStateBase();st.airc=airCtxComo('b2c',airPacoteSync);st.aircFilas=AIR_OUT.filas;return st;});
+  return airCtxComo('b2b',()=>{const st=_buildStateBase();st.airc=airCtxComo('b2c',airPacoteSync);st.aircFilas=AIR_OUT.filas;st.aircReg=AIR_OUT.reg;return st;});
 }
-function _buildStateBase(){return{version:8,airFilasSync,atrixLastTrigger,atrixTriggerLog,atrixLeituraSync,abBiLink,abPbiAplicadoAt,abPbiTicket,encPbiTicket,rsBaseSync,rsIndSync,rsDraftsSync,mxSync,ampliSync,wppTunelSync,dAb:serializeAb(),dAbCleared,dAbClearedAt,dAir:serializeAir(),lastAirAt,lastAirBaseAt,lastAirFile,airLastUpd,airErrosQtd,airErrosAt,selAirMop:AB_SEL.air.mop,selAirFaixa:AB_SEL.air.faixa,selAirSub:AB_SEL.air.sub,selAirUf:AB_SEL.air.uf,airCsv:airCsvSrc,airCsvAt:airCsvAtSrc,dEnc,dFuelVehicles,dFuelRequests,dFuelWithdrawals,dFuelAportes,fuelBalanceTotal,fuelCardBalance,fuelCardBalanceAt,fuelCycleStartDay,fuelCycleEndDay,fuelCycleStartDate,fuelCycleEndDate,monitorAudio:monAudioState||null,users:getUsers(),usersAt,selWeek,selCluster,selMes,selYear,selRepMes,selRepSemana,selRepCluster,selRepCausa,selRepSeg,selAbMop:AB_SEL.ab.mop,selAbFaixa:AB_SEL.ab.faixa,selAbSub:AB_SEL.ab.sub,selAbUf:AB_SEL.ab.uf,selSwapMop,selSwapFaixa,selSwapSub,selSwapUf,selEveMop,selEveFaixa,selEveSub,selEveUf,selEncCluster,selEncAging,selEncCausa,selEncUf,selEncSemana,selEncSeg,selEncOut,redirSelAno,rdeRedirSelAno,selSiCluster,selSiAging,selSiCausa,selSiUf,selSiSemana,selSiSeg,selSiOut,selPrefCluster,selPrefAging,selPrefCausa,selPrefUf,selPrefSemana,selPrefSeg,selPrefOut,fuelRFilter:{...fuelRFilter,q:''},fuelVFilter:{...fuelVFilter,placa:'',condutor:''},activeTab,lastAbAt,lastAbBaseAt,lastEncAt,lastEncBaseAt,lastAbFile,lastEncFile,abLastUpd,fuelBaseAt,fuelBaseAtIso,fuelBaseFile,fuelVeiculosBaseAt,fuelVeiculosBaseAtIso,fuelVeiculosBaseFile,fuelVeiculosCleared,fuelVeiculosClearedAt,ofsTecs:ofsTecTodos(),ofsRows:ofsRowsParaSync(),ofsMeta,rdeState:buildRedeState(),dAtiv,lastAtivAt,lastAtivBaseAt,lastAtivFile,selAtivUf,selAtivCidade,selAtivDep,selAtivStatusAtual,selAtivAging,selAtivSeg,selAtivFc,selAtivSubstatus,selAtivProd,selAtivTec,selAtivCluster,selAtivYear,ativGran,ativPeriod,dPrevent,dPrevTecnicos,lastPreventAt,dPop,lastPopAt,lastPopBaseAt,lastPopFile,amTickets:AM_TICKETS,amTicketsClearedAt,amLastEditAt,SB_STOCK,sbStockAt,FAP_PLACAS,FAP_APORTES,FAP_PLACAS_DEL,FAP_APORTES_DEL,fapCleared,fapClearedAt,fapAt,fapSaldoMes,fapCartao,fapCotaOverrides:{...FAP_COTA_CATEGORIA},fapCotaCondutorOverrides:{...FAP_COTA_CONDUTOR_OVERRIDES},FAP_CONSUMO_CONDUTOR,fapConsumoAt,fapConsumoCleared,fapConsumoClearedAt,FAP_CONSUMO_MC,fapConsumoMcAt,fapConsumoMcCleared,fapConsumoMcClearedAt,FAP_AUDIT,fapAuditAt,FAP_AUDIT_JUST,FAP_SALDO_CICLOS,FAP_HIER,fapHierAt,FAP_HIER_EDIT,fapBaseAlelo,fapBaseAleloAt,b2cSummary:B2C_SUMMARY,b2cSummaryAt,selB2cCluster,selB2cAno,selB2cMes,selB2cSemana,b2cMetaOverrides:b2cMetaOverrides(),selExecAno,selExecMes,selExecSemana,selExecRedeCluster,selExecEncCluster,selExecB2cCluster,execTab,AOF_SYNC_TABLE,AOF_SYNC_FILENAME,AOF_SYNC_AT,AOF_SYNC_CFG,WM_SYNC_RECORDS,WM_SYNC_FILENAME,WM_SYNC_AT,WM_SYNC_CFG,savedAt:new Date().toISOString(),savedBy:currentUser&&currentUser.username||''}}
+function _buildStateBase(){return{version:8,airFilasSync,airRegSync,atrixLastTrigger,atrixTriggerLog,atrixLeituraSync,abBiLink,abPbiAplicadoAt,abPbiTicket,encPbiTicket,rsBaseSync,rsIndSync,rsDraftsSync,mxSync,ampliSync,wppTunelSync,dAb:serializeAb(),dAbCleared,dAbClearedAt,dAir:serializeAir(),lastAirAt,lastAirBaseAt,lastAirFile,airLastUpd,airErrosQtd,airErrosAt,selAirMop:AB_SEL.air.mop,selAirFaixa:AB_SEL.air.faixa,selAirSub:AB_SEL.air.sub,selAirUf:AB_SEL.air.uf,airCsv:airCsvSrc,airCsvAt:airCsvAtSrc,dEnc,dFuelVehicles,dFuelRequests,dFuelWithdrawals,dFuelAportes,fuelBalanceTotal,fuelCardBalance,fuelCardBalanceAt,fuelCycleStartDay,fuelCycleEndDay,fuelCycleStartDate,fuelCycleEndDate,monitorAudio:monAudioState||null,users:getUsers(),usersAt,selWeek,selCluster,selMes,selYear,selRepMes,selRepSemana,selRepCluster,selRepCausa,selRepSeg,selAbMop:AB_SEL.ab.mop,selAbFaixa:AB_SEL.ab.faixa,selAbSub:AB_SEL.ab.sub,selAbUf:AB_SEL.ab.uf,selSwapMop,selSwapFaixa,selSwapSub,selSwapUf,selEveMop,selEveFaixa,selEveSub,selEveUf,selEncCluster,selEncAging,selEncCausa,selEncUf,selEncSemana,selEncSeg,selEncOut,redirSelAno,rdeRedirSelAno,selSiCluster,selSiAging,selSiCausa,selSiUf,selSiSemana,selSiSeg,selSiOut,selPrefCluster,selPrefAging,selPrefCausa,selPrefUf,selPrefSemana,selPrefSeg,selPrefOut,fuelRFilter:{...fuelRFilter,q:''},fuelVFilter:{...fuelVFilter,placa:'',condutor:''},activeTab,lastAbAt,lastAbBaseAt,lastEncAt,lastEncBaseAt,lastAbFile,lastEncFile,abLastUpd,fuelBaseAt,fuelBaseAtIso,fuelBaseFile,fuelVeiculosBaseAt,fuelVeiculosBaseAtIso,fuelVeiculosBaseFile,fuelVeiculosCleared,fuelVeiculosClearedAt,ofsTecs:ofsTecTodos(),ofsRows:ofsRowsParaSync(),ofsMeta,rdeState:buildRedeState(),dAtiv,lastAtivAt,lastAtivBaseAt,lastAtivFile,selAtivUf,selAtivCidade,selAtivDep,selAtivStatusAtual,selAtivAging,selAtivSeg,selAtivFc,selAtivSubstatus,selAtivProd,selAtivTec,selAtivCluster,selAtivYear,ativGran,ativPeriod,dPrevent,dPrevTecnicos,lastPreventAt,dPop,lastPopAt,lastPopBaseAt,lastPopFile,amTickets:AM_TICKETS,amTicketsClearedAt,amLastEditAt,SB_STOCK,sbStockAt,FAP_PLACAS,FAP_APORTES,FAP_PLACAS_DEL,FAP_APORTES_DEL,fapCleared,fapClearedAt,fapAt,fapSaldoMes,fapCartao,fapCotaOverrides:{...FAP_COTA_CATEGORIA},fapCotaCondutorOverrides:{...FAP_COTA_CONDUTOR_OVERRIDES},FAP_CONSUMO_CONDUTOR,fapConsumoAt,fapConsumoCleared,fapConsumoClearedAt,FAP_CONSUMO_MC,fapConsumoMcAt,fapConsumoMcCleared,fapConsumoMcClearedAt,FAP_AUDIT,fapAuditAt,FAP_AUDIT_JUST,FAP_SALDO_CICLOS,FAP_HIER,fapHierAt,FAP_HIER_EDIT,fapBaseAlelo,fapBaseAleloAt,b2cSummary:B2C_SUMMARY,b2cSummaryAt,selB2cCluster,selB2cAno,selB2cMes,selB2cSemana,b2cMetaOverrides:b2cMetaOverrides(),selExecAno,selExecMes,selExecSemana,selExecRedeCluster,selExecEncCluster,selExecB2cCluster,execTab,AOF_SYNC_TABLE,AOF_SYNC_FILENAME,AOF_SYNC_AT,AOF_SYNC_CFG,WM_SYNC_RECORDS,WM_SYNC_FILENAME,WM_SYNC_AT,WM_SYNC_CFG,savedAt:new Date().toISOString(),savedBy:currentUser&&currentUser.username||''}}
 /* Bases carregadas com a aba "Chamados UF" antes do fix do commit 8214a4a podem ter
    ficado com "cliente" salvo como o texto de auditoria interno da coluna "Origem
    UF/Cidade" (ex.: "Coluna V (ufservico)", "Inferido do Título (Col C)") — esse dado
@@ -20190,7 +20215,7 @@ function _applyAirPart(st){
     if(Array.isArray(st.dAir)){dAir=normalizeAbState(st.dAir);}
     if(typeof st.lastAirAt==='string')lastAirAt=st.lastAirAt;
     if(typeof st.lastAirBaseAt==='string'){lastAirBaseAt=st.lastAirBaseAt;airRotuloAtualizacao();}
-    airFilasAdotar(st.airFilasSync);
+    airFilasAdotar(st.airFilasSync);airRegAdotar(st.airRegSync);
     if(typeof st.lastAirFile==='string')lastAirFile=st.lastAirFile;
     if(typeof st.airLastUpd==='string')airLastUpd=st.airLastUpd;
     if(typeof st.airErrosQtd==='number')airErrosQtd=st.airErrosQtd;
@@ -20206,7 +20231,7 @@ function _applyAirPart(st){
 function applyState(st,label){
   const r=airCtxComo('b2b',()=>_applyStateBase(st,label));
   if(st&&typeof st==='object'){
-    airCtxComo('b2c',()=>{if(st.airc&&typeof st.airc==='object')_applyAirPart(st.airc);airFilasAdotar(st.aircFilas);});
+    airCtxComo('b2c',()=>{if(st.airc&&typeof st.airc==='object')_applyAirPart(st.airc);airFilasAdotar(st.aircFilas);airRegAdotar(st.aircReg);});
     airRenderAtual();
   }
   return r;
@@ -21648,7 +21673,9 @@ async function airAtualizarPainel(){
     const filas=airFilasEscolhidas();
     /* agente antigo ignora as filas e traria só as do roteiro, sem avisar */
     if(ctx0==='b2c'||filas.slice().sort().join('|')!==AIR_FILAS_PADRAO.slice().sort().join('|'))await airExigirAgenteNovo();
-    const pedido=await airAgente('/atualizar',{anteriores:dAir.map(d=>({protocolo:d.protocolo,pausas:d.pausas||''})),filas});
+    const regionais=airRegEscolhidas();
+    if(regionais.length){const sv=await airAgente('/status');if(!(sv.versao>=3)){const e=new Error('o agente deste computador está desatualizado e não escolhe regionais. Instale de novo pelo ícone "Instalar agente neste PC", no menu do topo');e.semAgente=true;throw e;}}
+    const pedido=await airAgente('/atualizar',{anteriores:dAir.map(d=>({protocolo:d.protocolo,pausas:d.pausas||''})),filas,...(regionais.length?{regionais}:{})});
     if(pedido.emAndamento)throw new Error('o agente deste computador ainda está em outra busca; aguarde terminar');
     while(Date.now()-t0<20*60000){
       await new Promise(r=>setTimeout(r,2000));
@@ -21658,7 +21685,7 @@ async function airAtualizarPainel(){
         andamento(s.pct,s.stepTxt||'Atualizando…',s.chamados);continue;
       }
       if(s.lastRunConclusion!=='success'||!s.csv)throw new Error(s.lastError||'o agente não concluiu a busca');
-      airGuardarLista(s.filas);
+      airGuardarLista(s.filas);airGuardarRegionais(s.regionais);
       andamento(95,'Carregando a base no painel…',s.chamados);
       const wb=XLSX.read(s.csv,{type:'string',raw:true});
       /* o usuario pode ter trocado de aba (B2B/B2C) durante a busca: grava no contexto de origem */
@@ -21688,6 +21715,74 @@ function airListaFilas(){
   return [...new Set([...airFilasEscolhidas(),...l])];
 }
 function airGuardarLista(l){if(Array.isArray(l)&&l.length){try{localStorage.setItem(AIR_FILAS_LISTA_KEY,JSON.stringify(l));}catch(_){}}}
+
+/* ─── Regionais/Unidades (mesmo caminho do Filas AIR: o agente lê do AIR, o painel guarda a lista só no aparelho e a escolha sincroniza) ─── */
+const AIR_REG_LISTA_KEY='jarvis:air:regionais-lista';
+let _airRegMarc=new Map(),_airRegAbertas=new Set(),_airRegVis=[];
+function airRegPadraoLista(){return ['NORDESTE','R4','R5','R6','R7'];}
+function airRegListaTela(){
+  let l=[];try{l=JSON.parse(localStorage.getItem(AIR_REG_LISTA_KEY))||[];}catch(_){}
+  const por=new Map(l.filter(x=>x&&x.nome).map(x=>[x.nome,x.unidades||[]]));
+  airRegSync.sel.forEach(x=>{if(!por.has(x.r))por.set(x.r,[]);});
+  airRegPadraoLista().forEach(n=>{if(!por.has(n))por.set(n,[]);});
+  return [...por.entries()].map(([nome,unidades])=>({nome,unidades:[...new Set([...unidades,...((airRegSync.sel.find(x=>x.r===nome)||{u:[]}).u)])].sort((a,b)=>a.localeCompare(b,'pt-BR'))})).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+}
+function airGuardarRegionais(l){if(Array.isArray(l)&&l.length){try{localStorage.setItem(AIR_REG_LISTA_KEY,JSON.stringify(l));}catch(_){}}}
+/* escolha salva -> mapa regional => Set(unidades marcadas); sem escolha = as 5 do roteiro, todas as unidades */
+function airRegMapaSalvo(){
+  const m=new Map(),lista=airRegListaTela();
+  const sel=airRegSync.sel.length?airRegSync.sel:airRegPadraoLista().map(r=>({r,u:[]}));
+  sel.forEach(x=>{const g=lista.find(y=>y.nome===x.r);m.set(x.r,new Set(x.u.length?x.u:(g?g.unidades:[])));});
+  return m;
+}
+function airAbrirRegionais(){
+  _airRegMarc=airRegMapaSalvo();_airRegAbertas=new Set();
+  document.getElementById('air-reg-busca').value='';
+  document.getElementById('air-reg-msg').textContent='';
+  airDesenharRegionais();
+  document.getElementById('modal-air-regionais').style.display='flex';
+  /* primeira vez neste aparelho: traz do AIR as regionais e unidades, sem precisar clicar */
+  if(!localStorage.getItem(AIR_REG_LISTA_KEY))airBuscarFilas(true);
+}
+function airDesenharRegionais(){
+  const q=nk(document.getElementById('air-reg-busca').value);
+  _airRegVis=airRegListaTela();
+  let total=0,marc=0;
+  const html=_airRegVis.map((g,i)=>{
+    const set=_airRegMarc.get(g.nome)||new Set(),n=g.unidades.length,m=g.unidades.filter(u=>set.has(u)).length;
+    total+=n;marc+=m;
+    const unidades=g.unidades.filter(u=>!q||nk(u).includes(q)||nk(g.nome).includes(q));
+    if(q&&!unidades.length&&!nk(g.nome).includes(q))return '';
+    const aberta=_airRegAbertas.has(g.nome)||(q&&unidades.length>0);
+    const todas=n?m===n:_airRegMarc.has(g.nome),algumas=m>0&&m<n;
+    return `<div style="padding:3px 0;border-bottom:1px solid rgba(128,128,128,.15)"><div style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="air-reg-c${i}" ${todas?'checked':''} onchange="airRegMarcarReg(${i},this.checked)"><span style="cursor:pointer;color:var(--tx);font-weight:600;flex:1" onclick="airRegAbrir(${i})"><i class="ti ti-chevron-${aberta?'down':'right'}" style="font-size:12px"></i> ${eh(g.nome)} <span style="font-weight:500;color:var(--tx3);font-size:12px">${n?m+'/'+n+' unidades':'unidades ainda não lidas'}</span></span></div>${aberta?'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:2px 10px;padding:4px 0 4px 26px">'+unidades.map(u=>`<label style="display:flex;gap:6px;align-items:center;cursor:pointer;color:var(--tx)"><input type="checkbox" ${set.has(u)?'checked':''} onchange="airRegMarcarUn(${i},this.dataset.u,this.checked)" data-u="${eh(u)}"><span>${eh(u)}</span></label>`).join('')+'</div>':''}</div>`;
+  }).join('')||'<div style="color:var(--tx3)">Nenhuma regional com esse nome.</div>';
+  document.getElementById('air-reg-body').innerHTML=html;
+  _airRegVis.forEach((g,i)=>{const c=document.getElementById('air-reg-c'+i);if(c){const set=_airRegMarc.get(g.nome)||new Set();c.indeterminate=set.size>0&&set.size<g.unidades.length;}});
+  document.getElementById('air-reg-cont').textContent=_airRegMarc.size+' regional(is) · '+marc+' unidade(s) marcada(s)'+(total?' de '+total:'');
+}
+function airRegAbrir(i){const n=_airRegVis[i].nome;if(_airRegAbertas.has(n))_airRegAbertas.delete(n);else _airRegAbertas.add(n);airDesenharRegionais();}
+function airRegMarcarReg(i,on){const g=_airRegVis[i];if(on)_airRegMarc.set(g.nome,new Set(g.unidades));else _airRegMarc.delete(g.nome);airDesenharRegionais();}
+function airRegMarcarUn(i,u,on){
+  const g=_airRegVis[i];let set=_airRegMarc.get(g.nome);if(!set){set=new Set();_airRegMarc.set(g.nome,set);}
+  if(on)set.add(u);else set.delete(u);
+  if(!set.size)_airRegMarc.delete(g.nome);
+  airDesenharRegionais();
+}
+function airRegMarcarTudo(on){_airRegMarc=new Map();if(on)_airRegVis.forEach(g=>_airRegMarc.set(g.nome,new Set(g.unidades)));airDesenharRegionais();}
+function airRegPadrao(){const l=airRegListaTela();_airRegMarc=new Map();airRegPadraoLista().forEach(n=>{const g=l.find(x=>x.nome===n);_airRegMarc.set(n,new Set(g?g.unidades:[]));});airDesenharRegionais();}
+/* o que o agente recebe: [] = roteiro; senão [{r,u}] com u vazio quando a regional está inteira */
+function airRegEscolhidas(){return airRegSync.sel.map(x=>({r:x.r,u:x.u.slice()}));}
+function airRegSalvar(){
+  const msg=document.getElementById('air-reg-msg');
+  if(!_airRegMarc.size){msg.textContent='Marque pelo menos uma regional ou unidade.';return;}
+  const lista=airRegListaTela();
+  const sel=[..._airRegMarc.entries()].map(([r,set])=>{const g=lista.find(x=>x.nome===r);const inteira=!g||!g.unidades.length||g.unidades.every(u=>set.has(u));return{r,u:inteira?[]:[...set]};});
+  airRegSync={at:new Date().toISOString(),sel};
+  saveState();
+  document.getElementById('modal-air-regionais').style.display='none';
+  _ghToast('Regionais salvas. Clique em Atualizar AIR para buscar os chamados dessas regionais/unidades.','var(--blue)',8000);
+}
 let _airMarcadas=new Set(),_airBuscandoFilas=false;
 function airAbrirFilas(){
   _airMarcadas=new Set(airFilasEscolhidas());
@@ -21718,8 +21813,8 @@ function airSalvarFilas(){
   document.getElementById('modal-air-filas').style.display='none';
   _ghToast('Filas salvas. Clique em Atualizar AIR para buscar os chamados dessas filas.','var(--blue)',8000);
 }
-async function airBuscarFilas(){
-  const msg=document.getElementById('air-filas-msg');
+async function airBuscarFilas(deRegionais){
+  const msg=document.getElementById(deRegionais===true?'air-reg-msg':'air-filas-msg');
   if(_airBuscandoFilas||_airRodando){msg.textContent='O agente está ocupado; aguarde a busca atual terminar.';return;}
   _airBuscandoFilas=true;airLinkInstalar(false);
   try{
@@ -21733,8 +21828,10 @@ async function airBuscarFilas(){
       const s=await airAgente('/status');
       if(s.state==='running'){msg.textContent=s.stepTxt||'Buscando…';continue;}
       if(s.lastRunConclusion!=='success'||!s.filas)throw new Error(s.lastError||'o agente não conseguiu ler as filas');
-      airGuardarLista(s.filas);airDesenharFilas();
-      msg.textContent=s.filas.length+' filas lidas do AIR.';
+      airGuardarLista(s.filas);airGuardarRegionais(s.regionais);
+      if(document.getElementById('modal-air-filas').style.display==='flex')airDesenharFilas();
+      if(document.getElementById('modal-air-regionais').style.display==='flex'){const m=airRegMapaSalvo();_airRegMarc=new Map([..._airRegMarc.entries()].length?_airRegMarc:m);airDesenharRegionais();}
+      msg.textContent=s.filas.length+' filas e '+((s.regionais||[]).length)+' regionais lidas do AIR.';
       return;
     }
     throw new Error('a busca passou de 15 min sem terminar');
