@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-10T04:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-10T05:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -22783,7 +22783,7 @@ async function popRenderMapa(){
     const ann=popAcAnn[p.nome]||{},tipo=POP_REGIME_LABEL[ann.tipo||p.regime]||p.regime||'—';
     const cor=(ann.tipo||p.regime)==='COLLOCATION'?'#8b5cf6':'#003BD6';
     L.marker([la,lo],{icon:popIconeMapa(cor),keyboard:true,title:p.nome})
-      .bindPopup(`<b>${eh(p.nome)}</b><br>${eh(p.cidade)||'—'}/${eh(p.uf)||'—'}<br>${eh(p.endereco)||'—'}<br><span style="color:#6b7280">${eh(tipo)} · ${eh(p.sigla)||'—'}</span><br>Propriedade: ${eh(ann.propriedade)||'—'}`)
+      .bindPopup(`<b>${eh(p.nome)}</b><br>${eh(p.cidade)||'—'}/${eh(p.uf)||'—'}<br>${eh(p.endereco)||'—'}<br><span style="color:#6b7280">${eh(tipo)} · ${eh(p.sigla)||'—'}</span><br>Propriedade: ${eh(ann.propriedade)||'—'}${ftthDiagLinkPop(p)}`)
       .addTo(_popMapaCamada);
     limites.push([la,lo]);
   });
@@ -22873,8 +22873,8 @@ async function ftthOnDiag(inp){
     }catch(e){erros.push(f.name+': '+(e&&e.message||e));}
   }
   await ftthDiagSalvar();
-  if(msg)msg.textContent=(ok?ok+' diagrama(s) anexado(s).':'')+(erros.length?' Não foi possível anexar: '+erros.join(' · '):'');
-  ftthRender();
+  if(msg)msg.textContent=(ok?ok+' diagrama(s) anexado(s) — fica vinculado aos POPs da cidade.':'')+(erros.length?' Não foi possível anexar: '+erros.join(' · '):'');
+  ftthRender();ftthDiagAtualizaPop();
 }
 async function ftthVerDiag(id){
   const d=(await ftthDiagCarregar()).find(x=>x.id===id);if(!d)return;
@@ -22885,8 +22885,12 @@ async function ftthRemoverDiag(id){
   if(!canEdit('ftth'))return;
   const lista=await ftthDiagCarregar(),d=lista.find(x=>x.id===id);if(!d)return;
   if(!confirm('Remover o diagrama de "'+d.cidade+'"?'))return;
-  ftthDiags=lista.filter(x=>x.id!==id);await ftthDiagSalvar();ftthRender();
+  ftthDiags=lista.filter(x=>x.id!==id);await ftthDiagSalvar();ftthRender();ftthDiagAtualizaPop();
 }
+/* link "Ver diagrama" do POP: usa o diagrama da cidade do POP (carregado em ftthDiags) */
+function ftthDiagDoPop(p){const c=nk(p&&p.cidade||'');if(!c||!ftthDiags)return null;return ftthDiags.find(d=>nk(d.cidade)===c)||null;}
+function ftthDiagLinkPop(p){const d=ftthDiagDoPop(p);return d?'<div style="margin-top:4px"><a href="#" onclick="ftthVerDiag(\''+eh(d.id)+'\');return false" style="font-weight:600"><i class="ti ti-file-type-pdf"></i> Abrir diagrama de '+eh(d.cidade)+'</a></div>':'';}
+function ftthDiagAtualizaPop(){try{if(typeof renderTPop==='function')renderTPop();}catch(e){}}
 function ftthDiagCel(cidade,diags,pode){
   const d=diags.find(x=>nk(x.cidade)===nk(cidade));
   if(!d)return '<td style="color:var(--tx3)">—</td>';
@@ -22913,7 +22917,7 @@ function ftthPopHtml(p,como){
   const li=(k,v)=>'<div><span style="color:#6b7280">'+k+':</span> '+(eh(v)||'—')+'</div>';
   return '<div style="font-size:12px"><b>POP '+eh(p.nome)+'</b>'+(como?' <span style="color:#6b7280">('+eh(como)+')</span>':'')
     +li('Cidade',(p.cidade||'')+(p.uf?'/'+p.uf:''))+li('Endereço',p.endereco)+li('Tipo',tipo)+li('Propriedade',ann.propriedade)
-    +li('AR',ann.ar?popFmtBtu(ann.ar):'')+li('Bateria',ann.bateria||p.bateria)+li('Tier',p.tier?'Tier '+p.tier:'')+'</div>';
+    +li('AR',ann.ar?popFmtBtu(ann.ar):'')+li('Bateria',ann.bateria||p.bateria)+li('Tier',p.tier?'Tier '+p.tier:'')+ftthDiagLinkPop(p)+'</div>';
 }
 function ftthCelPop(f){
   if(f.tipo!=='Ponto')return'<td>—</td>';
@@ -23228,6 +23232,7 @@ async function ftthMapaDesenhar(vis,lista){
   if(aviso)aviso.textContent=vis.length?'Mapa: '+vis.length+' cidade(s)':'Nenhuma cidade anexada';
 }
 function renderTPop(){
+  if(!ftthDiags&&typeof ftthDiagCarregar==='function'){ftthDiagCarregar().then(()=>{if(ftthDiags&&ftthDiags.length)renderTPop();});}
   const f=gFPop();
   document.getElementById('cnt-pop').textContent=f.length+' de '+popScope().length+' POPs';
   document.getElementById('tb-pop').innerHTML=f.map(p=>{
@@ -23265,7 +23270,7 @@ function renderTPop(){
       <td title="${eh(p.endereco)}" style="color:var(--tx2);max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${eh(p.endereco)||'—'}</td>
       <td>${bairroCell}</td>
       <td>${eh(p.sigla)||'—'}</td>
-      <td style="color:var(--tx2)">${eh(p.nome)||'—'}</td>
+      <td style="color:var(--tx2)">${eh(p.nome)||'—'}${(()=>{const d=ftthDiagDoPop(p);return d?` <a href="#" onclick="ftthVerDiag('${eh(d.id)}');return false" title="Abrir o diagrama de ${eh(d.cidade)}"><i class="ti ti-file-type-pdf"></i></a>`:'';})()}</td>
       <td>${tipoCell}</td>
       <td>${propriedadeCell}</td>
       <td>${eh(p.pop)||'—'}</td>
