@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-10T07:30:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-10T08:30:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -23221,6 +23221,9 @@ async function ftthRender(){
 /* ponto de CTO: quadrado com a letra C, na cor da cidade */
 /* POP no mapa FTTH: 2× o tamanho da CTO (CTO = 20 px, POP = 40 px) */
 function ftthIconePop(cor){return L.divIcon({className:'ftth-pop',iconSize:[40,40],iconAnchor:[20,20],popupAnchor:[0,-20],html:'<div style="width:38px;height:38px;border-radius:50%;background:'+cor+';border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;color:#fff;font:800 13px/1 sans-serif;letter-spacing:.3px">POP</div>'});}
+/* CEO (caixa de emenda óptica) tem ícone próprio, diferente da CTO: losango âmbar com "E" */
+function ftthEhCeo(nome){return /(^|[^A-Za-z])CEO(?![A-Za-z])/i.test(nome)&&!ftthEhCto(nome);}
+function ftthIconeCeo(){return L.divIcon({className:'ftth-ceo',iconSize:[24,24],iconAnchor:[12,12],html:'<div style="width:17px;height:17px;margin:3.5px;background:#f59e0b;border:1.5px solid #fff;border-radius:2px;transform:rotate(45deg);box-shadow:0 1px 2px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center"><span style="transform:rotate(-45deg);color:#fff;font:800 10px/1 sans-serif">E</span></div>'});}
 function ftthIconeCto(cor){return L.divIcon({className:'ftth-cto',iconSize:[20,20],iconAnchor:[10,10],html:'<div style="width:18px;height:18px;background:'+cor+';border:1.5px solid #fff;border-radius:3px;box-shadow:0 1px 2px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;color:#fff;font:700 11px/1 sans-serif">C</div>'});}
 async function ftthMapaDesenhar(vis,lista){
   ftthCalcLig(vis);
@@ -23238,7 +23241,7 @@ async function ftthMapaDesenhar(vis,lista){
     const cor=FTTH_CORES[lista.indexOf(x)%FTTH_CORES.length];
     x.feats.forEach(f=>{
       let g;
-      if(f.tipo==='Ponto'){const cto=ftthEhCto(f.nome);const ehPopKmz=!cto&&/^POP/i.test(f.nome);g=cto?L.marker(f.coords,{icon:ftthIconeCtoRes(cor,ftthResCto(f.nome)),zIndexOffset:2000}):ehPopKmz?L.marker(f.coords,{icon:ftthIconePop(cor),zIndexOffset:3000}):L.circleMarker(f.coords,{radius:9,color:'#fff',weight:2,fillColor:cor,fillOpacity:.95});lim.push(f.coords);}
+      if(f.tipo==='Ponto'){const cto=ftthEhCto(f.nome);const ehPopKmz=!cto&&/^POP/i.test(f.nome),ehCeo=!cto&&!ehPopKmz&&ftthEhCeo(f.nome);g=ehCeo?L.marker(f.coords,{icon:ftthIconeCeo(),zIndexOffset:1800}):cto?L.marker(f.coords,{icon:ftthIconeCtoRes(cor,ftthResCto(f.nome)),zIndexOffset:2000}):ehPopKmz?L.marker(f.coords,{icon:ftthIconePop(cor),zIndexOffset:3000}):L.circleMarker(f.coords,{radius:9,color:'#fff',weight:2,fillColor:cor,fillOpacity:.95});lim.push(f.coords);}
       else if(f.tipo==='Linha'){L.polyline(f.coords,{color:'#fff',weight:7,opacity:.9,interactive:false}).addTo(ftthCamada);g=L.polyline(f.coords,{color:cor,weight:4,opacity:1});f.coords.forEach(c=>lim.push(c));}
       else{g=L.polygon(f.coords,{color:cor,weight:2,fillColor:cor,fillOpacity:.2});f.coords.forEach(c=>lim.push(c));}
       /* desempenho: o conteúdo do balão só é montado quando a pessoa clica no elemento */
@@ -23252,6 +23255,17 @@ async function ftthMapaDesenhar(vis,lista){
   });
   /* só os POPs vinculados aos pontos dos KMZ visíveis */
   const vinc=new Map();vis.forEach(x=>x.feats.forEach(f=>{if(f.tipo==='Ponto'){const pp=ftthPopDoPonto(f);if(pp)vinc.set(pp.p.nome,pp.p);}}));
+  /* o POP vem direto do painel POP (pela localização): entram também os POPs da mesma cidade do KMZ
+     e os que caem dentro da área do KMZ (+3 km), mesmo sem ponto "POP" com nome parecido no arquivo */
+  try{
+    const todosPop=popScope().map(p=>({p,la:popCoord(p.lat),lo:popCoord(p.lon)})).filter(x=>x.la!==null&&x.lo!==null);
+    vis.forEach(x=>{
+      const pts=x.feats.filter(f=>f.tipo==='Ponto').map(f=>f.coords);if(!pts.length)return;
+      let a=90,b=-90,c=180,d=-180;pts.forEach(([la,lo])=>{if(la<a)a=la;if(la>b)b=la;if(lo<c)c=lo;if(lo>d)d=lo;});
+      const m=0.03,ck=nk(x.cidade);
+      todosPop.forEach(o=>{if(vinc.has(o.p.nome))return;if((ck&&nk(o.p.cidade||'')===ck)||(o.la>=a-m&&o.la<=b+m&&o.lo>=c-m&&o.lo<=d+m))vinc.set(o.p.nome,o.p);});
+    });
+  }catch(e){console.warn('FTTH: POPs da área',e);}
   if(ftthMostrarPop)[...vinc.values()].forEach(p=>{
     const la=popCoord(p.lat),lo=popCoord(p.lon);if(la===null||lo===null)return;
     const ann=popAcAnn[p.nome]||{},col=(ann.tipo||p.regime)==='COLLOCATION'?'#8b5cf6':'#003BD6';
