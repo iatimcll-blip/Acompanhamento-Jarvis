@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-10T05:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-10T06:30:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -22876,11 +22876,26 @@ async function ftthOnDiag(inp){
   if(msg)msg.textContent=(ok?ok+' diagrama(s) anexado(s) — fica vinculado aos POPs da cidade.':'')+(erros.length?' Não foi possível anexar: '+erros.join(' · '):'');
   ftthRender();ftthDiagAtualizaPop();
 }
+/* abre o diagrama numa janela sobre o painel, com botão Baixar e Abrir em nova aba */
+let _ftthDiagUrl=null;
 async function ftthVerDiag(id){
   const d=(await ftthDiagCarregar()).find(x=>x.id===id);if(!d)return;
-  const url=URL.createObjectURL(new Blob([d.buf],{type:'application/pdf'}));
-  window.open(url,'_blank','noopener');setTimeout(()=>URL.revokeObjectURL(url),60000);
+  ftthFecharDiag();
+  const url=_ftthDiagUrl=URL.createObjectURL(new Blob([d.buf],{type:'application/pdf'}));
+  const bg=document.createElement('div');bg.id='ftth-diag-modal';
+  bg.style.cssText='position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:18px';
+  bg.onclick=e=>{if(e.target===bg)ftthFecharDiag();};
+  const nome=d.arquivo||('Diagrama - '+d.cidade+'.pdf');
+  bg.innerHTML='<div style="background:var(--surface,#fff);color:var(--tx,#111);border-radius:12px;width:min(1200px,96vw);height:90vh;display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,.4);overflow:hidden">'
+    +'<div style="display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:.5px solid var(--bd,#ddd)"><b style="flex:1;font-size:14px"><i class="ti ti-file-type-pdf"></i> Diagrama — '+eh(d.cidade)+'</b>'
+    +'<a class="mop-ref-btn" style="margin:0;text-decoration:none" href="'+url+'" download="'+eh(nome)+'"><i class="ti ti-download"></i> Baixar</a>'
+    +'<a class="mop-ref-btn" style="margin:0;text-decoration:none" href="'+url+'" target="_blank" rel="noopener"><i class="ti ti-external-link"></i> Nova aba</a>'
+    +'<button type="button" class="mop-ref-btn" style="margin:0" onclick="ftthFecharDiag()"><i class="ti ti-x"></i> Fechar</button></div>'
+    +'<iframe src="'+url+'" style="flex:1;border:0;width:100%;background:#fff" title="Diagrama"></iframe></div>';
+  document.body.appendChild(bg);
 }
+function ftthFecharDiag(){const m=document.getElementById('ftth-diag-modal');if(m)m.remove();if(_ftthDiagUrl){const u=_ftthDiagUrl;_ftthDiagUrl=null;setTimeout(()=>URL.revokeObjectURL(u),1000);}}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')ftthFecharDiag();});
 async function ftthRemoverDiag(id){
   if(!canEdit('ftth'))return;
   const lista=await ftthDiagCarregar(),d=lista.find(x=>x.id===id);if(!d)return;
@@ -22902,8 +22917,15 @@ function ftthAlternarCidade(nome,ligada){const st=ftthOcultasSet();if(ligada)st.
 /* ─── FTTH × POP: busca o POP de um ponto (pelo nome, ou o mais próximo até 250 m) ─── */
 let ftthMostrarPop=true;
 function ftthDistM(a,b){const R=6371000,t=x=>x*Math.PI/180;const dA=t(b[0]-a[0]),dO=t(b[1]-a[1]);const h=Math.sin(dA/2)**2+Math.cos(t(a[0]))*Math.cos(t(b[0]))*Math.sin(dO/2)**2;return 2*R*Math.asin(Math.sqrt(h));}
+/* desempenho: a lista de POPs com coordenada e o POP de cada ponto são calculados uma vez por desenho
+   (antes: refeito 2× por ponto, travando o painel com milhares de pontos) */
+let ftthPopsCache=null;const ftthPpMemo=new WeakMap();
 function ftthPopDoPonto(f){
-  const pops=popScope().map(p=>({p,la:popCoord(p.lat),lo:popCoord(p.lon)})).filter(x=>x.la!==null&&x.lo!==null);
+  if(ftthPpMemo.has(f))return ftthPpMemo.get(f);
+  const r=ftthPopDoPontoCalc(f);ftthPpMemo.set(f,r);return r;
+}
+function ftthPopDoPontoCalc(f){
+  const pops=ftthPopsCache||(ftthPopsCache=popScope().map(p=>({p,la:popCoord(p.lat),lo:popCoord(p.lon)})).filter(x=>x.la!==null&&x.lo!==null));
   const nk=t=>String(t||'').toUpperCase().replace(/\s+/g,'');
   const nome=nk(f.nome);
   const pelo=pops.find(x=>x.p.nome&&nome.includes(nk(x.p.nome)));
@@ -22970,11 +22992,13 @@ function ftthNotaLig(nome){
   if(ftthResCto(nome)!=='LIG')return'';
   return '<div style="color:#dc2626;font-size:12px;margin-bottom:4px">✗ LOSS por ligação: sem caminho até o POP sem passar por CTO em LOSS</div>';
 }
-function ftthIconeCtoRes(cor,res){
+const _ftthIcCache={};
+function ftthIconeCtoRes(cor,res){const k=cor+'|'+res;return _ftthIcCache[k]||(_ftthIcCache[k]=ftthIconeCtoRes0(cor,res));}
+function ftthIconeCtoRes0(cor,res){
   const perda=res==='LOSS'||res==='LIG';
   const bg=res==='UP'?'#16a34a':perda?'#dc2626':cor,t=res==='UP'?'✓':perda?'✗':'C';
   const bd=res==='LIG'?'2px dashed #fff':'2px solid #fff';
-  return L.divIcon({className:'ftth-cto',iconSize:[46,46],iconAnchor:[23,23],html:'<div style="width:44px;height:44px;background:'+bg+';border:'+bd+';border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;color:#fff;font:700 22px sans-serif">'+t+'</div>'});
+  return L.divIcon({className:'ftth-cto',iconSize:[20,20],iconAnchor:[10,10],html:'<div style="width:18px;height:18px;background:'+bg+';border:'+bd.replace('2px','1.5px')+';border-radius:3px;box-shadow:0 1px 2px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;color:#fff;font:700 11px/1 sans-serif">'+t+'</div>'});
 }
 /* Calcula quais CTOs ficam sem caminho até o POP quando as CTOs em LOSS manual são cortadas.
    Grafo: cada linha liga seus extremos e os pontos sobre ela, em ordem; extremos próximos são o mesmo nó.
@@ -23165,8 +23189,10 @@ function ftthCalcular(){
   ftthMapa.setView(p,Math.max(ftthMapa.getZoom(),16));
 }
 function ftthFiltrarCidade(v){ftthCidadeSel=v||'';ftthRender();}
-function ftthBuscar(v){ftthBusca=String(v||'');ftthRender();}
+let _ftthBuscaT=null;
+function ftthBuscar(v){ftthBusca=String(v||'');clearTimeout(_ftthBuscaT);_ftthBuscaT=setTimeout(ftthRender,300);}
 async function ftthRender(){
+  ftthPopsCache=null;
   const lista=await ftthCarregar(),pode=canEdit('ftth'),diags=await ftthDiagCarregar();
   const sel=document.getElementById('ftth-cid');
   if(sel){sel.innerHTML='<option value="">Todas as cidades</option>'+lista.map(x=>'<option value="'+eh(x.cidade)+'"'+(x.cidade===ftthCidadeSel?' selected':'')+'>'+eh(x.cidade)+'</option>').join('');}
@@ -23193,14 +23219,14 @@ async function ftthRender(){
   await ftthMapaDesenhar(vis,lista);
 }
 /* ponto de CTO: quadrado com a letra C, na cor da cidade */
-function ftthIconeCto(cor){return L.divIcon({className:'ftth-cto',iconSize:[46,46],iconAnchor:[23,23],html:'<div style="width:44px;height:44px;background:'+cor+';border:2px solid #fff;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;color:#fff;font:700 15px sans-serif">C</div>'});}
+function ftthIconeCto(cor){return L.divIcon({className:'ftth-cto',iconSize:[20,20],iconAnchor:[10,10],html:'<div style="width:18px;height:18px;background:'+cor+';border:1.5px solid #fff;border-radius:3px;box-shadow:0 1px 2px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;color:#fff;font:700 11px/1 sans-serif">C</div>'});}
 async function ftthMapaDesenhar(vis,lista){
   ftthCalcLig(vis);
   const aviso=document.getElementById('ftth-aviso');
   try{await popLeafletCarregar();}catch(e){if(aviso)aviso.textContent='Não foi possível carregar o mapa.';return;}
   const box=document.getElementById('ftth-map');if(!box)return;
   if(!ftthMapa){
-    ftthMapa=L.map(box).setView([-8,-50],4);
+    ftthMapa=L.map(box,{preferCanvas:true}).setView([-8,-50],4);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(ftthMapa);
     ftthCamada=L.layerGroup().addTo(ftthMapa);
   }
@@ -23209,15 +23235,17 @@ async function ftthMapaDesenhar(vis,lista){
   vis.forEach(x=>{
     const cor=FTTH_CORES[lista.indexOf(x)%FTTH_CORES.length];
     x.feats.forEach(f=>{
-      let pop='<b>'+eh(f.nome)+'</b> · '+eh(f.tipo)+'<br>'+eh(x.cidade)+(f.pasta?'<br><span style="color:#6b7280">'+eh(f.pasta)+'</span>':'')+(f.desc?'<br>'+eh(f.desc.slice(0,300)):'');
       let g;
       if(f.tipo==='Ponto'){const cto=ftthEhCto(f.nome);g=cto?L.marker(f.coords,{icon:ftthIconeCtoRes(cor,ftthResCto(f.nome)),zIndexOffset:2000}):L.circleMarker(f.coords,{radius:9,color:'#fff',weight:2,fillColor:cor,fillOpacity:.95});lim.push(f.coords);}
       else if(f.tipo==='Linha'){g=L.polyline(f.coords,{color:cor,weight:3,opacity:.85});f.coords.forEach(c=>lim.push(c));}
       else{g=L.polygon(f.coords,{color:cor,weight:2,fillColor:cor,fillOpacity:.2});f.coords.forEach(c=>lim.push(c));}
-      if(ftthEhCto(f.nome))pop+=ftthBotoesTeste(f.nome);
-      if(f.tipo==='Ponto'){const pp=ftthPopDoPonto(f);if(pp)pop+='<hr style="margin:6px 0">'+ftthPopHtml(pp.p,pp.como);}
+      /* desempenho: o conteúdo do balão só é montado quando a pessoa clica no elemento */
+      const pop=()=>{let h='<b>'+eh(f.nome)+'</b> · '+eh(f.tipo)+'<br>'+eh(x.cidade)+(f.pasta?'<br><span style="color:#6b7280">'+eh(f.pasta)+'</span>':'')+(f.desc?'<br>'+eh(f.desc.slice(0,300)):'');
+        if(ftthEhCto(f.nome))h+=ftthBotoesTeste(f.nome);
+        if(f.tipo==='Ponto'){const pp=ftthPopDoPonto(f);if(pp)h+='<hr style="margin:6px 0">'+ftthPopHtml(pp.p,pp.como);}
+        return h;};
       ftthIdx.push({nome:f.nome,tipo:f.tipo,cidade:x.cidade,ll:f.tipo==='Ponto'?f.coords:f.coords[Math.floor(f.coords.length/2)],layer:g,busca:(f.nome+' '+f.tipo+' '+x.cidade+' '+(f.pasta||'')).toLowerCase(),i:ftthIdx.length});
-      g.bindPopup(pop).bindTooltip('<b>'+eh(f.nome)+'</b>'+(f.tipo?' · '+eh(f.tipo):''),{direction:'top',offset:[0,-8],opacity:.95}).addTo(ftthCamada);
+      g.bindPopup(pop).addTo(ftthCamada);g.once('mouseover',function(){this.bindTooltip('<b>'+eh(f.nome)+'</b>'+(f.tipo?' · '+eh(f.tipo):''),{direction:'top',offset:[0,-8],opacity:.95}).openTooltip();});
     });
   });
   /* só os POPs vinculados aos pontos dos KMZ visíveis */
