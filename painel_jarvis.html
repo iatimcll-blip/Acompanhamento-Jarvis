@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-10T03:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-10T04:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -16018,9 +16018,11 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
   </div>
   <div class="panel" id="panel-ftth">
     <input type="file" id="ftth-file" accept=".kmz,.kml" multiple hidden onchange="ftthOnFiles(this)">
+    <input type="file" id="ftth-diag-file" accept=".pdf,application/pdf" multiple hidden onchange="ftthOnDiag(this)">
     <div class="tsec-hd" style="margin-bottom:10px"><span class="tsec-title">FTTH — mapas das cidades</span></div>
     <div class="fbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
       <button type="button" class="mop-ref-btn admin-only" onclick="ftthAnexar()" style="margin-bottom:0"><i class="ti ti-map-2"></i> Anexar KMZ</button>
+      <button type="button" class="mop-ref-btn admin-only" onclick="ftthAnexarDiag()" style="margin-bottom:0" title="PDF do diagrama da cidade (ex.: Bragança - Diagrama.pdf). A cidade é lida do nome do arquivo, antes de ' - Diagrama'."><i class="ti ti-file-type-pdf"></i> Anexar Diagrama</button>
       <select class="fsel" id="ftth-cid" onchange="ftthFiltrarCidade(this.value)"></select>
       <input class="finput" id="ftth-busca" placeholder="Buscar ponto, linha, pasta ou descrição…" oninput="ftthBuscar(this.value)" style="min-width:260px">
       <label class="rs-chk"><input type="checkbox" id="ftth-pop-chk" checked onchange="ftthTogglePop(this.checked)"> Mostrar POPs do painel POP</label>
@@ -16054,7 +16056,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
     </div>
     <div class="tsec">
       <div class="tsec-hd"><span class="tsec-title">Cidades anexadas</span></div>
-      <div class="tw"><table><thead><tr><th>Cidade</th><th>Arquivo</th><th class="rs-num">Pontos</th><th class="rs-num">Linhas</th><th class="rs-num">Polígonos</th><th>Anexado em</th><th></th></tr></thead><tbody id="ftth-tbody"></tbody></table></div>
+      <div class="tw"><table><thead><tr><th>Cidade</th><th>Arquivo</th><th class="rs-num">Pontos</th><th class="rs-num">Linhas</th><th class="rs-num">Polígonos</th><th>Anexado em</th><th>Diagrama</th><th></th></tr></thead><tbody id="ftth-tbody"></tbody></table></div>
     </div>
     <div class="tsec">
       <div class="tsec-hd"><span class="tsec-title">Informações dos elementos</span><div class="tsec-meta"><span id="ftth-cnt" style="color:var(--tx3)"></span></div></div>
@@ -22846,6 +22848,50 @@ async function ftthRemover(id){
   if(!confirm('Remover a cidade "'+x.cidade+'" do painel FTTH?'))return;
   ftthLista=lista.filter(y=>y.id!==id);await ftthSalvar();ftthRender();
 }
+/* ─── FTTH: diagramas em PDF por cidade (pedido 2026-12-10) ───
+   Padrão do arquivo: "<Cidade> - Diagrama.pdf" (ex.: "Bragança - Diagrama.pdf"). Fica guardado neste aparelho
+   (IndexedDB), junto da cidade do KMZ de mesmo nome (sem acento/maiúscula); sem KMZ, aparece como "só diagrama". */
+const FTTH_DIAG_KEY='ftth_diag_v1';let ftthDiags=null;
+async function ftthDiagCarregar(){if(ftthDiags)return ftthDiags;try{ftthDiags=(await idbGet(FTTH_DIAG_KEY))||[];}catch(e){ftthDiags=[];}return ftthDiags;}
+async function ftthDiagSalvar(){try{await idbSet(FTTH_DIAG_KEY,ftthDiags);}catch(e){console.warn('FTTH: diagrama não salvou',e);}}
+function ftthDiagCidade(nome){return nome.replace(/\.pdf$/i,'').replace(/\s*[-–—_]?\s*diagrama.*$/i,'').trim()||nome.replace(/\.pdf$/i,'').trim();}
+function ftthAnexarDiag(){if(!canEdit('ftth')){alert('Seu usuário não pode anexar arquivos neste painel.');return;}document.getElementById('ftth-diag-file').click();}
+async function ftthOnDiag(inp){
+  const files=[...(inp.files||[])];inp.value='';if(!files.length)return;
+  const msg=document.getElementById('ftth-msg'),erros=[];let ok=0;
+  const lista=await ftthDiagCarregar(),kmz=await ftthCarregar();
+  for(const f of files){
+    try{
+      if(!/\.pdf$/i.test(f.name))throw new Error('só PDF');
+      const buf=await f.arrayBuffer();
+      const lido=ftthDiagCidade(f.name);
+      const par=kmz.find(x=>nk(x.cidade)===nk(lido));
+      const cidade=par?par.cidade:lido;
+      ftthDiags=(ftthDiags||lista).filter(x=>nk(x.cidade)!==nk(cidade));
+      ftthDiags.unshift({id:Date.now()+'-'+Math.random().toString(36).slice(2,7),cidade,arquivo:f.name,at:new Date().toISOString(),buf});
+      ok++;
+    }catch(e){erros.push(f.name+': '+(e&&e.message||e));}
+  }
+  await ftthDiagSalvar();
+  if(msg)msg.textContent=(ok?ok+' diagrama(s) anexado(s).':'')+(erros.length?' Não foi possível anexar: '+erros.join(' · '):'');
+  ftthRender();
+}
+async function ftthVerDiag(id){
+  const d=(await ftthDiagCarregar()).find(x=>x.id===id);if(!d)return;
+  const url=URL.createObjectURL(new Blob([d.buf],{type:'application/pdf'}));
+  window.open(url,'_blank','noopener');setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+async function ftthRemoverDiag(id){
+  if(!canEdit('ftth'))return;
+  const lista=await ftthDiagCarregar(),d=lista.find(x=>x.id===id);if(!d)return;
+  if(!confirm('Remover o diagrama de "'+d.cidade+'"?'))return;
+  ftthDiags=lista.filter(x=>x.id!==id);await ftthDiagSalvar();ftthRender();
+}
+function ftthDiagCel(cidade,diags,pode){
+  const d=diags.find(x=>nk(x.cidade)===nk(cidade));
+  if(!d)return '<td style="color:var(--tx3)">—</td>';
+  return '<td style="white-space:nowrap"><a href="#" onclick="ftthVerDiag(\''+eh(d.id)+'\');return false" title="'+eh(d.arquivo)+'"><i class="ti ti-file-type-pdf"></i> Ver diagrama</a>'+(pode?' <button type="button" class="rs-btn rs-btn-del" onclick="ftthRemoverDiag(\''+eh(d.id)+'\')" title="Remover diagrama"><i class="ti ti-trash"></i></button>':'')+'</td>';
+}
 /* cidades desabilitadas: somem do mapa e das listas, sem apagar o anexo */
 function ftthOcultasSet(){if(!ftthOcultas){try{ftthOcultas=new Set(JSON.parse(localStorage.getItem('ftth_ocultas_v1')||'[]'));}catch(e){ftthOcultas=new Set();}}return ftthOcultas;}
 function ftthAlternarCidade(nome,ligada){const st=ftthOcultasSet();if(ligada)st.delete(nome);else st.add(nome);try{localStorage.setItem('ftth_ocultas_v1',JSON.stringify([...st]));}catch(e){}ftthRender();}
@@ -23117,7 +23163,7 @@ function ftthCalcular(){
 function ftthFiltrarCidade(v){ftthCidadeSel=v||'';ftthRender();}
 function ftthBuscar(v){ftthBusca=String(v||'');ftthRender();}
 async function ftthRender(){
-  const lista=await ftthCarregar(),pode=canEdit('ftth');
+  const lista=await ftthCarregar(),pode=canEdit('ftth'),diags=await ftthDiagCarregar();
   const sel=document.getElementById('ftth-cid');
   if(sel){sel.innerHTML='<option value="">Todas as cidades</option>'+lista.map(x=>'<option value="'+eh(x.cidade)+'"'+(x.cidade===ftthCidadeSel?' selected':'')+'>'+eh(x.cidade)+'</option>').join('');}
   const vis=lista.filter(x=>(!ftthCidadeSel||x.cidade===ftthCidadeSel)&&!ftthOcultasSet().has(x.cidade));
@@ -23127,10 +23173,11 @@ async function ftthRender(){
   if(kp)kp.innerHTML=[['Cidades',vis.length,'anexadas'],['Pontos',T.p,'locais e equipamentos'],['Linhas',T.l,'trechos de rede'],['Polígonos',T.g,'áreas']]
     .map(([l,v,s])=>'<div class="mc"><div class="mc-label">'+l+'</div><div class="mc-val"><b>'+Number(v).toLocaleString('pt-BR')+'</b></div><div class="mc-sub">'+s+'</div></div>').join('');
   const tb=document.getElementById('ftth-tbody');
-  if(tb)tb.innerHTML=lista.length?lista.map((x,i)=>{const c=cont([x]),cor=FTTH_CORES[i%FTTH_CORES.length];
+  const soDiag=diags.filter(d=>!lista.some(x=>nk(x.cidade)===nk(d.cidade)));
+  if(tb)tb.innerHTML=(lista.length||soDiag.length)?lista.map((x,i)=>{const c=cont([x]),cor=FTTH_CORES[i%FTTH_CORES.length];
     const quando=new Date(x.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
-    return '<tr><td><input type="checkbox" '+(ftthOcultasSet().has(x.cidade)?'':'checked ')+'onchange="ftthAlternarCidade(\''+eh(x.cidade)+'\',this.checked)" title="Habilitar ou desabilitar esta cidade no mapa e nas listas" style="margin-right:6px"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:'+cor+';margin-right:6px"></span><b>'+eh(x.cidade)+'</b></td><td style="color:var(--tx2)">'+eh(x.arquivo)+'</td><td class="rs-num">'+c.p+'</td><td class="rs-num">'+c.l+'</td><td class="rs-num">'+c.g+'</td><td style="white-space:nowrap">'+eh(quando)+'</td><td>'+(pode?'<button type="button" class="rs-btn rs-btn-del" onclick="ftthRemover(\''+eh(x.id)+'\')" title="Remover"><i class="ti ti-trash"></i></button>':'')+'</td></tr>';}).join('')
-    :'<tr><td colspan="7" style="color:var(--tx3);text-align:center">Nenhuma cidade anexada. Use "Anexar KMZ".</td></tr>';
+    return '<tr><td><input type="checkbox" '+(ftthOcultasSet().has(x.cidade)?'':'checked ')+'onchange="ftthAlternarCidade(\''+eh(x.cidade)+'\',this.checked)" title="Habilitar ou desabilitar esta cidade no mapa e nas listas" style="margin-right:6px"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:'+cor+';margin-right:6px"></span><b>'+eh(x.cidade)+'</b></td><td style="color:var(--tx2)">'+eh(x.arquivo)+'</td><td class="rs-num">'+c.p+'</td><td class="rs-num">'+c.l+'</td><td class="rs-num">'+c.g+'</td><td style="white-space:nowrap">'+eh(quando)+'</td>'+ftthDiagCel(x.cidade,diags,pode)+'<td>'+(pode?'<button type="button" class="rs-btn rs-btn-del" onclick="ftthRemover(\''+eh(x.id)+'\')" title="Remover"><i class="ti ti-trash"></i></button>':'')+'</td></tr>';}).join('')+soDiag.map(d=>'<tr><td><b>'+eh(d.cidade)+'</b> <span style="color:var(--tx3)">· só diagrama</span></td><td style="color:var(--tx2)" colspan="5">'+eh(d.arquivo)+'</td>'+ftthDiagCel(d.cidade,diags,pode)+'<td></td></tr>').join('')
+    :'<tr><td colspan="8" style="color:var(--tx3);text-align:center">Nenhuma cidade anexada. Use "Anexar KMZ" ou "Anexar Diagrama".</td></tr>';
   const busca=ftthBusca.toLowerCase(),linhas=[];
   vis.forEach(x=>x.feats.forEach(f=>{if(!busca||(f.nome+' '+f.desc+' '+f.pasta+' '+x.cidade).toLowerCase().includes(busca))linhas.push([x,f]);}));
   const fb=document.getElementById('ftth-ftbody');
