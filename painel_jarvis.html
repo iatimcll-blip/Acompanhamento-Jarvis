@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-10T00:30:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-10T01:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -44809,6 +44809,24 @@ function ccMatriz(v,periodos,valor,km){
     [...periodos.map((g,i)=>i+2),periodos.length+2,periodos.length+3],{fixa:true,colab:V.map(p=>p.n)});
 }
 
+/* Consumo por dia de cada colaborador: filtros GO / VP e Colaborador (só deste bloco) */
+const ccDxcSel={go:'',colab:''};
+function ccDxcSet(k,val){ccDxcSel[k]=val;if(k==='go')ccDxcSel.colab='';const v=ccVisao();if(v)ccDesenharDxc(v);}
+function ccDesenharDxc(v){
+  const{V,P}=v;
+  const gos=[...new Set(V.map(p=>p.go).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  if(ccDxcSel.go&&!gos.includes(ccDxcSel.go))ccDxcSel.go='';
+  const doGo=V.filter(p=>!ccDxcSel.go||p.go===ccDxcSel.go);
+  const nomes=doGo.map(p=>p.n).sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  if(ccDxcSel.colab&&!nomes.includes(ccDxcSel.colab))ccDxcSel.colab='';
+  const Vf=doGo.filter(p=>!ccDxcSel.colab||p.n===ccDxcSel.colab);
+  const opt=(l,sel,t)=>'<option value="'+eh(l)+'"'+(l===sel?' selected':'')+'>'+eh(t||l)+'</option>';
+  const barra='<div class="fbar" style="display:flex;flex-wrap:wrap;gap:8px;padding:6px 16px 4px;border-bottom:none">'
+    +'<select class="fsel" aria-label="GO / VP" onchange="ccDxcSet(\'go\',this.value)">'+opt('',ccDxcSel.go,'Todos os GO / VP')+gos.map(g=>opt(g,ccDxcSel.go)).join('')+'</select>'
+    +'<select class="fsel" aria-label="Colaborador" onchange="ccDxcSet(\'colab\',this.value)">'+opt('',ccDxcSel.colab,'Todos os colaboradores')+nomes.map(n=>opt(n,ccDxcSel.colab)).join('')+'</select>'
+    +'<span class="cc-nota" style="align-self:center;margin:0">'+Vf.length+' de '+V.length+' colaborador(es)</span></div>';
+  ccEl('cc-dxc').innerHTML=barra+'<p class="cc-nota">'+eh(ccKmNota())+'</p>'+ccMatriz(Object.assign({},v,{V:Vf}),P.DY.map(d=>({k:d.k,h:eh(d.s)+'<small>'+d.w+'</small>'})),p=>p.sd,p=>p.sk);
+}
 /* ── desenho ── */
 function ccDesenhar(){
   const v=ccVisao();if(!v)return;
@@ -44832,7 +44850,7 @@ function ccDesenhar(){
     +ccMatriz(v,P.WK.map(w=>({k:w.k,h:eh(w.s)+(w.p?'<small>parcial</small>':'')})),p=>p.sw,p=>p.swk);
   const dv={},dk={};v.periodo.forEach(r=>{dv[r[1]]=(dv[r[1]]||0)+r[8];if(r[11]===1)dk[r[1]]=(dk[r[1]]||0)+r[10];});
   ccGrafico('cc-ch-dia',K,P.DY,dv,dk);
-  ccEl('cc-dxc').innerHTML='<p class="cc-nota">'+eh(ccKmNota())+'</p>'+ccMatriz(v,P.DY.map(d=>({k:d.k,h:eh(d.s)+'<small>'+d.w+'</small>'})),p=>p.sd,p=>p.sk);
+  ccDesenharDxc(v);
   ccDesenharAnalise(K,A);
   ccDesenharDetalhe(v);
   ccEl('cc-defs').textContent='Valor = compras consideradas da base, no período escolhido. Colaborador = condutor do cartão. GA e GO conforme o relatório .html de hierarquia, com as edições feitas no painel. Os ciclos vão do dia 15 ao dia 14. km/L e R$/km usam só compras com km informado. '+ccKmNota();
