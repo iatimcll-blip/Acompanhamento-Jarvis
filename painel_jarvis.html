@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-10T09:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-11T01:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -19862,7 +19862,9 @@ function airStatusPausa(v){const k=nk(String(v||''));return k.includes('EMESPERA
 function airPausado(d){return airStatusPausa(d.substatus)||(!!d.statusAir&&fmtSubstatus(d.statusAir)===d.substatus&&airStatusPausa(d.statusAir));}
 function airLerPausas(v){return String(v||'').split(';').filter(Boolean).map(p=>p.split('/'));}
 function airAjustarPausas(v,pausado,quando){const l=airLerPausas(v),u=l[l.length-1],aberta=!!u&&!u[1];if(pausado&&!aberta)l.push([quando,'']);else if(!pausado&&aberta)u[1]=quando;return l.map(p=>p[0]+'/'+(p[1]||'')).join(';');}
-function airSlaHours(d,now){if(!d.openedAt)return 0;if(airCtx==='b2c')return Math.max(0,(now-d.openedAt)/3600000);let l=airLerPausas(d.pausas);if(airPausado(d)&&!l.some(p=>!p[1]))l=[...l,[lastAirBaseAt||now.toISOString(),'']];let parado=0;l.forEach(([i,f])=>{const a=new Date(Math.max(new Date(i),d.openedAt)),b=f?new Date(f):now;if(b>a)parado+=businessHoursBetween(a,b);});return Math.max(0,businessHoursBetween(d.openedAt,now)-parado);}
+/* B2C Open (AIR): dentro do prazo até 36 h corridas (pedido 2026-12-11); acima disso, fora do prazo */
+const AIR_B2C_LIMITE_H=36;
+function airSlaHours(d,now){if(!d.openedAt)return 0;if(airCtx==='b2c'){d.slaLimitH=AIR_B2C_LIMITE_H;return Math.max(0,(now-d.openedAt)/3600000);}let l=airLerPausas(d.pausas);if(airPausado(d)&&!l.some(p=>!p[1]))l=[...l,[lastAirBaseAt||now.toISOString(),'']];let parado=0;l.forEach(([i,f])=>{const a=new Date(Math.max(new Date(i),d.openedAt)),b=f?new Date(f):now;if(b>a)parado+=businessHoursBetween(a,b);});return Math.max(0,businessHoursBetween(d.openedAt,now)-parado);}
 function substatusLamp(d){
   if(isAirItem(d))return airPausado(d)?'<span class="sla-lamp lamp-orange" title="SLA congelado por status"></span>':'<span class="sla-lamp lamp-green" title="SLA contando em horário comercial"></span>';
   if(isPausedSubstatus(d.substatus))return'<span class="sla-lamp lamp-orange" title="SLA congelado por substatus"></span>';
@@ -21615,7 +21617,7 @@ function procAir(rows,fname,opts){
     item.pausas=airAjustarPausas(pausas,airPausado(item),_airQuando);
     item.slaH=computeSlaHours(item);
     item.faixa=cf(item.slaH);
-    item.statusSla=statusSla(item.slaH,mop,0);
+    item.statusSla=statusSla(item.slaH,mop,item.slaLimitH);
     return item;
   });
   /* só entram os clusters do Abertos (SLN MA, GIGA+ MA, GIGA+ PI, SLN PA, ADX); UF fora disso fica de fora */
@@ -25861,7 +25863,7 @@ async function airEnviarWppCard(btn){
   window.open('https://wa.me/?text='+encodeURIComponent(txt),'_blank','noopener,noreferrer');
 }
 /* fora do prazo pelo SLA AO VIVO (mesma regra do card: statusSla) */
-function abForaDoPrazo(c){try{return statusSla(c.slaH,c.mop,c.slaLimitH)==='FORA DO PRAZO';}catch(_){return c.statusSla==='FORA DO PRAZO';}}
+function abForaDoPrazo(c){try{return statusSla(c.slaH,c.mop,(airCtx==='b2c'&&isAirItem(c))?AIR_B2C_LIMITE_H:c.slaLimitH)==='FORA DO PRAZO';}catch(_){return c.statusSla==='FORA DO PRAZO';}}
 function abTextoBloco(mop,chamados,marcarTipo){
   let itens=chamados.filter(c=>nk(c.mop)===nk(mop));
   const _filaN=(airCtx==='b2c'&&itens.some(isAirItem))?(()=>{const o=airOrdenaPorFila(itens);itens=o.lista;return o.n;})():null;let _filaAnt=null;
