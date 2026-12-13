@@ -334,8 +334,8 @@ async function lerStatusContrato(page) {
     let grupo = [], como = '';
     /* (1) pelo título */
     const titulos = [...document.querySelectorAll('body *')].filter(e => e.children.length <= 3 && norm(e.textContent || '').length < 40 && /^STATUS (DO )?CONTRATO( \(\d+\))?$/.test(norm(e.textContent || '')));
-    const t = titulos[titulos.length - 1];
-    if (t) {
+    /* o título "Status Contrato (0)" tem o grupo logo abaixo (lista com rolagem); testa cada título, do primeiro ao último */
+    for (const t of titulos) {
       let a = t;
       for (let n = 0; n < 6 && a.parentElement && !grupo.length; n++) {
         a = a.parentElement;
@@ -346,6 +346,7 @@ async function lerStatusContrato(page) {
         const cortar = grupo.findIndex((c, i) => i > 0 && /^TODO[SA]S /.test(lab(c)));
         if (cortar > 0) grupo = grupo.slice(0, cortar);
         como = 'título';
+        break;
       }
     }
     /* (2) pelo segundo "TODOS OS STATUS" */
