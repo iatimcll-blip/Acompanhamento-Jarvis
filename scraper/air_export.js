@@ -306,9 +306,23 @@ async function lerRegionais(page) {
   });
 }
 
+/* Todos os status do filtro "Status" do formulário (grupo que começa em "TODOS OS STATUS"). */
+async function lerStatus(page) {
+  return page.evaluate(() => {
+    const norm = s => s.replace(/\s+/g, ' ').trim().toUpperCase();
+    const lab = c => { const l = c.closest('label') || (c.id && document.querySelector('label[for="' + c.id + '"]')) || c.parentElement; return l ? norm(l.textContent) : ''; };
+    const vis = [...document.querySelectorAll('input[type=checkbox]')].filter(c => c.offsetParent !== null);
+    const labs = vis.map(lab);
+    const i1 = labs.indexOf('TODOS OS STATUS');
+    if (i1 < 0) return [];
+    const i2 = labs.indexOf('TODOS OS STATUS', i1 + 1);
+    return [...new Set(vis.slice(i1, i2 > 0 ? i2 : i1 + 26).map(lab).filter(n => n && n !== 'TODOS OS STATUS'))];
+  });
+}
+
 /* regSel: null = roteiro (todas as unidades das REGIONAIS_MARCAR); ou [{ r, u: [] }]: u vazio = todas as unidades da regional,
    senão só as unidades listadas. As demais regionais/unidades ficam desmarcadas. */
-async function aplicarFiltros(page, filas, regSel) {
+async function aplicarFiltros(page, filas, regSel, statusSel) {
   await abrirFormulario(page);
   const disponiveis = await lerFilas(page);
   const norm = s => String(s).replace(/\s+/g, ' ').trim().toUpperCase();
@@ -317,6 +331,12 @@ async function aplicarFiltros(page, filas, regSel) {
   if (ausentes.length) throw Object.assign(new Error('Fila(s) não encontrada(s) no AIR: ' + ausentes.join(', ')), { code: 'filtros' });
   const regionaisTela = await lerRegionais(page);
   if (local) local.regLer(regionaisTela);
+  /* status: sem escolha = todos (roteiro); com escolha, só os marcados — e todos têm de existir no AIR */
+  const statusTela = await lerStatus(page);
+  if (local) local.statusLer(statusTela);
+  const STAT = [...new Set((Array.isArray(statusSel) ? statusSel : []).map(norm).filter(Boolean))];
+  const stAusentes = STAT.filter(x => !statusTela.includes(x));
+  if (stAusentes.length) throw Object.assign(new Error('Status não encontrado(s) no AIR: ' + stAusentes.join(', ')), { code: 'filtros' });
   const SEL = {};
   if (Array.isArray(regSel) && regSel.length) {
     regSel.forEach(x => { if (x && x.r) SEL[norm(x.r)] = (Array.isArray(x.u) ? x.u : []).map(norm); });
@@ -328,7 +348,7 @@ async function aplicarFiltros(page, filas, regSel) {
   Object.keys(SEL).forEach(n => { const g = regionaisTela.find(x => x.nome === n); SEL[n].forEach(u => { if (!g.unidades.includes(u)) unAusentes.push(n + ' / ' + u); }); });
   if (unAusentes.length) throw Object.assign(new Error('Unidade(s) não encontrada(s) no AIR: ' + unAusentes.join(', ')), { code: 'filtros' });
   const REGQTD = Object.keys(SEL).length;
-  const r = await page.evaluate(({ FILA, SEL }) => {
+  const r = await page.evaluate(({ FILA, SEL, STAT }) => {
     const norm = s => s.replace(/\s+/g, ' ').trim().toUpperCase();
     const lab = c => { const l = c.closest('label') || (c.id && document.querySelector('label[for="' + c.id + '"]')) || c.parentElement; return l ? norm(l.textContent) : ''; };
     /* o botão "Aberto" da Situação já vem selecionado no AIR (roteiro); aqui só confirma que existe */
@@ -344,9 +364,14 @@ async function aplicarFiltros(page, filas, regSel) {
     const blocoFila = [...document.querySelectorAll('section.listagem')].find(s => s.parentElement.previousElementSibling && /^FILA \(\d+\)$/.test(norm(s.parentElement.previousElementSibling.textContent)));
     const cbsFila = [...blocoFila.querySelectorAll('input[type=checkbox]')];
     const doBlocoFila = new Set(cbsFila);
+    /* fora do grupo Status e do bloco Fila: tudo desmarcado (as regionais são tratadas adiante) */
     vis.forEach((c, i) => {
-      if (!doBlocoFila.has(c) && grupoStatus.has(c) !== c.checked) c.click();
+      if (!doBlocoFila.has(c) && !grupoStatus.has(c) && c.checked) c.click();
     });
+    /* Status: sem escolha, todos marcados (roteiro); com escolha, só os pedidos (clique um a um, sem o "TODOS") */
+    const cbsSt = [...grupoStatus];
+    if (!STAT.length) cbsSt.forEach(c => { if (!c.checked) c.click(); });
+    else cbsSt.forEach(c => { const n = lab(c); if (n === 'TODOS OS STATUS') return; const quer = STAT.includes(n); if (quer !== c.checked) c.click(); });
     /* filas: primeiro o "TODAS AS FILAS" (que mexe em todas), depois uma a uma */
     const nomeFila = c => norm((c.closest('label') || c.parentElement).textContent);
     cbsFila.forEach(c => { const quer = fila.includes(nomeFila(c)); if (quer !== c.checked) c.click(); });
@@ -369,13 +394,15 @@ async function aplicarFiltros(page, filas, regSel) {
     const marcadosFila = new Set(cbsFila.filter(c => c.checked).map(nomeFila)).size;
     const marcadosReg = grupos.filter(g => SEL[g.nome] !== undefined).length;
     const marcadosStatus = [...grupoStatus].filter(c => c.checked).length;
-    return { aberto, marcadosFila, marcadosReg, unidadesTotal, unidadesMarcadas, marcadosStatus };
-  }, { FILA, SEL });
+    const marcadosStatusSel = cbsSt.filter(c => lab(c) !== 'TODOS OS STATUS' && c.checked).length;
+    return { aberto, marcadosFila, marcadosReg, unidadesTotal, unidadesMarcadas, marcadosStatus, marcadosStatusSel };
+  }, { FILA, SEL, STAT });
   if (!r.aberto) throw Object.assign(new Error('Situação "Aberto" não está selecionada'), { code: 'filtros' });
   if (r.marcadosFila !== FILA.length) throw Object.assign(new Error(`Fila: ${r.marcadosFila} de ${FILA.length} marcadas`), { code: 'filtros' });
   if (r.marcadosReg !== REGQTD) throw Object.assign(new Error(`Regionais: ${r.marcadosReg} de ${REGQTD} encontradas na tela`), { code: 'filtros' });
   if (!r.unidadesTotal || r.unidadesMarcadas !== r.unidadesTotal) throw Object.assign(new Error(`Unidades das regionais: ${r.unidadesMarcadas} de ${r.unidadesTotal} marcadas`), { code: 'filtros' });
-  if (r.marcadosStatus < 20) throw Object.assign(new Error(`Status: ${r.marcadosStatus} marcados (esperado: todos)`), { code: 'filtros' });
+  if (!STAT.length && r.marcadosStatus < 20) throw Object.assign(new Error(`Status: ${r.marcadosStatus} marcados (esperado: todos)`), { code: 'filtros' });
+  if (STAT.length && r.marcadosStatusSel !== STAT.length) throw Object.assign(new Error(`Status: ${r.marcadosStatusSel} de ${STAT.length} marcados`), { code: 'filtros' });
   /* o nome acessível do botão é "🔍 Filtrar" (ícone + texto): regex sem âncoras */
   await page.getByRole('button', { name: /filtrar/i }).first().click();
   /* espera a lista carregar por completo (o botão de exportar volta ao normal) */
@@ -477,6 +504,7 @@ async function rodada() {
       await abrirFormulario(page);
       local.filas(await lerFilas(page));
       local.regLer(await lerRegionais(page));
+      local.statusLer(await lerStatus(page));
       await status({ lastRunStartedAt: inicio, lastRunConclusion: 'success', state: 'done', pct: 100, stepTxt: 'Lista de filas atualizada', errorCode: '', lastError: '' });
       return;
     }
@@ -487,7 +515,7 @@ async function rodada() {
     for (let t = 1; t <= 2 && !arquivo; t++) {
       try {
         await status({ lastRunStartedAt: inicio, step: 2, pct: 40, stepTxt: `Aplicando os filtros (tentativa ${t} de 2)…` });
-        const disponiveis = await aplicarFiltros(page, filas, local && local.regionais);
+        const disponiveis = await aplicarFiltros(page, filas, local && local.regionais, local && local.statusSel);
         if (local) local.filas(disponiveis);
         await status({ lastRunStartedAt: inicio, step: 3, pct: 60, stepTxt: `Exportando os chamados (tentativa ${t} de 2)…` });
         arquivo = await exportarCsv(page, downloadDir);
@@ -601,9 +629,9 @@ async function importarExport(arquivo) {
 
 module.exports = {
   comPausas,
-  _teste: { aplicarFiltros, lerRegionais },
+  _teste: { aplicarFiltros, lerRegionais, lerStatus },
   rodadaLocal: async (relatar, entregar, opcoes = {}) => {
-    local = { relatar, entregar, escolhidas: opcoes.filas, regionais: opcoes.regionais, soFilas: !!opcoes.soFilas, filas: opcoes.aoLerFilas || (() => {}), regLer: opcoes.aoLerRegionais || (() => {}) };
+    local = { relatar, entregar, escolhidas: opcoes.filas, regionais: opcoes.regionais, soFilas: !!opcoes.soFilas, filas: opcoes.aoLerFilas || (() => {}), regLer: opcoes.aoLerRegionais || (() => {}), statusSel: opcoes.status, statusLer: opcoes.aoLerStatus || (() => {}) };
     await rodada();
   },
 };
