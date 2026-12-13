@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-13T07:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-13T08:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -16813,6 +16813,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
       <button type="button" class="mop-ref-btn" onclick="airScMarcar(true)">Marcar listados</button>
       <button type="button" class="mop-ref-btn" onclick="airScMarcar(false)">Desmarcar listados</button>
     </div>
+    <div style="display:flex;gap:6px"><input class="finput" id="air-sc-novo" placeholder="Status que falta na lista (nome igual ao do AIR)" style="flex:1" onkeydown="if(event.key==='Enter')airScAdd()"><button type="button" class="mop-ref-btn" onclick="airScAdd()"><i class="ti ti-plus"></i> Adicionar</button></div>
     <div id="air-sc-msg" style="color:var(--blue);font-size:12px"></div>
     <div id="air-sc-body" style="overflow:auto;flex:1;min-height:90px;border:1px solid rgba(128,128,128,.25);border-radius:8px;padding:6px 10px"></div>
     <div style="display:flex;justify-content:flex-end;gap:8px">
@@ -24307,13 +24308,21 @@ let _airScMarc=new Set();
 function airScSalvos(){return (airFilasSync.contrato||[]).slice();}
 function airGuardarSc(l){if(Array.isArray(l)&&l.length){try{localStorage.setItem(AIR_SC_LISTA_KEY,JSON.stringify(l));}catch(_){}}}
 function airScPortal(){let l=[];try{l=JSON.parse(localStorage.getItem(AIR_SC_LISTA_KEY))||[];}catch(_){}return l;}
+const AIR_SC_EXTRA_KEY='jarvis:air:status-contrato-extra';
+function airScExtras(){try{return JSON.parse(localStorage.getItem(AIR_SC_EXTRA_KEY))||[];}catch(_){return [];}}
+function airScAdd(){
+  const i=document.getElementById('air-sc-novo'),v=i.value.trim().toUpperCase();if(!v)return;
+  const l=airScExtras();if(!l.includes(v)){l.push(v);try{localStorage.setItem(AIR_SC_EXTRA_KEY,JSON.stringify(l));}catch(_){}}
+  _airScMarc.add(v);i.value='';airDesenharSc();
+}
 function airScDe(d){return String((d.extra||{}).status_contrato||'').trim();}
 /* opções conhecidas do AIR (tela do usuário, 13/12); valem só até o agente ler a lista completa do portal */
 const AIR_SC_CONHECIDOS=['AGUARDANDO ATIVAÇÃO','HABILITADO','SUSPENSO P/ SOLICITAÇÃO','CANCELADO','SUSPENSO P/ CANCELAMENTO','SUSPENSO P/ DÉBITO'];
 function airScTodos(){
   const base=new Map();abComContexto('air',slnAbTodos).forEach(d=>{const k=airScDe(d);if(k)base.set(nk(k),(base.get(nk(k))||0)+1);});
   const nomes=new Set(airScPortal());
-  if(!nomes.size){AIR_SC_CONHECIDOS.forEach(x=>nomes.add(x));airScSalvos().forEach(x=>nomes.add(x));abComContexto('air',slnAbTodos).forEach(d=>{const k=airScDe(d).toUpperCase();if(k)nomes.add(k);});}
+  airScExtras().forEach(x=>nomes.add(x));
+  if(!airScPortal().length){AIR_SC_CONHECIDOS.forEach(x=>nomes.add(x));airScSalvos().forEach(x=>nomes.add(x));abComContexto('air',slnAbTodos).forEach(d=>{const k=airScDe(d).toUpperCase();if(k)nomes.add(k);});}
   return [...nomes].map(n=>[n,base.get(nk(n))||0]).sort((a,b)=>a[0].localeCompare(b[0],'pt-BR'));
 }
 function airAbrirSc(){
