@@ -320,22 +320,56 @@ async function lerStatus(page) {
   });
 }
 
-/* Status do contrato: o segundo grupo "TODOS OS STATUS" do formulário. Termina no próximo "TODOS/TODAS", ao chegar nas filas ou
-   regionais, ou em 30 itens. No roteiro fica tudo desmarcado (sem filtro). */
+/* Status do contrato. Acha o grupo de duas formas: (1) pelo título "Status Contrato" e os checkboxes que vêm depois dele;
+   (2) pelo segundo "TODOS OS STATUS" do formulário, até o próximo "TODOS/TODAS", as filas ou as regionais (máx. 40).
+   Marca os checkboxes do grupo com data-jv-ct (aplicarFiltros usa a marca) e devolve os nomes, sem o "TODOS". */
 async function lerStatusContrato(page) {
-  return page.evaluate(() => {
+  const nomes = await page.evaluate(() => {
     const norm = s => s.replace(/\s+/g, ' ').trim().toUpperCase();
     const lab = c => { const l = c.closest('label') || (c.id && document.querySelector('label[for="' + c.id + '"]')) || c.parentElement; return l ? norm(l.textContent) : ''; };
-    const vis = [...document.querySelectorAll('input[type=checkbox]')].filter(c => c.offsetParent !== null);
+    document.querySelectorAll('[data-jv-ct]').forEach(c => c.removeAttribute('data-jv-ct'));
+    const todos = [...document.querySelectorAll('input[type=checkbox]')];
+    const vis = todos.filter(c => c.offsetParent !== null);
     const labs = vis.map(lab);
-    const i1 = labs.indexOf('TODOS OS STATUS');
-    const i2 = i1 >= 0 ? labs.indexOf('TODOS OS STATUS', i1 + 1) : -1;
-    if (i2 < 0) return [];
-    const fora = c => !!c.closest('section.listagem') || !!c.closest('.collapse-trigger');
-    let j = i2 + 1;
-    while (j < vis.length && j < i2 + 31 && !/^TODO[SA]S? /.test(labs[j]) && !fora(vis[j])) j++;
-    return [...new Set(vis.slice(i2 + 1, j).map(lab).filter(Boolean))];
+    let grupo = [], como = '';
+    /* (1) pelo título */
+    const titulos = [...document.querySelectorAll('body *')].filter(e => e.children.length <= 3 && norm(e.textContent || '').length < 40 && /^STATUS (DO )?CONTRATO( \(\d+\))?$/.test(norm(e.textContent || '')));
+    const t = titulos[titulos.length - 1];
+    if (t) {
+      let a = t;
+      for (let n = 0; n < 6 && a.parentElement && !grupo.length; n++) {
+        a = a.parentElement;
+        const cbs = [...a.querySelectorAll('input[type=checkbox]')].filter(c => (t.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) && c.offsetParent !== null);
+        if (cbs.length >= 1 && cbs.length <= 40) grupo = cbs;
+      }
+      if (grupo.length) {
+        const cortar = grupo.findIndex((c, i) => i > 0 && /^TODO[SA]S /.test(lab(c)));
+        if (cortar > 0) grupo = grupo.slice(0, cortar);
+        como = 'título';
+      }
+    }
+    /* (2) pelo segundo "TODOS OS STATUS" */
+    if (!grupo.length) {
+      const i1 = labs.indexOf('TODOS OS STATUS');
+      const i2 = i1 >= 0 ? labs.indexOf('TODOS OS STATUS', i1 + 1) : -1;
+      if (i2 >= 0) {
+        const nomeFila = s => /^FILA \(\d+\)$/.test(norm(s || ''));
+        const blocoFila = [...document.querySelectorAll('section.listagem')].find(s => s.parentElement.previousElementSibling && nomeFila(s.parentElement.previousElementSibling.textContent));
+        const dasFilas = new Set(blocoFila ? blocoFila.querySelectorAll('input[type=checkbox]') : []);
+        const dasRegionais = new Set();
+        document.querySelectorAll('.containerRegional').forEach(h => { const b = (h.closest('.collapse-trigger') || h).parentElement; if (b) b.querySelectorAll('input[type=checkbox]').forEach(c => dasRegionais.add(c)); });
+        let j = i2;
+        while (j + 1 < vis.length && j - i2 < 40 && !/^TODO[SA]S /.test(labs[j + 1]) && !dasFilas.has(vis[j + 1]) && !dasRegionais.has(vis[j + 1])) j++;
+        grupo = vis.slice(i2, j + 1);
+        como = 'segundo TODOS OS STATUS';
+      }
+    }
+    const itens = grupo.filter(c => lab(c) !== 'TODOS OS STATUS');
+    itens.forEach(c => c.setAttribute('data-jv-ct', '1'));
+    return { como, nomes: [...new Set(itens.map(lab).filter(Boolean))] };
   });
+  console.log('Status Contrato (' + (nomes.como || 'não achei o grupo') + '):', JSON.stringify(nomes.nomes));
+  return nomes.nomes;
 }
 
 /* regSel: null = roteiro (todas as unidades das REGIONAIS_MARCAR); ou [{ r, u: [] }]: u vazio = todas as unidades da regional,
@@ -393,11 +427,8 @@ async function aplicarFiltros(page, filas, regSel, statusSel, contratoSel) {
     });
     /* Status do contrato (2º grupo): sem escolha fica desmarcado (roteiro); com escolha, só os pedidos */
     let marcadosContrato = 0;
-    if (CONT.length && i2 > 0) {
-      let j = i2 + 1;
-      const fora = x => !!x.closest('section.listagem') || !!x.closest('.collapse-trigger');
-      while (j < vis.length && j < i2 + 31 && !/^TODO[SA]S? /.test(labs[j]) && !fora(vis[j])) j++;
-      const cbsCt = vis.slice(i2 + 1, j);
+    if (CONT.length) {
+      const cbsCt = [...document.querySelectorAll('input[data-jv-ct]')];
       cbsCt.forEach(x => { const quer = CONT.includes(lab(x)); if (quer !== x.checked) x.click(); });
       marcadosContrato = cbsCt.filter(x => x.checked).length;
     }
