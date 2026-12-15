@@ -267,7 +267,7 @@ async function modoLogin() {
 }
 
 /* ---------- Filtros e exportação (mesmos passos testados no AIR) ---------- */
-/* Filtros do roteiro confirmado: Situação Aberto; Fila só CMO - REPARO B2B e CMO - REPARO CORRETIVO B2B;
+/* Filtros do roteiro confirmado: Situação Todos (desde 15/12; antes Aberto); Fila só CMO - REPARO B2B e CMO - REPARO CORRETIVO B2B;
    todos os status; regionais NORDESTE e R4–R7; "Aberto em" sem data.
    A lupa abre o formulário direto: não clica em "Carregar Chamados", que travava a tela. */
 async function abrirFormulario(page) {
@@ -409,9 +409,12 @@ async function aplicarFiltros(page, filas, regSel, statusSel, contratoSel) {
   const r = await page.evaluate(({ FILA, SEL, STAT, CONT }) => {
     const norm = s => s.replace(/\s+/g, ' ').trim().toUpperCase();
     const lab = c => { const l = c.closest('label') || (c.id && document.querySelector('label[for="' + c.id + '"]')) || c.parentElement; return l ? norm(l.textContent) : ''; };
-    /* o botão "Aberto" da Situação já vem selecionado no AIR (roteiro); aqui só confirma que existe */
-    /* Situação: rótulos "Concluído | Todos | Aberto" (radios); o selecionado tem a classe is-primary */
-    const aberto = [...document.querySelectorAll('label.b-radio')].some(l => l.offsetParent !== null && norm(l.textContent || '') === 'ABERTO' && (l.classList.contains('is-primary') || !!(l.querySelector('input') || {}).checked));
+    /* Situação: rótulos "Concluído | Todos | Aberto" (radios). Pedido do usuário (15/12): sempre "Todos".
+       Marca o "Todos" e confere (o selecionado tem a classe is-primary / input marcado). */
+    const radiosSit = [...document.querySelectorAll('label.b-radio')].filter(l => l.offsetParent !== null);
+    const lTodos = radiosSit.find(l => norm(l.textContent || '') === 'TODOS');
+    if (lTodos && !(lTodos.querySelector('input') || {}).checked) { const ip = lTodos.querySelector('input'); if (ip) ip.click(); else lTodos.click(); }
+    const aberto = !!lTodos && !!(lTodos.querySelector('input') || {}).checked;
     const vis = [...document.querySelectorAll('input[type=checkbox]')].filter(c => c.offsetParent !== null);
     const labs = vis.map(lab);
     const fila = FILA.map(norm);
@@ -463,7 +466,7 @@ async function aplicarFiltros(page, filas, regSel, statusSel, contratoSel) {
     return { aberto, marcadosFila, marcadosReg, unidadesTotal, unidadesMarcadas, marcadosStatus, marcadosStatusSel, marcadosContrato };
   }, { FILA, SEL, STAT, CONT });
   if (CONT.length && r.marcadosContrato !== CONT.length) throw Object.assign(new Error(`Status do contrato: ${r.marcadosContrato} de ${CONT.length} marcados`), { code: 'filtros' });
-  if (!r.aberto) throw Object.assign(new Error('Situação "Aberto" não está selecionada'), { code: 'filtros' });
+  if (!r.aberto) throw Object.assign(new Error('Situação "Todos" não pôde ser selecionada'), { code: 'filtros' });
   if (r.marcadosFila !== FILA.length) throw Object.assign(new Error(`Fila: ${r.marcadosFila} de ${FILA.length} marcadas`), { code: 'filtros' });
   if (r.marcadosReg !== REGQTD) throw Object.assign(new Error(`Regionais: ${r.marcadosReg} de ${REGQTD} encontradas na tela`), { code: 'filtros' });
   if (!r.unidadesTotal || r.unidadesMarcadas !== r.unidadesTotal) throw Object.assign(new Error(`Unidades das regionais: ${r.unidadesMarcadas} de ${r.unidadesTotal} marcadas`), { code: 'filtros' });
