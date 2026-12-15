@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-15T09:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-15T10:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -19904,7 +19904,8 @@ function isPendingSubstatus(v){return nk(v).includes('PENDENTE')}
 function isValidationSubstatus(v){const s=nk(v);return s.includes('PENDENTE')&&s.includes('VALIDA')}
 /* B2C Open (AIR): Status_OS com Concluída / Cancelada / Fechado = chamado encerrado (card verde, conta como cancelado/fechado) */
 function airEncerradoOS(v){const k=nk(String(v||''));return k.includes('CONCLUID')||k.includes('CANCELAD')||k.includes('FECHAD');}
-function airEncerradoItem(c){return airCtx==='b2c'&&isAirItem(c)&&airEncerradoOS(c.substatus);}
+/* B2C: Status OS concluída/cancelada/fechada; B2B: status "Concluído" do AIR — entram na regra de Fechado/Cancelado/Pendente Validação */
+function airEncerradoItem(c){return isAirItem(c)&&((airCtx==='b2c'&&airEncerradoOS(c.substatus))||(airCtx==='b2b'&&nk(c.substatus).includes('CONCLUID')));}
 function abIsInactiveForCount(c){const s=nk(c&&c.substatus);return s.includes('CANCELADO')||s.includes('FECHADO')||isValidationSubstatus(c&&c.substatus)||airEncerradoItem(c)}
 function abActiveCount(list){return(Array.isArray(list)?list:[]).filter(c=>!abIsInactiveForCount(c)).length}
 function refreshAbBadge(){const el=document.getElementById('nb-ab');if(el)el.textContent=abComContexto('ab',()=>abActiveCount(slnAbTodos()));refreshAirBadge()}
@@ -19914,7 +19915,7 @@ function refreshEveBadge(){const el=document.getElementById('nb-eve');if(el)el.t
 function isPurpleResponsavel(v){return ['SEA','TIM','CLARO','ONLINE','CARAJANET','MASTERNET','VIVO','GARRATELECOM','SOSTELECOM','ST1'].includes(nk(v))}
 function abStatusCardClass(v){
   const s=nk(fmtSubstatus(v)||v);
-  if(s.includes('FECHADO')||s.includes('CANCELADO')||isValidationSubstatus(v)||(airCtx==='b2c'&&abPainelAtivo==='air'&&airEncerradoOS(v)))return'row-green';
+  if(s.includes('FECHADO')||s.includes('CANCELADO')||isValidationSubstatus(v)||(airCtx==='b2c'&&abPainelAtivo==='air'&&airEncerradoOS(v))||(airCtx==='b2b'&&abPainelAtivo==='air'&&s.includes('CONCLUID')))return'row-green';
   if((s.includes('PENDENTE')&&s.includes('CLIENTE'))||(s.includes('LIBER')&&s.includes('ACESSO')))return'row-orange';
   if(s.includes('AGUARDANDO')&&s.includes('DISPONIBIL'))return'row-red';
   if(s.includes('ENCAMINHADO')&&(s.includes('TECNICO')||s.includes('TCN')))return'row-gray';
@@ -24134,14 +24135,14 @@ function rSlaAb(){
 }
 function rTecAb(){
   const data=abScope();
-  const fechVal=data.filter(d=>{const sk=nk(d.substatus);return sk.includes('FECHADO')||isValidationSubstatus(d.substatus);}).length;
+  const fechVal=data.filter(d=>{const sk=nk(d.substatus);return sk.includes('FECHADO')||isValidationSubstatus(d.substatus)||(abPainelAtivo==='air'&&airEncerradoItem(d));}).length;
   const counts={};
   data.forEach(d=>{const p=(abAnnotations[d.id]||{}).prof;if(p)counts[p]=(counts[p]||0)+1;});
   const sem=data.filter(d=>!(abAnnotations[d.id]||{}).prof).length;
   const el=abEl('reg-ab');if(!el)return;
   const entries=Object.entries(counts).sort((a,b)=>b[1]-a[1]);
   const atrib=entries.reduce((s,e)=>s+e[1],0);
-  const counter=`<div style="display:flex;justify-content:space-between;align-items:center;padding:3px 0 6px;border-bottom:.5px solid var(--bd);margin-bottom:5px"><span style="font-size:12px;color:var(--tx3)">Fechados + Pend. Validação</span><b style="font-size:14px;color:var(--green)">${fechVal}</b></div>`;
+  const counter=`<div style="display:flex;justify-content:space-between;align-items:center;padding:3px 0 6px;border-bottom:.5px solid var(--bd);margin-bottom:5px"><span style="font-size:12px;color:var(--tx3)">Fechados + Concluídos + Pend. Validação</span><b style="font-size:14px;color:var(--green)">${fechVal}</b></div>`;
   const rows=entries.map(([k,v])=>`<div class="lrow"><div class="ll"><span class="ldot" style="background:var(--blue)"></span>${eh(k)}</div><span class="lc">${v}</span></div>`).join('');
   const noTec=!entries.length?`<div style="font-size:13px;color:var(--tx3);padding:3px 0">Nenhum técnico atribuído</div>`:'';
   const footer=`<div style="font-size:12px;color:var(--tx3);padding:5px 0 0;border-top:.5px solid var(--bd);margin-top:4px">Atribuídos: <b>${atrib}</b> · Sem atribuição: <b>${sem}</b> · Total: <b>${atrib+sem}</b></div>`;
