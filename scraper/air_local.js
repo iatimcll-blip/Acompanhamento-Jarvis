@@ -11,9 +11,9 @@ const PORTA = 47831;
 /* só o painel publicado pode pedir: outro site aberto no navegador não recebe os chamados */
 const ORIGEM = 'https://iatimcll-blip.github.io';
 
-/* 2 = aceita as filas escolhidas no painel; 3 = aceita também as regionais/unidades; 4 = aceita também os status; 5 = aceita também o status do contrato; 6/7 = leitura corrigida do grupo Status Contrato; 8 = Situação "Todos" (antes "Aberto").
+/* 2 = aceita as filas escolhidas no painel; 3 = aceita também as regionais/unidades; 4 = aceita também os status; 5 = aceita também o status do contrato; 6/7 = leitura corrigida do grupo Status Contrato; 8 = Situação "Todos" (antes "Aberto"); 9 = se "Todos" passar de 5000 linhas, repete com "Aberto".
    O painel confere antes de pedir. */
-const VERSAO = 8;
+const VERSAO = 9;
 let estado = { state: 'idle' };
 let rodando = false;
 

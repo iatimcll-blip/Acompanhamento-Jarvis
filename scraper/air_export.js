@@ -375,7 +375,7 @@ async function lerStatusContrato(page) {
 
 /* regSel: null = roteiro (todas as unidades das REGIONAIS_MARCAR); ou [{ r, u: [] }]: u vazio = todas as unidades da regional,
    senão só as unidades listadas. As demais regionais/unidades ficam desmarcadas. */
-async function aplicarFiltros(page, filas, regSel, statusSel, contratoSel) {
+async function aplicarFiltros(page, filas, regSel, statusSel, contratoSel, situacao = 'TODOS') {
   await abrirFormulario(page);
   const disponiveis = await lerFilas(page);
   const norm = s => String(s).replace(/\s+/g, ' ').trim().toUpperCase();
@@ -406,13 +406,13 @@ async function aplicarFiltros(page, filas, regSel, statusSel, contratoSel) {
   Object.keys(SEL).forEach(n => { const g = regionaisTela.find(x => x.nome === n); SEL[n].forEach(u => { if (!g.unidades.includes(u)) unAusentes.push(n + ' / ' + u); }); });
   if (unAusentes.length) throw Object.assign(new Error('Unidade(s) não encontrada(s) no AIR: ' + unAusentes.join(', ')), { code: 'filtros' });
   const REGQTD = Object.keys(SEL).length;
-  const r = await page.evaluate(({ FILA, SEL, STAT, CONT }) => {
+  const r = await page.evaluate(({ FILA, SEL, STAT, CONT, SIT }) => {
     const norm = s => s.replace(/\s+/g, ' ').trim().toUpperCase();
     const lab = c => { const l = c.closest('label') || (c.id && document.querySelector('label[for="' + c.id + '"]')) || c.parentElement; return l ? norm(l.textContent) : ''; };
     /* Situação: rótulos "Concluído | Todos | Aberto" (radios). Pedido do usuário (15/12): sempre "Todos".
        Marca o "Todos" e confere (o selecionado tem a classe is-primary / input marcado). */
     const radiosSit = [...document.querySelectorAll('label.b-radio')].filter(l => l.offsetParent !== null);
-    const lTodos = radiosSit.find(l => norm(l.textContent || '') === 'TODOS');
+    const lTodos = radiosSit.find(l => norm(l.textContent || '') === SIT);
     if (lTodos && !(lTodos.querySelector('input') || {}).checked) { const ip = lTodos.querySelector('input'); if (ip) ip.click(); else lTodos.click(); }
     const aberto = !!lTodos && !!(lTodos.querySelector('input') || {}).checked;
     const vis = [...document.querySelectorAll('input[type=checkbox]')].filter(c => c.offsetParent !== null);
@@ -464,9 +464,9 @@ async function aplicarFiltros(page, filas, regSel, statusSel, contratoSel) {
     const marcadosStatus = [...grupoStatus].filter(c => c.checked).length;
     const marcadosStatusSel = cbsSt.filter(c => lab(c) !== 'TODOS OS STATUS' && c.checked).length;
     return { aberto, marcadosFila, marcadosReg, unidadesTotal, unidadesMarcadas, marcadosStatus, marcadosStatusSel, marcadosContrato };
-  }, { FILA, SEL, STAT, CONT });
+  }, { FILA, SEL, STAT, CONT, SIT: String(situacao).toUpperCase() });
   if (CONT.length && r.marcadosContrato !== CONT.length) throw Object.assign(new Error(`Status do contrato: ${r.marcadosContrato} de ${CONT.length} marcados`), { code: 'filtros' });
-  if (!r.aberto) throw Object.assign(new Error('Situação "Todos" não pôde ser selecionada'), { code: 'filtros' });
+  if (!r.aberto) throw Object.assign(new Error('Situação "' + situacao + '" não pôde ser selecionada'), { code: 'filtros' });
   if (r.marcadosFila !== FILA.length) throw Object.assign(new Error(`Fila: ${r.marcadosFila} de ${FILA.length} marcadas`), { code: 'filtros' });
   if (r.marcadosReg !== REGQTD) throw Object.assign(new Error(`Regionais: ${r.marcadosReg} de ${REGQTD} encontradas na tela`), { code: 'filtros' });
   if (!r.unidadesTotal || r.unidadesMarcadas !== r.unidadesTotal) throw Object.assign(new Error(`Unidades das regionais: ${r.unidadesMarcadas} de ${r.unidadesTotal} marcadas`), { code: 'filtros' });
@@ -579,13 +579,17 @@ async function rodada() {
       return;
     }
     const filas = (local && local.escolhidas && local.escolhidas.length) ? local.escolhidas : FILA_PADRAO;
-    /* até 2 tentativas: se a tela travar ou o export falhar, recarrega o AIR e tenta de novo */
+    /* Situação "Todos" (pedido do usuário, 15/12); se o export passar do limite do AIR, repete com "Aberto" */
+    let situacao = 'TODOS';
+    let bruto = '';
+    for (;;) {
     let arquivo = null;
     let ultimoErro = null;
+    /* até 2 tentativas: se a tela travar ou o export falhar, recarrega o AIR e tenta de novo */
     for (let t = 1; t <= 2 && !arquivo; t++) {
       try {
         await status({ lastRunStartedAt: inicio, step: 2, pct: 40, stepTxt: `Aplicando os filtros (tentativa ${t} de 2)…` });
-        const disponiveis = await aplicarFiltros(page, filas, local && local.regionais, local && local.statusSel, local && local.contratoSel);
+        const disponiveis = await aplicarFiltros(page, filas, local && local.regionais, local && local.statusSel, local && local.contratoSel, situacao);
         if (local) local.filas(disponiveis);
         await status({ lastRunStartedAt: inicio, step: 3, pct: 60, stepTxt: `Exportando os chamados (tentativa ${t} de 2)…` });
         arquivo = await exportarCsv(page, downloadDir);
@@ -599,9 +603,19 @@ async function rodada() {
       }
     }
     if (!arquivo) throw Object.assign(new Error(`Não foi possível exportar após 2 tentativas: ${ultimoErro.message.split('\n')[0]}`), { code: 'travou' });
-    const bruto = fs.readFileSync(arquivo, 'utf8');
+    bruto = fs.readFileSync(arquivo, 'utf8');
     fs.unlinkSync(arquivo);
-    /* export cheio = AIR cortou a lista: melhor não atualizar do que mostrar uma base pela metade */
+    /* export cheio = AIR cortou a lista: com "Todos" repete só com "Aberto"; sem jeito, melhor não atualizar do que mostrar uma base pela metade */
+    if (lerCsv(bruto).length - 1 >= Number(LIMITE_EXPORT) && situacao === 'TODOS') {
+      console.log('Situação Todos passou de ' + LIMITE_EXPORT + ' chamados: repetindo só com Aberto.');
+      await status({ lastRunStartedAt: inicio, step: 2, pct: 35, stepTxt: 'Situação "Todos" passou do limite de ' + LIMITE_EXPORT + ' linhas; repetindo só com "Aberto"…' });
+      situacao = 'ABERTO';
+      await abrirChamados(page).catch(() => {});
+      await page.waitForTimeout(3000);
+      continue;
+    }
+    break;
+    }
     if (lerCsv(bruto).length - 1 >= Number(LIMITE_EXPORT)) throw Object.assign(new Error(`As filas marcadas passam do limite de ${LIMITE_EXPORT} chamados do export. Marque menos filas.`), { code: 'limite' });
     const { csv, n, descartados, foraClusters } = csvSomenteColunas(bruto);
     if (!n) throw Object.assign(new Error('O export do AIR veio sem chamados.'), { code: 'vazio' });
