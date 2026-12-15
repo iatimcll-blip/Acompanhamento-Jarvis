@@ -580,7 +580,7 @@ async function rodada() {
     }
     const filas = (local && local.escolhidas && local.escolhidas.length) ? local.escolhidas : FILA_PADRAO;
     /* Situação "Todos" (pedido do usuário, 15/12); se o export passar do limite do AIR, repete com "Aberto" */
-    let situacao = 'TODOS';
+    let situacao = (local && local.situacao) || 'TODOS';
     let bruto = '';
     for (;;) {
     let arquivo = null;
@@ -715,7 +715,7 @@ module.exports = {
   comPausas,
   _teste: { aplicarFiltros, lerRegionais, lerStatus, lerStatusContrato },
   rodadaLocal: async (relatar, entregar, opcoes = {}) => {
-    local = { relatar, entregar, escolhidas: opcoes.filas, regionais: opcoes.regionais, soFilas: !!opcoes.soFilas, filas: opcoes.aoLerFilas || (() => {}), regLer: opcoes.aoLerRegionais || (() => {}), statusSel: opcoes.status, statusLer: opcoes.aoLerStatus || (() => {}), contratoSel: opcoes.contrato, contratoLer: opcoes.aoLerContrato || (() => {}) };
+    local = { relatar, entregar, escolhidas: opcoes.filas, regionais: opcoes.regionais, soFilas: !!opcoes.soFilas, filas: opcoes.aoLerFilas || (() => {}), regLer: opcoes.aoLerRegionais || (() => {}), statusSel: opcoes.status, statusLer: opcoes.aoLerStatus || (() => {}), contratoSel: opcoes.contrato, situacao: opcoes.situacao === 'ABERTO' ? 'ABERTO' : 'TODOS', contratoLer: opcoes.aoLerContrato || (() => {}) };
     await rodada();
   },
 };

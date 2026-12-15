@@ -11,13 +11,13 @@ const PORTA = 47831;
 /* só o painel publicado pode pedir: outro site aberto no navegador não recebe os chamados */
 const ORIGEM = 'https://iatimcll-blip.github.io';
 
-/* 2 = aceita as filas escolhidas no painel; 3 = aceita também as regionais/unidades; 4 = aceita também os status; 5 = aceita também o status do contrato; 6/7 = leitura corrigida do grupo Status Contrato; 8 = Situação "Todos" (antes "Aberto"); 9 = se "Todos" passar de 5000 linhas, repete com "Aberto".
+/* 2 = aceita as filas escolhidas no painel; 3 = aceita também as regionais/unidades; 4 = aceita também os status; 5 = aceita também o status do contrato; 6/7 = leitura corrigida do grupo Status Contrato; 8 = Situação "Todos" (antes "Aberto"); 9 = se "Todos" passar de 5000 linhas, repete com "Aberto"; 10 = o painel escolhe a Situação (B2B Todos, B2C Aberto).
    O painel confere antes de pedir. */
-const VERSAO = 9;
+const VERSAO = 10;
 let estado = { state: 'idle' };
 let rodando = false;
 
-async function atualizar(anteriores, filas, soFilas, regionais, statusSel, contratoSel) {
+async function atualizar(anteriores, filas, soFilas, regionais, statusSel, contratoSel, situacao) {
   rodando = true;
   const id = Date.now();
   let base = null;
@@ -33,7 +33,7 @@ async function atualizar(anteriores, filas, soFilas, regionais, statusSel, contr
         const at = new Date().toISOString();
         base = { at, csv: air.comPausas(csv, { dAir: anteriores }, at), descartados };
       },
-      { filas, regionais, status: statusSel, contrato: contratoSel, soFilas, aoLerFilas: f => { lista = f; }, aoLerRegionais: r => { listaReg = r; }, aoLerStatus: x => { listaSt = x; }, aoLerContrato: x => { listaCt = x; } });
+      { filas, regionais, status: statusSel, contrato: contratoSel, situacao, soFilas, aoLerFilas: f => { lista = f; }, aoLerRegionais: r => { listaReg = r; }, aoLerStatus: x => { listaSt = x; }, aoLerContrato: x => { listaCt = x; } });
   } catch (e) {
     console.log('Erro:', e.message);
     estado = { id, state: 'done', lastRunConclusion: 'error', errorCode: e.code || 'erro', lastError: String(e.message).split('\n')[0] };
@@ -58,7 +58,7 @@ http.createServer((req, res) => {
     let corpo = '';
     req.on('data', c => { corpo += c; if (corpo.length > 2e6) req.destroy(); });
     req.on('end', () => {
-      let anteriores = [], filas = [], soFilas = false, regionais = null, statusSel = [], contratoSel = [];
+      let anteriores = [], filas = [], soFilas = false, regionais = null, statusSel = [], contratoSel = [], situacao = 'TODOS';
       try {
         const j = JSON.parse(corpo);
         if (Array.isArray(j.anteriores)) anteriores = j.anteriores;
@@ -67,9 +67,10 @@ http.createServer((req, res) => {
         if (Array.isArray(j.status)) statusSel = j.status.filter(x => typeof x === 'string' && x.length <= 120).slice(0, 100);
         if (Array.isArray(j.contrato)) contratoSel = j.contrato.filter(x => typeof x === 'string' && x.length <= 120).slice(0, 100);
         soFilas = j.soFilas === true;
+        situacao = j.situacao === 'ABERTO' ? 'ABERTO' : 'TODOS';
       } catch (_) {}
       const emAndamento = rodando;
-      if (!rodando) atualizar(anteriores, filas, soFilas, regionais, statusSel, contratoSel);
+      if (!rodando) atualizar(anteriores, filas, soFilas, regionais, statusSel, contratoSel, situacao);
       responder(res, 200, { ok: true, id: estado.id, emAndamento });
     });
     return;
