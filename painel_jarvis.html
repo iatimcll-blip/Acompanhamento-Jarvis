@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-15T13:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-15T14:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -13211,6 +13211,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
           <div class="msel"><button type="button" class="msel-btn" id="msel-btn-f-sub-air" onclick="mselToggleOpen('f-sub-air')"><span class="msel-btn-lbl">Todos substatus</span></button></div>
           <div class="msel"><button type="button" class="msel-btn" id="msel-btn-f-uf-air" onclick="mselToggleOpen('f-uf-air')"><span class="msel-btn-lbl">Todas UFs</span></button></div>
           <div id="air-filtros-extras" style="display:contents"></div>
+          <div class="msel" id="air-osr-wrap" style="display:none"><button type="button" class="msel-btn" id="msel-btn-fx-osr-air" onclick="mselToggleOpen('fx-osr-air')"><span class="msel-btn-lbl"></span></button></div>
           <div class="srch-wrap"><input class="finput" id="f-srch-air" placeholder="Buscar cliente ou ticket…" oninput="renderTAb()"><button class="srch-clear" onclick="abEl('f-srch-ab').value='';renderTAb()" title="Limpar busca">×</button></div>
           <button type="button" class="mop-ref-btn" id="air-filtros-cfg" onclick="airAbrirConfigFiltros()" title="Escolher quais filtros aparecem"><i class="ti ti-settings"></i> Filtros</button>
         </div>
@@ -21780,7 +21781,7 @@ document.addEventListener('click',e=>{
 /* "Atualizada em" é a data da BASE (botão Atualizar ou anexo manual), nunca a hora em que a página foi aberta */
 function airRotuloAtualizacao(){const ts=document.getElementById('ts-air-panel');if(ts&&lastAirBaseAt)ts.textContent='Atualizada em '+now2(lastAirBaseAt);}
 function finishAirUpload(fname,opts){
-  AB_SEL.air.mop=[];AB_SEL.air.faixa=[];AB_SEL.air.sub=[];AB_SEL.air.uf=[];
+  AB_SEL.air.mop=[];AB_SEL.air.faixa=[];AB_SEL.air.sub=[];AB_SEL.air.uf=[];AB_SEL.air.osr=[];
   lastAirFile=fname||'';lastAirBaseAt=(opts&&opts.at)||new Date().toISOString();lastAirAt=now2(lastAirBaseAt);airLastUpd=lastAirAt;
   /* anexar manualmente zera o CSV do agente (a base manual passa a valer); o agente mantém o dele */
   if(opts&&opts.at){airCsvSrc=opts.csv;airCsvAtSrc=opts.at;}else{airCsvSrc='';airCsvAtSrc='';}
@@ -24293,7 +24294,11 @@ function airFiltrosAtivos(){
 }
 /* valor usado na opção e na comparação; sem aspas/barras porque vai para dentro do onchange do seletor */
 function airValorFiltro(f,d){const v=String(f.v(d)??'').replace(/["\\<>]/g,' ').replace(/&/g,'＆').trim();return v&&v!=='-'?v:AIR_SEM_INFO;}
+/* B2C: lista suspensa fixa com o desfecho da OS (Status OS ou substatus) */
+const AIR_OSR_OPCOES=['Cancelado OS - Improdutiva','Concluida OS','Sem Viabilidade Técnica'];
+function airOsrTipo(d){const k=nk(String(((d.extra||{}).status_os||'')+' '+(d.substatus||'')));const o=[];if(k.includes('CANCELAD')&&k.includes('IMPRODUT'))o.push(AIR_OSR_OPCOES[0]);if(k.includes('CONCLUID'))o.push(AIR_OSR_OPCOES[1]);if(k.includes('SEMVIAB')||(k.includes('SEM')&&k.includes('VIABILIDADE')))o.push(AIR_OSR_OPCOES[2]);return o;}
 function airFiltrarExtras(lista){
+  if(airCtx==='b2c'){const sel=AB_SEL.air.osr;if(sel&&sel.length)lista=lista.filter(d=>airOsrTipo(d).some(t=>sel.includes(t)));}
   const ativos=airFiltrosAtivos();
   AIR_FILTROS.forEach(f=>{const sel=AB_SEL.air[f.k];if(!f.padrao&&ativos.includes(f.k)&&sel&&sel.length)lista=lista.filter(d=>sel.includes(airValorFiltro(f,d)));});
   return lista;
@@ -24304,6 +24309,8 @@ function airMontarFiltros(){
   const ativos=airFiltrosAtivos(),base=abComContexto('air',slnAbTodos);
   AIR_FILTROS.filter(f=>f.padrao).forEach(f=>{const b=document.getElementById('msel-btn-f-'+f.k+'-air');if(b)b.parentElement.style.display=ativos.includes(f.k)?'':'none';});
   const extras=AIR_FILTROS.filter(f=>!f.padrao&&ativos.includes(f.k));
+  const wo=document.getElementById('air-osr-wrap');
+  if(wo){const b2c=airCtx==='b2c';wo.style.display=b2c?'':'none';if(b2c)mselRender('fx-osr-air',AIR_OSR_OPCOES,AB_SEL.air.osr||[],{allLabel:'Situação da OS: todas',onChange:v=>{AB_SEL.air.osr=v;abComContexto('air',renderTAb);}});else AB_SEL.air.osr=[];}
   area.innerHTML=extras.map(f=>`<div class="msel"><button type="button" class="msel-btn" id="msel-btn-fx-${f.k}-air" onclick="mselToggleOpen('fx-${f.k}-air')"><span class="msel-btn-lbl"></span></button></div>`).join('');
   extras.forEach(f=>{
     const opcoes=[...new Set(base.map(d=>airValorFiltro(f,d)))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
