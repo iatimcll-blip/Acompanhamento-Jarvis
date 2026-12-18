@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-18T21:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-18T22:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -19436,6 +19436,9 @@ function encRuleStats(d){
    único cluster no recorte (ou nenhum cluster identificado nos dados), a média de 1 valor
    é o próprio valor, então fica idêntica ao cálculo agregado — não há divergência nesse
    caso. */
+/* Indicador de Prazo (pedido do usuário): Meta − % perdida (% acima de 8h). Ex.: meta 85%, 50% acima de 8h → 35%.
+   Meta atingida continua sendo % dentro de 8h ≥ meta (perda ≤ 100 − meta). */
+function encIndPrazo(pFora8){return ENC_META_PRAZO-pFora8;}
 function encStatsClusterAvg(d){
   const pooled=encRuleStats(d);
   const byCluster={};
@@ -26559,7 +26562,7 @@ function rMetEnc(d){
   const tc=se(cnt(d,'cluster'))[0]||['-',0];
   document.getElementById('mrow-enc').innerHTML=`
     <div class="mc c-teal"><div class="mc-label">Total encerrados</div><div class="mc-val" style="color:var(--teal-dk)"><b>${s.total}</b></div><div class="mc-sub">chamados fechados</div></div>
-    <div class="mc c-green"><div class="mc-label">Prazo ≤8h</div><div class="mc-val" style="color:var(--green-dk)"><b>${s.prazo}</b> <span style="font-size:13px;color:var(--tx3)">de ${s.total}</span></div><div class="mc-sub"><span class="tag ${s.pPrazo>=ENC_META_PRAZO?'tag-green':'tag-red'}">${pp(s.pPrazo)}%</span> ${s.gapPrazo?pp(s.gapPrazo)+' p.p. fora da meta':'meta atingida'}</div><div class="mc-meta-edit" onclick="event.stopPropagation()">meta ≥<input type="number" step="0.5" min="1" max="100" class="mc-meta-input" value="${ENC_META_PRAZO}" onchange="encMetaInline('prazo',this.value)">%</div></div>
+    <div class="mc c-green"><div class="mc-label">Prazo ≤8h</div><div class="mc-val" style="color:var(--green-dk)"><b>${s.prazo}</b> <span style="font-size:13px;color:var(--tx3)">de ${s.total}</span></div><div class="mc-sub"><span class="tag ${s.pPrazo>=ENC_META_PRAZO?'tag-green':'tag-red'}">${pp(encIndPrazo(s.pFora8))}%</span> = meta ${pp(ENC_META_PRAZO)}% − ${pp(s.pFora8)}% acima de 8h</div><div class="mc-meta-edit" onclick="event.stopPropagation()">meta ≥<input type="number" step="0.5" min="1" max="100" class="mc-meta-input" value="${ENC_META_PRAZO}" onchange="encMetaInline('prazo',this.value)">%</div></div>
     <div class="mc c-orange"><div class="mc-label">Acima de 8h (fora do prazo)</div><div class="mc-val" style="color:var(--orange)"><b>${s.fora8}</b> <span style="font-size:13px;color:var(--tx3)">de ${s.total}</span></div><div class="mc-sub"><span class="tag tag-orange">${pp(s.pFora8)}%</span> 8h a 12h: ${s.intermediario} · acima de 12h: ${s.outlier}</div></div>
     <div class="mc c-red"><div class="mc-label">Outlier &gt;12h</div><div class="mc-val" style="color:var(--red)"><b>${s.outlier}</b> <span style="font-size:13px;color:var(--tx3)">de ${s.total}</span></div><div class="mc-sub"><span class="tag ${s.pOut<=ENC_META_OUTLIER?'tag-green':'tag-red'}">${pp(s.pOut)}%</span> ${s.excessoOutlier?pp(s.excessoOutlier)+' p.p. acima do máx. '+pp(ENC_META_OUTLIER)+'%':'dentro do máx. '+pp(ENC_META_OUTLIER)+'%'}</div><div class="mc-meta-edit" onclick="event.stopPropagation()">meta ≤<input type="number" step="0.1" min="0.1" max="99" class="mc-meta-input" value="${ENC_META_OUTLIER}" onchange="encMetaInline('outlier',this.value)">%</div></div>
     <div class="mc c-orange"><div class="mc-label">Tempo médio</div><div class="mc-val" style="color:var(--orange)">${fh(avg)}</div><div class="mc-sub">tempo total médio</div></div>
@@ -26575,7 +26578,7 @@ function rClusterCards(d){
   const cardOrder=clusterCardOrder(selCluster);
   document.getElementById('cluster-cards').innerHTML=cardOrder.map(k=>{
     const g=grp[k]||{total:0,dentro:0,outlier:0};
-    const pct=g.total?Math.round(g.dentro/g.total*1000)/10:0,pOutC=g.total?g.outlier/g.total*100:0,outOk=pOutC<=ENC_META_OUTLIER;
+    const pct=g.total?Math.round(g.dentro/g.total*1000)/10:0,ind=encIndPrazo(g.total?(g.total-g.dentro)/g.total*100:0),pOutC=g.total?g.outlier/g.total*100:0,outOk=pOutC<=ENC_META_OUTLIER;
     const cls=pct>=ENC_META_PRAZO?'met':pct>=ENC_META_PRAZO-15?'warn':'unmet';
     const barC=pct>=ENC_META_PRAZO?'var(--green)':pct>=ENC_META_PRAZO-15?'var(--orange)':'var(--red)';
     const ci=CLUSTER_INFO[k]||{clr:'#8e8e93',desc:k};
@@ -26583,8 +26586,8 @@ function rClusterCards(d){
       <div class="cc-stripe" style="background:${ci.clr}"></div>
       <div class="cc-name">${eh(k)}</div>
       <div class="cc-desc">${eh(ci.desc)}</div>
-      <div class="cc-pct"><b>${pp(pct)}%</b></div>
-      <div class="cc-bar-bg"><div class="cc-bar-fill" style="width:${pct}%;background:${barC}"></div></div>
+      <div class="cc-pct" title="Meta − % acima de 8h"><b>${pp(ind)}%</b></div>
+      <div class="cc-bar-bg"><div class="cc-bar-fill" style="width:${Math.max(0,Math.min(100,ind))}%;background:${barC}"></div></div>
       <div class="cc-info"><span>${g.dentro}/${g.total}</span><span onclick="event.stopPropagation()">meta ≥<input type="number" step="0.5" min="1" max="100" class="mc-meta-input" value="${ENC_META_PRAZO}" onchange="encMetaInline('prazo',this.value)">%</span></div>
       <div class="cc-out" style="color:var(--orange)">Acima de 8h: <b>${g.total-g.dentro}</b> de ${g.total} (${pp(g.total?(g.total-g.dentro)/g.total*100:0)}%)</div>
       <div class="cc-out" style="color:${outOk?'var(--green-dk)':'var(--red)'}">Outlier &gt;12h: <b>${pp(pOutC)}%</b> (${g.outlier}) · meta ≤${pp(ENC_META_OUTLIER)}%</div>
@@ -26605,11 +26608,11 @@ function rCausaEnc(d){
 
 function rMeta8(d){
   const s=encRuleStats(d); /* % pelo volume total de chamados */
-  const pct=s.pPrazo;
-  const met=pct>=ENC_META_PRAZO;
+  const pct=encIndPrazo(s.pFora8);
+  const met=s.pPrazo>=ENC_META_PRAZO;
   const r=36,circ=2*Math.PI*r;
-  const dash=circ*(pct/100);
-  const ringC=met?'#34c759':pct>=ENC_META_PRAZO-15?'#ff9500':'#ff3b30';
+  const dash=circ*(Math.max(0,Math.min(100,pct))/100);
+  const ringC=met?'#34c759':s.pPrazo>=ENC_META_PRAZO-15?'#ff9500':'#ff3b30';
   document.getElementById('meta8-enc').innerHTML=`
     <div class="meta-wrap">
       <div class="meta-circle">
@@ -26619,7 +26622,7 @@ function rMeta8(d){
             stroke-dasharray="${dash.toFixed(1)} ${circ.toFixed(1)}" stroke-linecap="round"/>
         </svg>
         <div class="meta-num" style="color:${ringC}">${pp(pct)}%</div>
-        <div class="meta-lbl">Prazo</div>
+        <div class="meta-lbl" title="Meta − % acima de 8h">Prazo</div>
       </div>
       <div class="meta-detail">
         <div class="meta-tag" style="background:${met?'var(--green-bg)':'var(--red-bg)'};color:${met?'var(--green-dk)':'var(--red-dk)'}">
@@ -26711,8 +26714,8 @@ function encRankHtml(d,fn,lim,min){
   const L=Object.entries(g).filter(([k,o])=>o.n>=(min||1)).sort((a,b)=>b[1].n-a[1].n).slice(0,lim||10);
   if(!L.length)return'<div style="color:var(--tx3);font-size:12px;padding:8px 2px">Sem dados neste recorte.</div>';
   const R='style="text-align:right"',cor=ok=>'color:'+(ok?'var(--green-dk)':'var(--red)')+';font-weight:600;text-align:right';
-  return'<div class="tw"><table><thead><tr><th>Nome</th><th '+R+'>Qtd</th><th '+R+'>Prazo ≤8h</th><th '+R+'>Outlier &gt;12h</th><th '+R+'>Tempo médio</th><th '+R+'>Reinc.</th></tr></thead><tbody>'
-    +L.map(([k,o])=>{const a=o.p/o.n*100,b=o.o/o.n*100;return'<tr><td>'+eh(k)+'</td><td '+R+'>'+o.n+'</td><td style="'+cor(a>=ENC_META_PRAZO)+'">'+pp(a)+'%</td><td style="'+cor(b<=ENC_META_OUTLIER)+'">'+pp(b)+'%</td><td '+R+'>'+fh(o.t/o.n)+'</td><td '+R+'>'+Math.round(o.r/o.n*100)+'%</td></tr>';}).join('')
+  return'<div class="tw"><table><thead><tr><th>Nome</th><th '+R+'>Qtd</th><th '+R+' title="Meta − % acima de 8h">Prazo</th><th '+R+'>Outlier &gt;12h</th><th '+R+'>Tempo médio</th><th '+R+'>Reinc.</th></tr></thead><tbody>'
+    +L.map(([k,o])=>{const a=o.p/o.n*100,b=o.o/o.n*100;return'<tr><td>'+eh(k)+'</td><td '+R+'>'+o.n+'</td><td style="'+cor(a>=ENC_META_PRAZO)+'">'+pp(encIndPrazo(100-a))+'%</td><td style="'+cor(b<=ENC_META_OUTLIER)+'">'+pp(b)+'%</td><td '+R+'>'+fh(o.t/o.n)+'</td><td '+R+'>'+Math.round(o.r/o.n*100)+'%</td></tr>';}).join('')
     +'</tbody></table></div>';
 }
 /* % de Prazo ≤8h e Outlier >12h recalculadas sobre o volume de cada semana (data de conclusão) ou mês; segue o filtro de Cluster */
@@ -26729,8 +26732,8 @@ function rPerEnc(){
   if(!ks.length){el.innerHTML='<div style="color:var(--tx3);padding:8px">Sem dados.</div>';return;}
   const R='style="text-align:right"',cor=ok=>'style="text-align:right;font-weight:600;color:'+(ok?'var(--green-dk)':'var(--red)')+'"';
   const tot=encRuleStats(base.filter(x=>x[k]));
-  const lin=(nome,st,neg)=>'<tr'+(neg?' style="font-weight:700;background:var(--surface2)"':'')+'><td>'+nome+'</td><td '+R+'>'+st.total+'</td><td '+R+'>'+st.prazo+'</td><td '+cor(st.pPrazo>=ENC_META_PRAZO)+'>'+pp(st.pPrazo)+'%</td><td '+R+'>'+st.fora8+' ('+pp(st.pFora8)+'%)</td><td '+R+'>'+st.intermediario+'</td><td '+R+'>'+st.outlier+'</td><td '+cor(st.pOut<=ENC_META_OUTLIER)+'>'+pp(st.pOut)+'%</td></tr>';
-  el.innerHTML='<div class="tw" style="max-height:320px;overflow:auto"><table><thead><tr><th>'+(k==='mes'?'Mês':'Semana')+'</th><th '+R+'>Chamados</th><th '+R+'>Até 8h</th><th '+R+'>Prazo ≤8h (meta ≥'+pp(ENC_META_PRAZO)+'%)</th><th '+R+'>Acima de 8h</th><th '+R+'>8h a 12h</th><th '+R+'>Acima de 12h</th><th '+R+'>Outlier (meta ≤'+pp(ENC_META_OUTLIER)+'%)</th></tr></thead><tbody>'
+  const lin=(nome,st,neg)=>'<tr'+(neg?' style="font-weight:700;background:var(--surface2)"':'')+'><td>'+nome+'</td><td '+R+'>'+st.total+'</td><td '+R+'>'+st.prazo+'</td><td '+cor(st.pPrazo>=ENC_META_PRAZO)+'>'+pp(encIndPrazo(st.pFora8))+'%</td><td '+R+'>'+st.fora8+' ('+pp(st.pFora8)+'%)</td><td '+R+'>'+st.intermediario+'</td><td '+R+'>'+st.outlier+'</td><td '+cor(st.pOut<=ENC_META_OUTLIER)+'>'+pp(st.pOut)+'%</td></tr>';
+  el.innerHTML='<div class="tw" style="max-height:320px;overflow:auto"><table><thead><tr><th>'+(k==='mes'?'Mês':'Semana')+'</th><th '+R+'>Chamados</th><th '+R+'>Até 8h</th><th '+R+' title="Meta − % acima de 8h">Prazo (meta '+pp(ENC_META_PRAZO)+'% − % acima de 8h)</th><th '+R+'>Acima de 8h</th><th '+R+'>8h a 12h</th><th '+R+'>Acima de 12h</th><th '+R+'>Outlier (meta ≤'+pp(ENC_META_OUTLIER)+'%)</th></tr></thead><tbody>'
     +lin('Geral (volume total)',tot,true)+ks.map(p=>lin(eh(k==='mes'?fmtMesLabel(p):p),encRuleStats(g[p]))).join('')+'</tbody></table></div>';
 }
 function rUfEnc(d){document.getElementById('uf-enc').innerHTML=encRankHtml(d,x=>x.uf,10);}
