@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-18T18:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-18T19:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -13705,6 +13705,10 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
         <div class="cw" style="flex:1;height:clamp(280px,38vh,460px)"><canvas id="ch-meta-enc" role="img" aria-label="Evolução semanal do percentual dentro do prazo de 8h frente à meta de 85%"></canvas></div>
       </div>
       <div class="card" style="margin-bottom:16px">
+        <div class="card-hd" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px"><span class="card-title">Prazo e outlier por <span id="enc-per-tit">semana</span> <span style="font-weight:400;color:var(--tx3);font-size:11px">(% recalculada sobre o volume de cada período)</span></span><span class="enc-per-btns"><button type="button" class="mop-ref-btn" id="enc-per-sem" onclick="encPerSet('semana')">Semana</button> <button type="button" class="mop-ref-btn" id="enc-per-mes" onclick="encPerSet('mes')">Mês</button></span></div>
+        <div id="enc-per"></div>
+      </div>
+      <div class="card" style="margin-bottom:16px">
         <div class="card-hd"><span class="card-title">Semana Contra Semana (WoW)</span></div>
         <div id="enc-wow-insight" style="font-size:14px;color:var(--tx2);margin-bottom:8px"></div>
         <div class="cw" style="height:240px"><canvas id="ch-wow-enc" role="img" aria-label="Variação percentual do volume de chamados encerrados, semana contra semana"></canvas></div>
@@ -26521,7 +26525,7 @@ function renderAllEnc(){
   const d=encScope();
   rBanner(d);renderExecReport(d);rMetEnc(d);rClusterCards(d);
   rSlaEnc(d);rCausaEnc(d);rMeta8(d);rChEnc(d);rChSem();rChMetaEnc();rChWowEnc();
-  rSegEnc(d);rUfEnc(d);rCidadeEnc(d);rTecEnc(d);rCliEnc(d);rReincEnc(d);rDiaEnc(d);renderTEnc();
+  rSegEnc(d);rUfEnc(d);rCidadeEnc(d);rTecEnc(d);rCliEnc(d);rReincEnc(d);rDiaEnc(d);rPerEnc();renderTEnc();
   redirRenderAll();
 }
 
@@ -26591,7 +26595,7 @@ function rCausaEnc(d){
 }
 
 function rMeta8(d){
-  const s=encStatsClusterAvg(d);
+  const s=encRuleStats(d); /* % pelo volume total de chamados */
   const pct=s.pPrazo;
   const met=pct>=ENC_META_PRAZO;
   const r=36,circ=2*Math.PI*r;
@@ -26658,14 +26662,14 @@ function rChMetaEnc(){
   base.forEach(x=>{if(!x.semana)return;(porSemana[x.semana]=porSemana[x.semana]||[]).push(x)});
   const labels=Object.keys(porSemana).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
   const vals=labels.map(k=>Math.round(encRuleStats(porSemana[k]).pPrazo*10)/10);
-  const metaVals=labels.map(()=>85);
+  const metaVals=labels.map(()=>ENC_META_PRAZO);
   if(chMetaEnc){chMetaEnc.destroy();chMetaEnc=null}
   const ctx=document.getElementById('ch-meta-enc');if(!ctx)return;
   const dk=document.body.dataset.theme==='dark';
   const DL=typeof ChartDataLabels!=='undefined'?ChartDataLabels:null;
   chMetaEnc=new Chart(ctx,{type:'line',plugins:DL?[DL]:[],data:{labels,datasets:[
-    {label:'% dentro do prazo',data:vals,borderColor:'#007aff',backgroundColor:'rgba(0,122,255,.12)',fill:true,tension:.3,pointRadius:3,pointBackgroundColor:vals.map(v=>v>=85?'#34c759':'#ff3b30'),pointBorderColor:vals.map(v=>v>=85?'#34c759':'#ff3b30'),datalabels:DL?{align:'top',anchor:'end',offset:6,formatter:v=>v+'%',font:{size:10,weight:'bold'},color:dk?'#ccc':'#444'}:{display:false}},
-    {label:'Meta 85%',data:metaVals,borderColor:'#ff9500',borderDash:[6,4],borderWidth:1.5,pointRadius:0,fill:false,datalabels:{display:false}}
+    {label:'% dentro do prazo',data:vals,borderColor:'#007aff',backgroundColor:'rgba(0,122,255,.12)',fill:true,tension:.3,pointRadius:3,pointBackgroundColor:vals.map(v=>v>=ENC_META_PRAZO?'#34c759':'#ff3b30'),pointBorderColor:vals.map(v=>v>=ENC_META_PRAZO?'#34c759':'#ff3b30'),datalabels:DL?{align:'top',anchor:'end',offset:6,formatter:v=>v+'%',font:{size:10,weight:'bold'},color:dk?'#ccc':'#444'}:{display:false}},
+    {label:'Meta '+pp(ENC_META_PRAZO)+'%',data:metaVals,borderColor:'#ff9500',borderDash:[6,4],borderWidth:1.5,pointRadius:0,fill:false,datalabels:{display:false}}
   ]},options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:22}},plugins:{legend:{display:true,labels:{font:{size:9},boxWidth:10,color:dk?'#8e8e93':'#636366'}},tooltip:{backgroundColor:'rgba(28,28,30,.92)',titleFont:{size:11},bodyFont:{size:11},padding:10,cornerRadius:8,callbacks:{label:c=>'Semana '+c.label+' · '+c.dataset.label+': '+c.parsed.y+'%'}}},scales:{x:{grid:{display:false},ticks:{font:{size:8},color:dk?'#636366':'#8e8e93',maxRotation:45,autoSkip:false}},y:{min:0,max:100,grid:{color:dk?'rgba(255,255,255,0.05)':'rgba(0,0,0,0.04)'},ticks:{font:{size:9},color:dk?'#636366':'#8e8e93',stepSize:20,callback:v=>v+'%'}}}}});
 }
 
@@ -26701,6 +26705,24 @@ function encRankHtml(d,fn,lim,min){
   return'<div class="tw"><table><thead><tr><th>Nome</th><th '+R+'>Qtd</th><th '+R+'>Prazo ≤8h</th><th '+R+'>Outlier &gt;12h</th><th '+R+'>Tempo médio</th><th '+R+'>Reinc.</th></tr></thead><tbody>'
     +L.map(([k,o])=>{const a=o.p/o.n*100,b=o.o/o.n*100;return'<tr><td>'+eh(k)+'</td><td '+R+'>'+o.n+'</td><td style="'+cor(a>=ENC_META_PRAZO)+'">'+pp(a)+'%</td><td style="'+cor(b<=ENC_META_OUTLIER)+'">'+pp(b)+'%</td><td '+R+'>'+fh(o.t/o.n)+'</td><td '+R+'>'+Math.round(o.r/o.n*100)+'%</td></tr>';}).join('')
     +'</tbody></table></div>';
+}
+/* % de Prazo ≤8h e Outlier >12h recalculadas sobre o volume de cada semana (data de conclusão) ou mês; segue o filtro de Cluster */
+let encPerModo='semana';
+function encPerSet(m){encPerModo=m;rPerEnc();}
+function rPerEnc(){
+  const el=document.getElementById('enc-per');if(!el)return;
+  const base=selCluster.length?dEnc.filter(d=>clusterRowMatches(selCluster,d.cluster)):dEnc;
+  const k=encPerModo==='mes'?'mes':'semana',g={};
+  base.forEach(x=>{const p=x[k];if(!p)return;(g[p]=g[p]||[]).push(x);});
+  const ks=Object.keys(g).sort((a,b)=>b.localeCompare(a,undefined,{numeric:true}));
+  const t=document.getElementById('enc-per-tit');if(t)t.textContent=k==='mes'?'mês':'semana';
+  [['enc-per-sem','semana'],['enc-per-mes','mes']].forEach(([id,m])=>{const b=document.getElementById(id);if(b)b.style.fontWeight=m===k?'700':'400';});
+  if(!ks.length){el.innerHTML='<div style="color:var(--tx3);padding:8px">Sem dados.</div>';return;}
+  const R='style="text-align:right"',cor=ok=>'style="text-align:right;font-weight:600;color:'+(ok?'var(--green-dk)':'var(--red)')+'"';
+  const tot=encRuleStats(base.filter(x=>x[k]));
+  const lin=(nome,st,neg)=>'<tr'+(neg?' style="font-weight:700;background:var(--surface2)"':'')+'><td>'+nome+'</td><td '+R+'>'+st.total+'</td><td '+R+'>'+st.prazo+'</td><td '+cor(st.pPrazo>=ENC_META_PRAZO)+'>'+pp(st.pPrazo)+'%</td><td '+R+'>'+st.intermediario+'</td><td '+R+'>'+st.outlier+'</td><td '+cor(st.pOut<=ENC_META_OUTLIER)+'>'+pp(st.pOut)+'%</td></tr>';
+  el.innerHTML='<div class="tw" style="max-height:320px;overflow:auto"><table><thead><tr><th>'+(k==='mes'?'Mês':'Semana')+'</th><th '+R+'>Chamados</th><th '+R+'>Até 8h</th><th '+R+'>Prazo ≤8h (meta ≥'+pp(ENC_META_PRAZO)+'%)</th><th '+R+'>8h a 12h</th><th '+R+'>Acima de 12h</th><th '+R+'>Outlier (meta ≤'+pp(ENC_META_OUTLIER)+'%)</th></tr></thead><tbody>'
+    +lin('Geral (volume total)',tot,true)+ks.map(p=>lin(eh(k==='mes'?fmtMesLabel(p):p),encRuleStats(g[p]))).join('')+'</tbody></table></div>';
 }
 function rUfEnc(d){document.getElementById('uf-enc').innerHTML=encRankHtml(d,x=>x.uf,10);}
 function rTecEnc(d){
