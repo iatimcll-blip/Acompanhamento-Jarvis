@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-18T23:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-19T09:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -16045,7 +16045,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
     </div>
     <div class="mrow" id="ftth-kpis"></div>
     <div class="tsec">
-      <div class="tsec-hd"><span class="tsec-title">Mapa</span><div class="tsec-meta"><span id="ftth-aviso" style="color:var(--tx3)"></span></div></div>
+      <div class="tsec-hd"><span class="tsec-title">Mapa</span><div class="tsec-meta"><button type="button" class="mop-ref-btn" id="ftth-rua-btn" onclick="ftthRuaModo()" style="margin-bottom:0" title="Ligue e clique em qualquer ponto do mapa para ver o nome da rua"><i class="ti ti-road"></i> Pegar nome da rua</button><span id="ftth-aviso" style="color:var(--tx3)"></span></div></div>
       <div style="position:relative;margin-bottom:8px;max-width:560px"><input class="finput" id="ftth-q" placeholder="Localizar no mapa: nome do ponto, CTO, POP, linha…" oninput="ftthBuscarPonto(this.value)" autocomplete="off" style="width:100%;max-width:none"><div id="ftth-res" style="display:none;position:absolute;top:100%;left:0;right:0;z-index:1000;background:var(--surface);border:.5px solid var(--bd2);border-radius:8px;max-height:320px;overflow:auto;box-shadow:var(--shadow-lg)"></div></div>
       <div id="ftth-map" style="height:460px;border-radius:10px;overflow:hidden;border:.5px solid var(--bd)"></div>
     </div>
@@ -23384,6 +23384,41 @@ function ftthIconePop(cor){return L.divIcon({className:'ftth-pop',iconSize:[40,4
 function ftthEhCeo(nome){return /(^|[^A-Za-z])CEO(?![A-Za-z])/i.test(nome)&&!ftthEhCto(nome);}
 function ftthIconeCeo(){return L.divIcon({className:'ftth-ceo',iconSize:[24,24],iconAnchor:[12,12],html:'<div style="width:17px;height:17px;margin:3.5px;background:#f59e0b;border:1.5px solid #fff;border-radius:2px;transform:rotate(45deg);box-shadow:0 1px 2px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center"><span style="transform:rotate(-45deg);color:#fff;font:800 10px/1 sans-serif">E</span></div>'});}
 function ftthIconeCto(cor){return L.divIcon({className:'ftth-cto',iconSize:[20,20],iconAnchor:[10,10],html:'<div style="width:18px;height:18px;background:'+cor+';border:1.5px solid #fff;border-radius:3px;box-shadow:0 1px 2px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;color:#fff;font:700 11px/1 sans-serif">C</div>'});}
+/* Pegar nome da rua: com o modo ligado, o clique no mapa consulta o endereço do ponto no OpenStreetMap (Nominatim).
+   Só as coordenadas do clique saem do navegador; 1 consulta por clique. */
+let ftthRuaOn=false,ftthRuaUlt=0;
+function ftthRuaModo(v){
+  ftthRuaOn=v===undefined?!ftthRuaOn:!!v;
+  const b=document.getElementById('ftth-rua-btn');if(b){b.style.background=ftthRuaOn?'var(--blue)':'';b.style.color=ftthRuaOn?'#fff':'';b.innerHTML='<i class="ti ti-road"></i> '+(ftthRuaOn?'Clique no mapa (desligar)':'Pegar nome da rua');}
+  const m=document.getElementById('ftth-map');if(m)m.style.cursor=ftthRuaOn?'crosshair':'';
+  if(ftthMapa&&ftthMapa.getContainer())ftthMapa.getContainer().style.cursor=ftthRuaOn?'crosshair':'';
+}
+function ftthRuaCopiar(btn){const t=btn.getAttribute('data-t')||'';const ok=()=>{btn.textContent='Copiado';setTimeout(()=>{btn.textContent='Copiar';},1500);};if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(ok,()=>{});else{const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');ok();}catch(_){}ta.remove();}}
+async function ftthRuaClique(e){
+  if(!ftthRuaOn||!e||!e.latlng)return;
+  const la=+e.latlng.lat.toFixed(6),lo=+e.latlng.lng.toFixed(6);
+  const pop=L.popup({maxWidth:320}).setLatLng(e.latlng).setContent('<div style="font-size:12px">Buscando a rua…</div>').openOn(ftthMapa);
+  const espera=1100-(Date.now()-ftthRuaUlt);if(espera>0)await new Promise(r=>setTimeout(r,espera));
+  ftthRuaUlt=Date.now();
+  let html;
+  try{
+    const r=await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=pt-BR&lat='+la+'&lon='+lo,{headers:{'Accept':'application/json'}});
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const j=await r.json(),a=j.address||{};
+    const rua=a.road||a.pedestrian||a.footway||a.residential||a.path||a.cycleway||'';
+    const bairro=a.suburb||a.neighbourhood||a.quarter||a.city_district||'';
+    const cid=a.city||a.town||a.village||a.municipality||'';
+    const uf=(a['ISO3166-2-lvl4']||'').replace(/^BR-/,'')||a.state||'';
+    const txt=[rua||'(rua sem nome no mapa)',bairro,cid&&uf?cid+'/'+uf:cid||uf].filter(Boolean).join(' - ');
+    html='<div style="font-size:13px;line-height:1.4"><div style="font-weight:700">'+eh(rua||'Rua sem nome no mapa')+'</div>'
+      +(bairro?'<div>'+eh(bairro)+'</div>':'')+(cid?'<div>'+eh(cid)+(uf?'/'+eh(uf):'')+'</div>':'')+(a.postcode?'<div style="color:var(--tx3)">CEP '+eh(a.postcode)+'</div>':'')
+      +'<div style="color:var(--tx3);font-size:11px;margin-top:3px">'+la+', '+lo+'</div>'
+      +'<button type="button" class="mop-ref-btn" style="margin:6px 0 0;padding:3px 10px;min-height:0" data-t="'+eh(txt+' ('+la+', '+lo+')')+'" onclick="ftthRuaCopiar(this)">Copiar</button></div>';
+  }catch(err){
+    html='<div style="font-size:12px">Não foi possível buscar a rua agora ('+eh(err.message||'sem conexão')+').<br><span style="color:var(--tx3)">'+la+', '+lo+'</span></div>';
+  }
+  if(ftthMapa&&ftthMapa.hasLayer(pop))pop.setContent(html);
+}
 async function ftthMapaDesenhar(vis,lista){
   ftthCalcLig(vis);
   const aviso=document.getElementById('ftth-aviso');
@@ -23393,6 +23428,7 @@ async function ftthMapaDesenhar(vis,lista){
     ftthMapa=L.map(box,{preferCanvas:true}).setView([-8,-50],4);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(ftthMapa);
     ftthCamada=L.layerGroup().addTo(ftthMapa);
+    ftthMapa.on('click',ftthRuaClique);
   }
   ftthMapa.invalidateSize();ftthCamada.clearLayers();ftthIdx=[];
   const lim=[];
