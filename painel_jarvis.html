@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-19T12:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-19T13:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -12031,6 +12031,10 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
         <label data-up="aportes" class="dash-action admin-only" style="cursor:pointer" title="Botão único (análise 12/10/2026): reconhece sozinho o relatório anexado — relatório de transações do Portal Alelo (Placa na coluna C, Tipo de transação na AA) vai para a Auditoria/Conciliação; export de abastecimentos do Portal Alelo (Placa na coluna L) pergunta se é para o Consumo por Condutor, o Consumo Mês Corrente (dia 15+) ou os dois. Anexar SUBSTITUI a base anterior do destino escolhido." data-old-title="Aceita .csv/.xlsx no formato do Portal Alelo — usa Placa (col. L), Nome do veículo (col. M), Motorista (col. T) e Valor da transação (col. AF) só pra análise de consumo por condutor, abaixo — nunca gera aporte, nem mexe no Saldo do Mês, no Total aportado ou no Total por Placa. Anexar uma base nova SUBSTITUI a análise anterior por inteiro (não acumula).">
           <i class="ti ti-file-upload"></i> Anexar base
           <input type="file" id="fap-anexoInput" accept=".csv,.xlsx,.xls" style="display:none" onchange="fapAnexarBase(event)">
+        </label>
+        <label data-up="aportes" class="dash-action admin-only" style="cursor:pointer" title="Base de hierarquia (.xlsx ou .csv) com as colunas Placa, Condutor, GA e GO. Cadastra as placas novas, atualiza GA/GO/condutor das existentes e identifica o GA/GO de cada condutor.">
+          <i class="ti ti-sitemap"></i> Hierarquia
+          <input type="file" id="fap-hierPlacaInput" accept=".csv,.xlsx,.xls" style="display:none" onchange="fapImportarHierarquiaPlacas(event)">
         </label>
         <button class="dash-action admin-only adm-strict" style="background:var(--red);border-color:var(--red);color:#fff" onclick="fapResetTudo()"><i class="ti ti-trash"></i> Limpar todos os dados</button>
       </div>
@@ -36100,10 +36104,10 @@ async function fapImportarPlacas(ev){
   }catch(e){alert('Erro ao ler o arquivo: '+e.message);}
   finally{ev.target.value='';}
 }
-function fapProcessarPlanilhaPlacas(rows){
+function fapProcessarPlanilhaPlacas(rows,quieto){
   if(!rows||rows.length<2){alert('Planilha vazia.');return;}
   const h=rows[0];
-  const ci={placa:fapFindColIdx(h,['placa','placa do veiculo']),uf:fapFindColIdx(h,['uf','estado']),go:fapFindColIdx(h,['go','nome do go','gestor','gestor operacional']),tec:fapFindColIdx(h,['tecnico','técnico','tecnico responsavel']),cat:fapFindColIdx(h,['categoria','tipo','categoria do veiculo'])};
+  const ci={placa:fapFindColIdx(h,['placa','placa do veiculo']),uf:fapFindColIdx(h,['uf','estado']),go:fapFindColIdx(h,['go','nome do go','gestor','gestor operacional']),tec:fapFindColIdx(h,['tecnico','técnico','tecnico responsavel','condutor','motorista','nome do condutor']),cat:fapFindColIdx(h,['categoria','tipo','categoria do veiculo'])};
   if(ci.placa<0){alert('Coluna "Placa" não encontrada no cabeçalho da planilha.');return;}
   ci.ga=fapFindColIdx(h,['ga','nome do ga','gerente de area','gerente de área']);
   const UFS=['PI','MA','PA','AM','AP'],CATS=['Leve','Médio','Pesado','Gerador'];
@@ -36134,11 +36138,33 @@ function fapProcessarPlanilhaPlacas(rows){
       FAP_PLACAS.push(n);porPlaca.set(placa,n);novas++;
     }else ignor++;
   }
+  if(!novas&&!atual&&quieto)return{novas,atual,ignor};
   if(!novas&&!atual){alert('Nada para atualizar: nenhuma placa nova com UF/GO preenchidos e nenhuma alteração nas existentes.'+(ignor?'\n\n'+ignor+' placa(s) nova(s) sem UF nem GO foram ignoradas.':''));return;}
   fapCleared=false;fapClearedAt='';
   fapAt=new Date().toISOString();saveState();
   fapRenderAll();
-  _ghToast('Placas importadas ✓ '+novas+' nova(s), '+atual+' atualizada(s)'+(ignor?', '+ignor+' sem UF/GO ignorada(s)':''),'var(--green-dk)',6000);
+  if(!quieto)_ghToast('Placas importadas ✓ '+novas+' nova(s), '+atual+' atualizada(s)'+(ignor?', '+ignor+' sem UF/GO ignorada(s)':''),'var(--green-dk)',6000);
+  return{novas,atual,ignor};
+}
+/* Botão "Hierarquia": base com Placa, Condutor, GA e GO. A placa manda no cadastro (GA/GO/condutor); o condutor
+   alimenta a hierarquia dos condutores (substitui a planilha anterior; edições feitas no painel continuam). */
+async function fapImportarHierarquiaPlacas(ev){
+  if(!canEdit('aportes')){alert('Seu usuário possui acesso somente para visualização.');ev.target.value='';return;}
+  const file=ev.target.files[0];if(!file)return;
+  try{
+    const buf=await file.arrayBuffer();let rows;
+    if(/\.(xlsx|xls)$/i.test(file.name)){const wb=XLSX.read(buf,{type:'array'});rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false,defval:''});}
+    else{let t=new TextDecoder('utf-8').decode(buf);if((t.match(/\uFFFD/g)||[]).length>5)t=new TextDecoder('windows-1252').decode(buf);rows=fapAudParseCsv(t.replace(/^\uFEFF/,''));}
+    const h=(rows&&rows[0])||[];
+    const temPlaca=fapFindColIdx(h,['placa','placa do veiculo'])>=0;
+    const temGa=fapFindColIdx(h,['ga','nome do ga','gerente de area','gerente'])>=0,temGo=fapFindColIdx(h,['go','nome do go','gestor','gestor operacional'])>=0;
+    const temCond=fapFindColIdx(h,['condutor','motorista','nome do condutor','nome','colaborador','tecnico'])>=0;
+    if(!rows||rows.length<2||!temPlaca||!(temGa||temGo)){alert('Formato não reconhecido: a base de hierarquia precisa das colunas Placa, Condutor, GA e GO no cabeçalho (primeira linha).\n\nNada foi alterado.');return;}
+    const r=fapProcessarPlanilhaPlacas(rows,true)||{novas:0,atual:0,ignor:0};
+    if(temCond)fapHierProcessar(rows,file.name);
+    _ghToast('Hierarquia anexada ✓ placas: '+r.novas+' nova(s), '+r.atual+' atualizada(s)'+(r.ignor?', '+r.ignor+' sem GO ignorada(s)':'')+(temCond?'':' · sem coluna Condutor: só as placas'),'var(--green-dk)',8000);
+  }catch(e){alert('Erro ao ler o arquivo: '+e.message);}
+  finally{ev.target.value='';}
 }
 
 /* ─── Histórico do Saldo do Mês por ciclo (item 13) ─── */
