@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-19T10:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-19T12:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -35260,6 +35260,7 @@ function fapRenderCicloTopo(){
 function fapSemanasDoCiclo(start,end){
   const semanas=[];
   let cursor=start;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end))return semanas; // data inválida: evita laço sem fim
   while(cursor<=end){
     let fim=fapIsoAddDays(cursor,6);
     if(fim>end)fim=end;
@@ -35447,7 +35448,8 @@ function fapConsolidarImportacao(rows){
     if(isNaN(valor)||valor<=0){ignoradas++;continue;}
     const dataParte=dataHora.split(' ')[0];
     const partesData=dataParte.split('/');
-    if(partesData.length!==3){ignoradas++;continue;}
+    const _d=Number(partesData[0]),_m=Number(partesData[1]),_a=Number(partesData[2]);
+    if(partesData.length!==3||!(_d>=1&&_d<=31)||!(_m>=1&&_m<=12)||!(_a>=2000&&_a<=2100)){ignoradas++;continue;}
     const dataIso=fapIsoFromParts(Number(partesData[2]),Number(partesData[1]),Number(partesData[0]));
     const{start:cStart,end:cEnd}=fapCicloParaData(dataIso);
     const semana=fapSemanasDoCiclo(cStart,cEnd).find(s=>dataIso>=s.start&&dataIso<=s.end);
@@ -35571,7 +35573,7 @@ async function fapImportarBaseMesCorrente(ev){
       let text=new TextDecoder('utf-8').decode(buf);
       const invalidas=(text.match(/�/g)||[]).length;
       if(invalidas>5)text=new TextDecoder('windows-1252').decode(buf);
-      rows=text.split(/\r?\n/).filter(l=>l.trim()).map(l=>l.split(';'));
+      rows=fapAudParseCsv(text.replace(/^\uFEFF/,''));
     }
     fapProcessarImportacaoMesCorrente(rows);
   }catch(e){
@@ -36046,7 +36048,7 @@ async function fapAnexarBase(ev){
       const tipo=fapDetectarBase(header);
       if(tipo==='auditoria'){fapAudProcessar(fapAudParseCsv(text),file.name);fapSetSub('auditoria');return;}
       if(tipo==='consumo'){
-        _fapAnexoPendente={rows:text.split(/\r?\n/).filter(l=>l.trim()).map(l=>l.split(';')),nome:file.name};
+        _fapAnexoPendente={rows:fapAudParseCsv(text),nome:file.name};
         fapAbrirModalAnexo();return;
       }
     }
