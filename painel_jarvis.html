@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-19T13:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-19T14:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -12032,9 +12032,9 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
           <i class="ti ti-file-upload"></i> Anexar base
           <input type="file" id="fap-anexoInput" accept=".csv,.xlsx,.xls" style="display:none" onchange="fapAnexarBase(event)">
         </label>
-        <label data-up="aportes" class="dash-action admin-only" style="cursor:pointer" title="Base de hierarquia (.xlsx ou .csv) com as colunas Placa, Condutor, GA e GO. Cadastra as placas novas, atualiza GA/GO/condutor das existentes e identifica o GA/GO de cada condutor.">
+        <label data-up="aportes" class="dash-action admin-only" style="cursor:pointer" title="Usa a mesma hierarquia do Consumo Colaborador (o relatório .html pode ser anexado aqui também). Aceita ainda .xlsx ou .csv com as colunas Placa, Condutor, GA e GO. Cadastra as placas novas, atualiza GA/GO/condutor das existentes e identifica o GA/GO de cada condutor.">
           <i class="ti ti-sitemap"></i> Hierarquia
-          <input type="file" id="fap-hierPlacaInput" accept=".csv,.xlsx,.xls" style="display:none" onchange="fapImportarHierarquiaPlacas(event)">
+          <input type="file" id="fap-hierPlacaInput" accept=".html,.htm,.csv,.xlsx,.xls" style="display:none" onchange="fapImportarHierarquiaPlacas(event)">
         </label>
         <button class="dash-action admin-only adm-strict" style="background:var(--red);border-color:var(--red);color:#fff" onclick="fapResetTudo()"><i class="ti ti-trash"></i> Limpar todos os dados</button>
       </div>
@@ -33310,6 +33310,7 @@ function switchTab(tab,persist=true,skipRenderTabs=null){
   if(isWarmap&&!_skip('warmap')&&window.warmapRenderAll)warmapRenderAll();
   if(isFap&&!_skip('aportes'))fapRenderAll();
   if(isCc&&window.ccRender)ccRender();
+  if(isFap)fapCcCarregar();
   if(isFuel){if(!_skip('combustivel'))renderFuel();setTimeout(initFuelSplit,80);}
   if(isSi&&!_skip('semIntervencao'))renderAllSi();
   if(isPref&&!_skip('prefeitura'))renderAllPref();
@@ -34616,7 +34617,7 @@ function fapSugerirGa(){
   const ix=_fapHierIndex();
   const c=new Map();
   if(ix)ix.list.forEach(x=>{if(x.ga&&fapHierNorm(fapGoCanon(x.go))===g)c.set(x.ga,(c.get(x.ga)||0)+1);});
-  FAP_PLACAS.forEach(p=>{if(p.ga&&fapHierNorm(fapGoCanon(p.go))===g)c.set(fapGoNome(p.ga),(c.get(fapGoNome(p.ga))||0)+1);});
+  FAP_PLACAS.forEach(p=>{const h=fapPlacaHier(p.placa);if(h.ga&&fapHierNorm(fapGoCanon(h.go))===g)c.set(h.ga,(c.get(h.ga)||0)+1);});
   const best=[...c.entries()].sort((a,b)=>b[1]-a[1])[0];
   gaEl.placeholder=best?'sugestão: '+best[0]:'nome do Gerente de Área';
   if(best&&c.size===1)gaEl.value=best[0];
@@ -34640,7 +34641,7 @@ function fapPopulateSelects(){
   const fGo=document.getElementById('fap-fEmailGo');
   if(fGo){
     const curGo=fGo.value;
-    const gos=[...new Set(FAP_PLACAS.map(p=>fapGoNome(p.go)))].filter(Boolean).sort((a,b)=>a.localeCompare(b,'pt-BR'));
+    const gos=[...new Set(FAP_PLACAS.map(p=>fapGoEf(p)))].filter(Boolean).sort((a,b)=>a.localeCompare(b,'pt-BR'));
     fGo.innerHTML='<option value="">Todos os GOs</option>'+gos.map(g=>`<option value="${eh(g)}">${eh(g)}</option>`).join('');
     fGo.value=curGo;
   }
@@ -35053,7 +35054,7 @@ function fapRenderPlacaTable(){
     return`<tr>
       <td class="fap-name-cell"><div class="fap-nm">${eh(p.placa)}</div><div class="fap-sub">${eh(p.tecnico||'sem condutor cadastrado')}</div></td>
       <td>${p.uf?`<span class="fap-uf-chip">${eh(p.uf)}</span>`:'<span class="fap-incompleto" title="Cadastro incompleto: sem UF">sem UF</span>'}</td>
-      <td>${fapGoNome(p.go)?eh(fapGoNome(p.go)):'<span class="fap-incompleto" title="Cadastro incompleto: sem GO — fica fora do Consumo do GO e cai em &quot;Sem GO vinculado&quot; nos e-mails">sem GO</span>'}</td>
+      <td>${hh.go?eh(hh.go):'<span class="fap-incompleto" title="Cadastro incompleto: sem GO — fica fora do Consumo do GO e cai em &quot;Sem GO vinculado&quot; nos e-mails">sem GO</span>'}</td>
       <td>${hh.ga?eh(hh.ga)+(p.ga?'':' <span class="fap-sub" title="Sem GA no cadastro — vem da hierarquia dos condutores que usam a placa">(hierarquia)</span>'):'<span style="color:var(--tx3)">—</span>'}</td>
       <td class="fap-saldo-val">${eh(fapFmtMoney(total))}</td>
       <td>${ult?eh(fapFmtDate(ult.data)+' às '+ult.hora):'—'}</td>
@@ -35289,7 +35290,7 @@ function fapRenderGoWeekTable(){
   const gruposMap=new Map();
   const _fGo=fapFiltroPrep('aportes'),_ufGo=(document.getElementById('fap-fUf')||{}).value||'';
   FAP_PLACAS.forEach(p=>{
-    const chave=fapGoNome(p.go);
+    const chave=fapGoEf(p);
     if(!chave)return;
     if(_ufGo&&p.uf!==_ufGo)return;
     if(!fapPlacaOk(_fGo,p.placa))return;
@@ -35639,6 +35640,11 @@ function fapGoCanon(g){
   if(_fapGoCanonVer!==_fapHierVer){_fapGoCanonMemo=new Map();_fapGoCanonVer=_fapHierVer;}
   if(_fapGoCanonMemo.has(n))return _fapGoCanonMemo.get(n);
   let out=fapGoNome(g);
+  if(_fapCcIdx&&_fapCcIdx.gos.size){
+    if(_fapCcIdx.gos.has(n))out=_fapCcIdx.gos.get(n);
+    else{const c=[..._fapCcIdx.gos.keys()].filter(x=>x.startsWith(n+' '));if(c.length===1)out=_fapCcIdx.gos.get(c[0]);}
+    if(out!==fapGoNome(g)){_fapGoCanonMemo.set(n,out);return out;}
+  }
   const ix=_fapHierIndex();
   if(ix){
     if(ix.byGo.has(n))out=ix.byGo.get(n).go;
@@ -35649,6 +35655,7 @@ function fapGoCanon(g){
 /* GO do CADASTRO da placa (canônico). */
 function fapPlacaGo(placa){
   if(_fapPlacaGoCache.ref!==FAP_PLACAS||_fapPlacaGoCache.len!==FAP_PLACAS.length||_fapPlacaGoCache.at!==fapAt)_fapPlacaGoCache={ref:FAP_PLACAS,len:FAP_PLACAS.length,at:fapAt,map:new Map(FAP_PLACAS.map(p=>[p.placa,p.go]))};
+  const cc=fapCcDaPlaca(placa);if(cc&&cc.go)return fapGoCanon(cc.go);
   return fapGoCanon(_fapPlacaGoCache.map.get(placa)||'');
 }
 /* Hierarquia EFETIVA da placa (pedido 2026-10-13: filtrar um GO deixa a análise só
@@ -35659,6 +35666,7 @@ function fapPlacaGo(placa){
    considerando só condutores daquele GO. */
 let _fapPlacaHierMemo={k:'',map:new Map()};
 function fapPlacaHier(placa){
+  fapCcSync();
   const pc=fapPlacaCondutores();
   const k=_fapPlacaCondCache.k+'|'+_fapHierVer+'|'+fapAt+'|'+FAP_PLACAS.length;
   if(_fapPlacaHierMemo.k!==k)_fapPlacaHierMemo={k,map:new Map()};
@@ -35673,7 +35681,8 @@ function fapPlacaHier(placa){
   const go=fapPlacaGo(placa)||votar('go');
   const cad=FAP_PLACAS.find(p=>p.placa===placa);
   /* GA "-" no cadastro = sem GA de propósito (não infere pelos condutores). */
-  const out={go,ga:cad&&cad.ga?(/^[\s\-–—]*$/.test(cad.ga)?'':fapGoNome(cad.ga)):votar('ga',go)};
+  const cc=fapCcDaPlaca(placa);
+  const out={go,ga:cc&&cc.ga?cc.ga:cad&&cad.ga?(/^[\s\-–—]*$/.test(cad.ga)?'':fapGoNome(cad.ga)):votar('ga',go)};
   mm.set(placa,out);return out;
 }
 /* GA/GO de um registro com condutor. Pedido 2026-10-22: a hierarquia GA/GO é dada
@@ -35738,7 +35747,7 @@ function fapFiltroOpcoes(sub){
   const ix=_fapHierIndex();
   if(ix){ix.byGa.forEach(v=>addGa(v.ga,v.go));ix.byGo.forEach(v=>{if(v.go)go.add(v.go);});}
   Object.values(FAP_HIER_EDIT.map||{}).forEach(v=>{if(v.ga)addGa(v.ga,v.go);if(v.go)go.add(fapGoCanon(v.go));});
-  FAP_PLACAS.forEach(p=>{const g=fapGoCanon(p.go);if(g)go.add(g);if(p.ga)addGa(p.ga,p.go);});
+  FAP_PLACAS.forEach(p=>{const h=fapPlacaHier(p.placa),g=fapGoCanon(h.go);if(g)go.add(g);if(h.ga)addGa(h.ga,h.go);});
   const ga=[...gaGo.keys()].filter(g=>!goSel.size||[...gaGo.get(g)].some(x=>goSel.has(x)));
   const nivel={_go:goSel,_ga:new Set([...gaSel].filter(x=>ga.some(g=>fapHierNorm(g)===x))),_cond:new Set(),placa:[],hier:true};
   const todos=fapHierCondutores();
@@ -35837,9 +35846,47 @@ function _fapHierIndex(){
   _fapHierIdxCache={src:FAP_HIER,byNome,byGa,byGo,list};
   return _fapHierIdxCache;
 }
+/* Mesma hierarquia do painel Consumo Colaborador (ccHier: relatório .html + edições). Ela fica só neste aparelho:
+   é consultada na hora, nunca copiada para o estado sincronizado. Sem ela, vale a planilha/cadastro. */
+let _fapCcRef=null,_fapCcIdx=null,_fapCcPlacas={ref:undefined,map:null};
+function fapCcSync(){
+  let h=null;try{h=ccHier;}catch(_){}
+  if(h===_fapCcRef)return false;
+  _fapCcRef=h;_fapCcIdx=null;_fapHierVer++;_fapGoCanonVer=-1;
+  if(h){
+    const m=new Map(),gos=new Map();
+    [h.mapa||{},h.edicoes||{}].forEach(o=>Object.values(o).forEach(v=>{const n=fapHierNorm(v&&v[0]);if(!n)return;const ga=fapGoNome(ccVazio(v[1])),go=fapGoNome(ccVazio(v[2]));m.set(n,{ga,go});if(go)gos.set(fapHierNorm(go),go);}));
+    _fapCcIdx={nomes:m,gos};
+  }
+  return true;
+}
+function fapCcDe(k){
+  fapCcSync();if(!_fapCcIdx||!k)return null;
+  let v=_fapCcIdx.nomes.get(k);
+  if(!v&&k.length>=25){const c=[..._fapCcIdx.nomes.keys()].filter(n=>n.startsWith(k));if(c.length===1)v=_fapCcIdx.nomes.get(c[0]);}
+  return v&&(v.ga||v.go)?v:null;
+}
+/* GA/GO da placa pelo condutor dela: o do cadastro; sem cadastro, quem mais a usa nas compras do Consumo Colaborador */
+function fapCcDaPlaca(placa){
+  fapCcSync();if(!_fapCcIdx||!placa)return null;
+  const cad=FAP_PLACAS.find(p=>p.placa===placa);
+  const doCad=cad&&cad.tecnico?fapCcDe(fapHierNorm(cad.tecnico)):null;if(doCad)return doCad;
+  let d=null;try{d=ccDados;}catch(_){}
+  if(_fapCcPlacas.ref!==d){
+    const m=new Map();
+    try{(d?ccLinhas():[]).forEach(r=>{const pl=String(r[2]||'').replace(/[^A-Za-z0-9]/g,'').toUpperCase(),n=fapHierNorm(r[0]);if(!pl||!n)return;let c=m.get(pl);if(!c)m.set(pl,c=new Map());c.set(n,(c.get(n)||0)+1);});}catch(_){}
+    _fapCcPlacas={ref:d,map:m};
+  }
+  const c=_fapCcPlacas.map.get(placa);if(!c)return null;
+  return fapCcDe([...c.entries()].sort((a,b)=>b[1]-a[1])[0][0]);
+}
+function fapGoEf(p){const h=fapCcDaPlaca(p.placa);return h&&h.go?fapGoCanon(h.go):fapGoNome(p.go);}
+/* lê do aparelho a hierarquia do Consumo Colaborador e redesenha os Aportes se ela mudou */
+function fapCcCarregar(){try{ccCarregar().then(()=>{if(fapCcSync())fapRenderAll();});}catch(_){}}
 function _fapHierCalc(k){
   const ed=(FAP_HIER_EDIT.map||{})[k];
   if(ed&&(ed.ga||ed.go))return{ga:ed.ga||'',go:ed.go||'',fonte:'manual'};
+  const cc=fapCcDe(k);if(cc)return{ga:cc.ga,go:cc.go,fonte:'Consumo Colaborador'};
   const ix=_fapHierIndex();if(!ix)return null;
   const r=ix.byNome.get(k);if(r)return{ga:r.ga,go:r.go,fonte:'planilha'};
   if(ix.byGa.has(k)){const g=ix.byGa.get(k);return{ga:g.ga,go:g.go,fonte:'é GA'};}
@@ -35848,6 +35895,7 @@ function _fapHierCalc(k){
   return null;
 }
 function fapHierDe(nome){
+  fapCcSync();
   const k=fapHierNorm(nome);if(!k)return null;
   if(_fapHierMemoVer!==_fapHierVer){_fapHierMemo=new Map();_fapHierMemoVer=_fapHierVer;}
   if(_fapHierMemo.has(k))return _fapHierMemo.get(k);
@@ -36152,6 +36200,7 @@ async function fapImportarHierarquiaPlacas(ev){
   if(!canEdit('aportes')){alert('Seu usuário possui acesso somente para visualização.');ev.target.value='';return;}
   const file=ev.target.files[0];if(!file)return;
   try{
+    if(/\.html?$/i.test(file.name)){await ccCarregar();await ccAnexarHier(ev.target);fapCcSync();fapRenderAll();return;}
     const buf=await file.arrayBuffer();let rows;
     if(/\.(xlsx|xls)$/i.test(file.name)){const wb=XLSX.read(buf,{type:'array'});rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false,defval:''});}
     else{let t=new TextDecoder('utf-8').decode(buf);if((t.match(/\uFFFD/g)||[]).length>5)t=new TextDecoder('windows-1252').decode(buf);rows=fapAudParseCsv(t.replace(/^\uFEFF/,''));}
@@ -37943,13 +37992,13 @@ function fapEmailComprasTexto(go){
   if(!FAP_AUDIT)return titulo+'\n\nSem base de transações anexada em Auditoria/Conciliação.';
   const f=fapGetFiltros();
   const comp=fapComprasPorPlaca(f.de,f.ate);
-  const placas=fapPlacasFiltradas().filter(p=>!go||fapGoNome(p.go)===go).sort((a,b)=>a.placa.localeCompare(b.placa));
+  const placas=fapPlacasFiltradas().filter(p=>!go||fapGoEf(p)===go).sort((a,b)=>a.placa.localeCompare(b.placa));
   let totC=0,n=0;const blocos=[],porGo=new Map();
   placas.forEach(p=>{
     const cl=(comp.get(p.placa)||[]).slice().sort((a,b)=>a.data.localeCompare(b.data));
     if(!cl.length)return;
     const sub=cl.reduce((x,c)=>x+Math.round(c.valor*100),0);totC+=sub;n+=cl.length;
-    const gk=fapGoNome(p.go)||'Sem GO vinculado';const g=porGo.get(gk)||{c:0,n:0,placas:0};g.c+=sub;g.n+=cl.length;g.placas++;porGo.set(gk,g);
+    const gk=fapGoEf(p)||'Sem GO vinculado';const g=porGo.get(gk)||{c:0,n:0,placas:0};g.c+=sub;g.n+=cl.length;g.placas++;porGo.set(gk,g);
     /* Cabeçalho da placa no padrão pedido (2026-10-22): "Placa (UF) - Condutor - X compras -
        Total R$", em destaque (negrito e fonte maior na prévia/cópia HTML — marca FAP_EM_H).
        Condutor = técnico do cadastro; sem ele, quem fez as compras. */
