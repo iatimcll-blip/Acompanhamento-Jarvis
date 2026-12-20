@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-20T15:30:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-20T18:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -3619,6 +3619,9 @@ body:not(.is-admin):not(.sr-edit) #rde-meta-cfg{display:none}
   max-width: 200px !important;
 }
 #tbl-enc-main td.enc-causa { max-width: 220px !important; color: var(--tx2) !important; }
+#tbl-enc-main td.enc-cont { text-align: center !important; }
+#tbl-enc-main td.enc-cont input { width: 16px; height: 16px; cursor: pointer; accent-color: #ff3b30; }
+#tbl-enc-main input.enc-obs-in { width: 200px; max-width: 100%; box-sizing: border-box; font: inherit; font-size: 11px; color: var(--tx); background: var(--surface); border: 1px solid var(--bd2); border-radius: 6px; padding: 3px 6px; }
 #tbl-enc-main td.enc-tempo, #tbl-si-main td.enc-tempo { font-variant-numeric: tabular-nums !important; text-align: right !important; }
 #tbl-enc-main td.enc-semana, #tbl-si-main td.enc-semana { text-align: center !important; }
 #tbl-si-main td.enc-obs { white-space: normal !important; }
@@ -13783,6 +13786,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
           <div class="msel"><button type="button" class="msel-btn" id="msel-btn-fe-seg" onclick="mselToggleOpen('fe-seg')"><span class="msel-btn-lbl">Todos segmentos</span></button></div>
           <div class="msel"><button type="button" class="msel-btn" id="msel-btn-fe-outlier" onclick="mselToggleOpen('fe-outlier')"><span class="msel-btn-lbl">Outlier: todos</span></button></div>
           <input class="finput" id="f-srch-enc" placeholder="Buscar cliente ou protocolo…" oninput="renderTEnc();rChWowEnc()">
+          <select class="finput" id="f-cont-enc" aria-label="Filtro Contestar" onchange="renderTEnc()"><option value="">Contestar: todos</option><option value="sim">Contestados</option><option value="nao">Não contestados</option><option value="obs">Com observação</option></select>
         </div>
         <div class="tw"><table id="tbl-enc-main">
           <thead><tr>
@@ -13796,6 +13800,8 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
             <th onclick="sEnc('tempoTotal')">Tempo</th>
             <th>Dentro 8h</th>
             <th onclick="sEnc('causaRaiz')">Causa</th>
+            <th>Contestar</th>
+            <th>Observações</th>
           </tr></thead>
           <tbody id="tb-enc"></tbody>
         </table></div>
@@ -18158,7 +18164,7 @@ function _mergeGhRemoteIntoLocal(remoteSt){
   airCtxComo('b2b',()=>{airFilasAdotar(remoteSt.airFilasSync);airRegAdotar(remoteSt.airRegSync);});airCtxComo('b2c',()=>{airFilasAdotar(remoteSt.aircFilas);airRegAdotar(remoteSt.aircReg);});
   /* quem atualizou o Atrix: o mais recente vence, antes do gate de savedAt abaixo */
   try{if(remoteSt.atrixLastTrigger)_atrixTrigAdopt(remoteSt.atrixLastTrigger);_atrixLogAdopt(remoteSt.atrixTriggerLog);}catch(_){}
-  try{_abBiAdopt(remoteSt.abBiLink);_pbiAdopt(remoteSt.abPbiAplicadoAt);_pbiTicketAdopt(remoteSt.abPbiTicket);_encTicketAdopt(remoteSt.encPbiTicket);}catch(_){}
+  try{_abBiAdopt(remoteSt.abBiLink);_pbiAdopt(remoteSt.abPbiAplicadoAt);_pbiTicketAdopt(remoteSt.abPbiTicket);_encTicketAdopt(remoteSt.encPbiTicket);encContAdotar(remoteSt.encContest);}catch(_){}
   /* cadastro de técnicos do OFS: junta por nome, antes do gate de savedAt abaixo */
   try{ofsTecAdotar(remoteSt.ofsTecs);}catch(e){console.warn('sync: falha no cadastro de técnicos do OFS:',e);}
   /* Redir/MAX: o pacote mais novo vence, independente do gate de savedAt abaixo */
@@ -20198,6 +20204,7 @@ function stateSignature(st){
   return[
     len(st.dAb),st.lastAbAt||'',st.lastAbFile||'',
     len(st.dEnc),st.lastEncAt||'',st.lastEncFile||'',
+    Object.values(st.encContest||{}).reduce((m,r)=>r&&r.at>m?r.at:m,''),
     len(st.dFuelVehicles),len(st.dFuelRequests),len(st.dFuelWithdrawals),len(st.dFuelAportes),st.fuelBaseAt||'',st.fuelBaseFile||'',
     st.monitorAudio&&st.monitorAudio.at||'',st.monitorAudio&&st.monitorAudio.url||'',st.monitorAudio&&st.monitorAudio.name||'',
     len(st.ofsRows),(st.ofsMeta&&st.ofsMeta.uploadedAt)||'',(st.ofsMeta&&st.ofsMeta.fname)||'',(st.ofsTecs||[]).reduce((m,t)=>t.at>m?t.at:m,''),
@@ -20334,7 +20341,7 @@ function buildRedeState(){return{version:3,BD:rdeBD||[],AD:rdeAD||[],fileName:rd
 function buildState(){
   return airCtxComo('b2b',()=>{const st=_buildStateBase();st.airc=airCtxComo('b2c',airPacoteSync);st.aircFilas=AIR_OUT.filas;st.aircReg=AIR_OUT.reg;return st;});
 }
-function _buildStateBase(){return{version:8,airFilasSync,airRegSync,atrixLastTrigger,atrixTriggerLog,atrixLeituraSync,abBiLink,abPbiAplicadoAt,abPbiTicket,encPbiTicket,rsBaseSync,rsIndSync,rsDraftsSync,mxSync,ampliSync,wppTunelSync,dAb:serializeAb(),dAbCleared,dAbClearedAt,dAir:serializeAir(),lastAirAt,lastAirBaseAt,lastAirFile,airLastUpd,airErrosQtd,airErrosAt,selAirMop:AB_SEL.air.mop,selAirFaixa:AB_SEL.air.faixa,selAirSub:AB_SEL.air.sub,selAirUf:AB_SEL.air.uf,airCsv:airCsvSrc,airCsvAt:airCsvAtSrc,dEnc,dFuelVehicles,dFuelRequests,dFuelWithdrawals,dFuelAportes,fuelBalanceTotal,fuelCardBalance,fuelCardBalanceAt,fuelCycleStartDay,fuelCycleEndDay,fuelCycleStartDate,fuelCycleEndDate,monitorAudio:monAudioState||null,users:getUsers(),usersAt,selWeek,selCluster,selMes,selYear,selRepMes,selRepSemana,selRepCluster,selRepCausa,selRepSeg,selAbMop:AB_SEL.ab.mop,selAbFaixa:AB_SEL.ab.faixa,selAbSub:AB_SEL.ab.sub,selAbUf:AB_SEL.ab.uf,selSwapMop,selSwapFaixa,selSwapSub,selSwapUf,selEveMop,selEveFaixa,selEveSub,selEveUf,selEncCluster,selEncAging,selEncCausa,selEncUf,selEncSemana,selEncSeg,selEncOut,redirSelAno,rdeRedirSelAno,selSiCluster,selSiAging,selSiCausa,selSiUf,selSiSemana,selSiSeg,selSiOut,selPrefCluster,selPrefAging,selPrefCausa,selPrefUf,selPrefSemana,selPrefSeg,selPrefOut,fuelRFilter:{...fuelRFilter,q:''},fuelVFilter:{...fuelVFilter,placa:'',condutor:''},activeTab,lastAbAt,lastAbBaseAt,lastEncAt,lastEncBaseAt,lastAbFile,lastEncFile,abLastUpd,fuelBaseAt,fuelBaseAtIso,fuelBaseFile,fuelVeiculosBaseAt,fuelVeiculosBaseAtIso,fuelVeiculosBaseFile,fuelVeiculosCleared,fuelVeiculosClearedAt,ofsTecs:ofsTecTodos(),ofsRows:ofsRowsParaSync(),ofsMeta,rdeState:buildRedeState(),dAtiv,lastAtivAt,lastAtivBaseAt,lastAtivFile,selAtivUf,selAtivCidade,selAtivDep,selAtivStatusAtual,selAtivAging,selAtivSeg,selAtivFc,selAtivSubstatus,selAtivProd,selAtivTec,selAtivCluster,selAtivYear,ativGran,ativPeriod,dPrevent,dPrevTecnicos,lastPreventAt,dPop,lastPopAt,lastPopBaseAt,lastPopFile,amTickets:AM_TICKETS,amTicketsClearedAt,amLastEditAt,SB_STOCK,sbStockAt,FAP_PLACAS,FAP_APORTES,FAP_PLACAS_DEL,FAP_APORTES_DEL,fapCleared,fapClearedAt,fapAt,fapSaldoMes,fapCartao,fapCotaOverrides:{...FAP_COTA_CATEGORIA},fapCotaCondutorOverrides:{...FAP_COTA_CONDUTOR_OVERRIDES},FAP_CONSUMO_CONDUTOR,fapConsumoAt,fapConsumoCleared,fapConsumoClearedAt,FAP_CONSUMO_MC,fapConsumoMcAt,fapConsumoMcCleared,fapConsumoMcClearedAt,FAP_AUDIT,fapAuditAt,FAP_AUDIT_JUST,FAP_SALDO_CICLOS,FAP_HIER,fapHierAt,FAP_HIER_EDIT,fapBaseAlelo,fapBaseAleloAt,b2cSummary:B2C_SUMMARY,b2cSummaryAt,selB2cCluster,selB2cAno,selB2cMes,selB2cSemana,b2cMetaOverrides:b2cMetaOverrides(),selExecAno,selExecMes,selExecSemana,selExecRedeCluster,selExecEncCluster,selExecB2cCluster,execTab,AOF_SYNC_TABLE,AOF_SYNC_FILENAME,AOF_SYNC_AT,AOF_SYNC_CFG,WM_SYNC_RECORDS,WM_SYNC_FILENAME,WM_SYNC_AT,WM_SYNC_CFG,savedAt:new Date().toISOString(),savedBy:currentUser&&currentUser.username||''}}
+function _buildStateBase(){return{version:8,airFilasSync,airRegSync,atrixLastTrigger,atrixTriggerLog,atrixLeituraSync,abBiLink,abPbiAplicadoAt,abPbiTicket,encPbiTicket,encContest,rsBaseSync,rsIndSync,rsDraftsSync,mxSync,ampliSync,wppTunelSync,dAb:serializeAb(),dAbCleared,dAbClearedAt,dAir:serializeAir(),lastAirAt,lastAirBaseAt,lastAirFile,airLastUpd,airErrosQtd,airErrosAt,selAirMop:AB_SEL.air.mop,selAirFaixa:AB_SEL.air.faixa,selAirSub:AB_SEL.air.sub,selAirUf:AB_SEL.air.uf,airCsv:airCsvSrc,airCsvAt:airCsvAtSrc,dEnc,dFuelVehicles,dFuelRequests,dFuelWithdrawals,dFuelAportes,fuelBalanceTotal,fuelCardBalance,fuelCardBalanceAt,fuelCycleStartDay,fuelCycleEndDay,fuelCycleStartDate,fuelCycleEndDate,monitorAudio:monAudioState||null,users:getUsers(),usersAt,selWeek,selCluster,selMes,selYear,selRepMes,selRepSemana,selRepCluster,selRepCausa,selRepSeg,selAbMop:AB_SEL.ab.mop,selAbFaixa:AB_SEL.ab.faixa,selAbSub:AB_SEL.ab.sub,selAbUf:AB_SEL.ab.uf,selSwapMop,selSwapFaixa,selSwapSub,selSwapUf,selEveMop,selEveFaixa,selEveSub,selEveUf,selEncCluster,selEncAging,selEncCausa,selEncUf,selEncSemana,selEncSeg,selEncOut,redirSelAno,rdeRedirSelAno,selSiCluster,selSiAging,selSiCausa,selSiUf,selSiSemana,selSiSeg,selSiOut,selPrefCluster,selPrefAging,selPrefCausa,selPrefUf,selPrefSemana,selPrefSeg,selPrefOut,fuelRFilter:{...fuelRFilter,q:''},fuelVFilter:{...fuelVFilter,placa:'',condutor:''},activeTab,lastAbAt,lastAbBaseAt,lastEncAt,lastEncBaseAt,lastAbFile,lastEncFile,abLastUpd,fuelBaseAt,fuelBaseAtIso,fuelBaseFile,fuelVeiculosBaseAt,fuelVeiculosBaseAtIso,fuelVeiculosBaseFile,fuelVeiculosCleared,fuelVeiculosClearedAt,ofsTecs:ofsTecTodos(),ofsRows:ofsRowsParaSync(),ofsMeta,rdeState:buildRedeState(),dAtiv,lastAtivAt,lastAtivBaseAt,lastAtivFile,selAtivUf,selAtivCidade,selAtivDep,selAtivStatusAtual,selAtivAging,selAtivSeg,selAtivFc,selAtivSubstatus,selAtivProd,selAtivTec,selAtivCluster,selAtivYear,ativGran,ativPeriod,dPrevent,dPrevTecnicos,lastPreventAt,dPop,lastPopAt,lastPopBaseAt,lastPopFile,amTickets:AM_TICKETS,amTicketsClearedAt,amLastEditAt,SB_STOCK,sbStockAt,FAP_PLACAS,FAP_APORTES,FAP_PLACAS_DEL,FAP_APORTES_DEL,fapCleared,fapClearedAt,fapAt,fapSaldoMes,fapCartao,fapCotaOverrides:{...FAP_COTA_CATEGORIA},fapCotaCondutorOverrides:{...FAP_COTA_CONDUTOR_OVERRIDES},FAP_CONSUMO_CONDUTOR,fapConsumoAt,fapConsumoCleared,fapConsumoClearedAt,FAP_CONSUMO_MC,fapConsumoMcAt,fapConsumoMcCleared,fapConsumoMcClearedAt,FAP_AUDIT,fapAuditAt,FAP_AUDIT_JUST,FAP_SALDO_CICLOS,FAP_HIER,fapHierAt,FAP_HIER_EDIT,fapBaseAlelo,fapBaseAleloAt,b2cSummary:B2C_SUMMARY,b2cSummaryAt,selB2cCluster,selB2cAno,selB2cMes,selB2cSemana,b2cMetaOverrides:b2cMetaOverrides(),selExecAno,selExecMes,selExecSemana,selExecRedeCluster,selExecEncCluster,selExecB2cCluster,execTab,AOF_SYNC_TABLE,AOF_SYNC_FILENAME,AOF_SYNC_AT,AOF_SYNC_CFG,WM_SYNC_RECORDS,WM_SYNC_FILENAME,WM_SYNC_AT,WM_SYNC_CFG,savedAt:new Date().toISOString(),savedBy:currentUser&&currentUser.username||''}}
 /* Bases carregadas com a aba "Chamados UF" antes do fix do commit 8214a4a podem ter
    ficado com "cliente" salvo como o texto de auditoria interno da coluna "Origem
    UF/Cidade" (ex.: "Coluna V (ufservico)", "Inferido do Título (Col C)") — esse dado
@@ -20417,7 +20424,7 @@ function applyState(st,label){
 function _applyStateBase(st,label){
   if(!st||typeof st!=='object')return false;
   try{if(st.atrixLastTrigger)_atrixTrigAdopt(st.atrixLastTrigger);_atrixLogAdopt(st.atrixTriggerLog);}catch(_){}
-  try{_abBiAdopt(st.abBiLink);_pbiAdopt(st.abPbiAplicadoAt);_pbiTicketAdopt(st.abPbiTicket);_encTicketAdopt(st.encPbiTicket);}catch(_){}
+  try{_abBiAdopt(st.abBiLink);_pbiAdopt(st.abPbiAplicadoAt);_pbiTicketAdopt(st.abPbiTicket);_encTicketAdopt(st.encPbiTicket);encContAdotar(st.encContest);}catch(_){}
   try{_atrixLeituraAdopt(st.atrixLeituraSync);}catch(_){}
   try{_syncAdotar(st);}catch(e){console.warn('applyState: falha nas bases do Redir/MAX:',e);}
   _lastApplyRenderedTabs = new Set();
@@ -24699,6 +24706,29 @@ function _pbiTicketRender(){
     });
   }catch(_){}
 }
+/* Contestação dos chamados encerrados (2026-12-20): {protocolo:{c,o,at,u}}. Fica fora de dEnc para
+   sobreviver a uma base nova; entre aparelhos vale, chamado a chamado, o registro mais recente. */
+var encContest={};
+function encContAdotar(m){
+  if(!m||typeof m!=='object')return;
+  Object.keys(m).forEach(k=>{const r=m[k];if(r&&typeof r.at==='string'&&(!encContest[k]||r.at>encContest[k].at))encContest[k]={c:!!r.c,o:String(r.o||''),at:r.at,u:String(r.u||'')};});
+}
+function encContPode(){return canEdit()||_hasSrEditRights();}
+function encContSalvar(prot,campo,valor){
+  if(!encContPode())return;
+  const a=encContest[prot]||{c:false,o:''};
+  encContest[prot]={c:a.c,o:a.o,[campo]:valor,at:new Date().toISOString(),u:currentUser&&currentUser.username||''};
+  saveState();
+  const fl=document.getElementById('f-cont-enc');if(campo==='c'&&fl&&fl.value)renderTEnc();else encContContador();
+}
+function encContDigitar(el){
+  clearTimeout(el._t);el._t=setTimeout(()=>encContSalvar(el.dataset.p,'o',el.value.trim()),1200);
+}
+function encContContador(){
+  const el=document.getElementById('cnt-enc');if(!el)return;
+  const esc=encScope(),n=esc.filter(d=>(encContest[d.protocolo]||{}).c).length;
+  el.textContent=gFEnc().length+' de '+esc.length+' chamados'+(n?' · '+n+' contestado'+(n>1?'s':''):'');
+}
 /* "Reparo mais recente" do B2B Encerrados (2026-11-30): mesma regra, presa a lastEncBaseAt */
 let encPbiTicket=null;
 function _encTicketAdopt(t){
@@ -26841,6 +26871,7 @@ function clearEncFilters(){
   selEncCluster=[];selEncAging=[];selEncCausa=[];selEncUf=[];selEncSemana=[];selEncSeg=[];selEncOut=[];
   encChartBucket='';
   const srch=document.getElementById('f-srch-enc');if(srch)srch.value='';
+  const fc=document.getElementById('f-cont-enc');if(fc)fc.value='';
   fillFiltersEnc();
   renderAllEnc();
   saveState();
@@ -26880,6 +26911,8 @@ function gFEnc(){
   if(encChartBucket==='prazo')f=f.filter(d=>d.dentro8h);
   else if(encChartBucket==='inter')f=f.filter(d=>!d.dentro8h&&!d.outlier24h);
   else if(encChartBucket==='outlier')f=f.filter(d=>d.outlier24h);
+  const fc=(document.getElementById('f-cont-enc')||{}).value;
+  if(fc)f=f.filter(d=>{const r=encContest[d.protocolo]||{};return fc==='sim'?!!r.c:fc==='nao'?!r.c:!!r.o;});
   return f.slice().sort((a,b)=>typeof a[scEnc]==='number'?(a[scEnc]-b[scEnc])*sdEnc:String(a[scEnc]).localeCompare(String(b[scEnc]))*sdEnc);
 }
 
@@ -27005,7 +27038,9 @@ function bestClientName(nome,clienteId,numplan){
 }
 function renderTEnc(){
   const f=gFEnc();
-  document.getElementById('cnt-enc').textContent=f.length+' de '+encScope().length+' chamados';
+  encContContador();
+  const ae=document.activeElement,dig=ae&&ae.classList&&ae.classList.contains('enc-obs-in')&&ae.closest('#tb-enc')?{p:ae.dataset.p,v:ae.value,s:ae.selectionStart,e:ae.selectionEnd,mudou:ae.value!==ae.defaultValue}:null;
+  const pode=encContPode();
   const CCLR={'MA CAP':'#007aff','MA INT':'#5ac8fa','PA CAP':'#af52de','PA INT':'#bf5af2','PI CAP':'#ff6b35','PI INT':'#ff9f0a','AM/AP':'#34c759'};
   document.getElementById('tb-enc').innerHTML=f.map(d=>{
     const bc=SLA_BADGE[d.faixa]||'b-blue';
@@ -27018,8 +27053,13 @@ function renderTEnc(){
     const cfTC=d.titulo?titleCasePT(d.titulo)||d.titulo:'—';
     const clrDot=CCLR[d.cluster]||'#8e8e93';
     const clsSpan=`<span style="display:inline-flex;align-items:center;gap:3px"><span style="width:5px;height:5px;border-radius:50%;background:${clrDot};flex-shrink:0"></span>${d.cluster||'—'}</span>`;
-    return`<tr class="enc-flat"><td class="tid enc-nowrap">${eh(d.protocolo)}</td><td class="enc-cli" title="${eh(cliTC)}" style="color:var(--tx)">${eh(cliTC)}</td><td class="enc-cf" title="${eh(cfTC)}" style="color:var(--tx2)">${eh(cfTC)}</td><td class="enc-nowrap" style="color:var(--tx3)">${eh(cidadeUf)}</td><td class="enc-nowrap">${clsSpan}</td><td class="enc-nowrap"><span class="badge ${bc}">${eh(d.faixa)}</span></td><td class="enc-semana enc-nowrap"><span class="badge b-teal">${eh(d.semana||'—')}</span></td><td class="enc-tempo enc-nowrap" style="${sc}">${fh(d.tempoTotal)}</td><td class="enc-nowrap">${d8}&nbsp;${ol}</td><td class="enc-causa" title="${eh(causa)}">${eh(causa||'—')}</td></tr>`;
-  }).join('')||'<tr><td colspan="10" class="nores"><i class="ti ti-search-off"></i>Nenhum resultado</td></tr>';
+    return`<tr class="enc-flat"><td class="tid enc-nowrap">${eh(d.protocolo)}</td><td class="enc-cli" title="${eh(cliTC)}" style="color:var(--tx)">${eh(cliTC)}</td><td class="enc-cf" title="${eh(cfTC)}" style="color:var(--tx2)">${eh(cfTC)}</td><td class="enc-nowrap" style="color:var(--tx3)">${eh(cidadeUf)}</td><td class="enc-nowrap">${clsSpan}</td><td class="enc-nowrap"><span class="badge ${bc}">${eh(d.faixa)}</span></td><td class="enc-semana enc-nowrap"><span class="badge b-teal">${eh(d.semana||'—')}</span></td><td class="enc-tempo enc-nowrap" style="${sc}">${fh(d.tempoTotal)}</td><td class="enc-nowrap">${d8}&nbsp;${ol}</td><td class="enc-causa" title="${eh(causa)}">${eh(causa||'—')}</td>${encContCelulas(d,pode)}</tr>`;
+  }).join('')||'<tr><td colspan="12" class="nores"><i class="ti ti-search-off"></i>Nenhum resultado</td></tr>';
+  if(dig){const n=[...document.querySelectorAll('#tb-enc .enc-obs-in')].find(x=>x.dataset.p===dig.p);if(n){if(dig.mudou)n.value=dig.v;n.focus();n.setSelectionRange(dig.s,dig.e);}}
+}
+function encContCelulas(d,pode){
+  const r=encContest[d.protocolo]||{},p=eh(d.protocolo),q=r.at?'Última alteração: '+new Date(r.at).toLocaleString('pt-BR')+(r.u?' · '+r.u:''):'';
+  return`<td class="enc-cont"><input type="checkbox" data-p="${p}" aria-label="Contestar ${p}" title="${eh(q||'Contestar')}"${r.c?' checked':''}${pode?'':' disabled'} onchange="encContSalvar(this.dataset.p,'c',this.checked)"></td><td><input type="text" class="enc-obs-in" data-p="${p}" aria-label="Observações ${p}" maxlength="500" value="${eh(r.o||'').replace(/"/g,'&quot;')}" title="${eh(r.o||'').replace(/"/g,'&quot;')}" placeholder="${pode?'Motivo da contestação…':''}"${pode?'':' readonly'} oninput="encContDigitar(this)" onchange="encContSalvar(this.dataset.p,'o',this.value.trim())"></td>`;
 }
 /* ── B2B Encerrados: "Exportar base (Excel)" com todas as análises (pedido 2026-11-19) ──
    Um .xlsx com uma aba por análise da tela, todas no MESMO recorte do painel (encScope():
@@ -27048,6 +27088,7 @@ function _encXlTabela(d,chaveFn,rotulo,ordem){
 }
 const ENC_XL_COLS=[['protocolo','Protocolo'],['cliente','Cliente'],['titulo','Cliente Final'],['uf','UF'],['cidade','Cidade'],['mop','MOP'],['cluster','Cluster'],['segmento','Segmento'],['mes','Mês'],['semana','Semana'],['dataAbertura','Data Abertura'],['dataFechamento','Data Fechamento'],['tempoTotal','Tempo total (h)'],['faixa','Faixa SLA'],['dentro8h','Dentro 8h'],['outlier24h','Outlier >12h'],['causaRaiz','Causa raiz (original)']];
 function _encXlBase(rows){
+  rows=rows.map(r=>{const c=encContest[r.protocolo]||{};return{...r,Contestar:c.c?'Sim':'Não','Observações':c.o||''};});
   const conhecidas=new Set(ENC_XL_COLS.map(c=>c[0]));
   const extras=[];
   rows.forEach(r=>Object.keys(r).forEach(k=>{if(conhecidas.has(k)||k.charAt(0)==='_'||extras.includes(k))return;const v=r[k];if(v===null||v===undefined||typeof v!=='object')extras.push(k);}));
@@ -28617,8 +28658,8 @@ function exportCSV(tipo){
     hdr=['ID Ticket','Cliente','MOP/EPS','Cidade','UF','SLA (h)','Faixa SLA','Status SLA','Substatus','Profissional','Observações'];
     data=rows.map(d=>{const ann=abAnnotations[d.id]||{};return[d.id,d.cliente,d.mop,d.cidade,d.uf,d.slaH.toFixed(2),d.faixa,d.statusSla,d.substatus,ann.prof||'',ann.obs||''];});
   }else{
-    hdr=['Protocolo','Cliente','UF','Cluster','Tempo SLA (h)','Faixa SLA','Dentro 8h','Outlier +12h','Causa Raiz','Semana','Segmento'];
-    data=rows.map(d=>[d.protocolo,d.cliente,d.uf,d.cluster,d.tempoTotal.toFixed(2),d.faixa,d.dentro8h?'Sim':'Não',d.outlier24h?'Sim':'Não',fmtCausaRaiz(d.causaRaiz),d.semana,repairPtBR(d.segmento)]);
+    hdr=['Protocolo','Cliente','UF','Cluster','Tempo SLA (h)','Faixa SLA','Dentro 8h','Outlier +12h','Causa Raiz','Semana','Segmento','Contestar','Observações'];
+    data=rows.map(d=>[d.protocolo,d.cliente,d.uf,d.cluster,d.tempoTotal.toFixed(2),d.faixa,d.dentro8h?'Sim':'Não',d.outlier24h?'Sim':'Não',fmtCausaRaiz(d.causaRaiz),d.semana,repairPtBR(d.segmento),(encContest[d.protocolo]||{}).c?'Sim':'Não',(encContest[d.protocolo]||{}).o||'']);
   }
   const csv=[hdr,...data].map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n');
   const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'});
