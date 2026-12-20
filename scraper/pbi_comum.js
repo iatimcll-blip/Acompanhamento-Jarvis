@@ -79,7 +79,7 @@ const MOTIVOS = {
   sem_conta: 'A sessão guardada não reconhece mais a conta — é preciso renovar o secret PBI_SESSION uma vez.',
   falha: 'Não foi possível pedir a aprovação no Microsoft Authenticator.'
 };
-async function resolverLogin(page, { url, botao, status, ctx, stateFile, prazo, log }) {
+async function resolverLogin(page, { url, botao, status, ctx, stateFile, prazo, log, pronto }) {
   const erro = (msg, code) => Object.assign(new Error(msg), { code });
   const fila = minutosNaFila();
   /* pedido parado na fila: quem clicou não está mais olhando — não dispara o código à toa */
@@ -94,7 +94,7 @@ async function resolverLogin(page, { url, botao, status, ctx, stateFile, prazo, 
   await salvarSessao(ctx, stateFile, log);
   await status({ step: 1, stepTxt: 'Autenticado pelo Authenticator — abrindo o relatório' });
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
-  const ok = await aguardarRelatorio(page, prazo);
+  const ok = await aguardarRelatorio(page, prazo, pronto);
   if (ok === 'login') throw erro('A Microsoft pediu autenticação de novo logo depois da aprovação.', 'login_recusado');
   await salvarSessao(ctx, stateFile, log);
   return ok;
@@ -198,10 +198,10 @@ function vigiarRodada(publicarErro, estaRodando, log) {
 /* Espera o relatório (contador Total) ou uma tela de login. Passagem rápida pelo login.microsoftonline.com
    (SSO silencioso) não conta: só vale como login se aparecer uma tela de autenticação ou a página
    ficar >8 s no domínio da Microsoft. */
-async function aguardarRelatorio(page, ms) {
+async function aguardarRelatorio(page, ms, pronto) {
   const fim = Date.now() + ms; let desde = 0;
   while (Date.now() < fim) {
-    if (await page.locator('svg[aria-label^="Total "]').count().catch(() => 0)) return 'ok';
+    if (await page.locator(pronto || 'svg[aria-label^="Total "]').count().catch(() => 0)) return 'ok';
     if (HOST_LOGIN.test(page.url())) {
       if (!desde) desde = Date.now();
       if (Date.now() - desde > 1500 && await page.locator(SEL_FORM + ', #idA_PWD_SwitchToCredPicker, #idSIButton9, #idRichContext_DisplaySign').count().catch(() => 0)) return 'login';

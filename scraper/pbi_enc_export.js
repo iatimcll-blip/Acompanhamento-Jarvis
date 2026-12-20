@@ -1,24 +1,12 @@
 /**
- * Agente do botão "BI ENC" (B2B Encerrados) — pedido do usuário 2026-11-12.
- *
- * Mesmo padrão do botão BI do B2B Abertos (pbi_export.js), mas para a base do B2B Encerrados:
- *   (roteiro do usuário de 2026-11-12 — "análise e baixa da base B2B Encerrado")
- *   1. abre o "Dashboard Geral Encerrados" do relatório "[Reparos] Reparos Encerrados - Giga+ v2_Databricks";
- *   2. no filtro Gerente deixa marcado só "Wellington Marcio" (sem acento);
- *   3. na barra lateral do relatório (GIGA+, CCS, B2B) vai para B2B e confere que o Gerente continua aplicado;
- *      clica na barra "CMO - Reparo" do gráfico "Reparos Encerrados por Departamentos" (ref. 12/11/2026: 7.988);
- *   4. botão direito no Total > Drill-through > Base de Reparos;
- *   5. "..." da tabela > Exportar dados > "Dados com layout atual" > Exportar;
- *   6. confere linhas exportadas = Total filtrado;
- *   7. abre o próprio painel_jarvis.html (sem rede de escrita), carrega o estado sincronizado e roda
- *      procEnc() — exatamente o "Anexar base" do Encerrados — e grava em data/sync-state.json só os
- *      campos da base do Encerrados (dEnc, lastEnc*, encPbiAplicadoAt, savedAt). Todos os aparelhos
- *      adotam a base mais nova (lastEncBaseAt) na próxima sincronização.
- *
- * O export já vem no mesmo layout da base anexada hoje (46 colunas: ticket_id, protocolo, …,
- * gerente, sla_ticket). Nada do arquivo vai para o repositório além do que o painel já guarda.
- * Sessão do Power BI: a mesma do BI do Abertos (secret PBI_SESSION na nuvem ou
- * D:\JarvisRunner\pbi-auth no PC do agente). Nunca digita credenciais.
+ * Agente do botão "BI ENC" (B2B Encerrados). Relatório novo desde 2026-12-20 (roteiro do usuário):
+ * app "Indicadores B2B - Brasil" › Reparos B2B › "[Reparos] B2B v5_AIR".
+ *   1. página "Analítico": ajusta os filtros (Regional MA, PA, PI E AP; Status Concluído; todos os meses;
+ *      demais "Todos"), aba "Encerrados" › exporta "Atividades encerradas" (um por chamado pai);
+ *   2. confere o rodapé "Filtros aplicados" e roda o procEnc() do próprio painel (SLA = tempo_cmo),
+ *      gravando em data/sync-state.json só os campos do Encerrados.
+ * Só entram chamados do AIR (decisão do usuário, 2026-12-20): o histórico do Atrix não tem tempo_cmo.
+ * Sessão do Power BI: a mesma do BI do Abertos. Nunca digita credenciais.
  */
 const { chromium } = require('playwright');
 const https = require('https');
@@ -27,9 +15,9 @@ const fs    = require('fs');
 const os    = require('os');
 const zlib  = require('zlib');
 
-const REPORT_URL = process.env.PBI_ENC_URL || 'https://app.powerbi.com/groups/me/apps/eafd5bdd-0f37-4837-9ab2-2e50f0f5092f/reports/7d0ecb04-b190-4516-93fe-d70b55f89fbc/ReportSectionf401e09b917376b3548a?ctid=7ebaa467-3ace-4a9c-ad91-4e84933a6607&experience=power-bi&clientSideAuth=0'; /* Dashboard Geral Encerrados */
-const GERENTE    = process.env.PBI_ENC_GERENTE || 'Wellington Marcio';
-const BARRAS     = ['CMO - Reparo'];
+const REPORT_URL = process.env.PBI_ENC_URL || 'https://app.powerbi.com/groups/me/apps/eafd5bdd-0f37-4837-9ab2-2e50f0f5092f/reports/3fe74383-86ba-4c38-afc5-c9671b26e662/b87ef47d737d39cf5ff2?ctid=7ebaa467-3ace-4a9c-ad91-4e84933a6607&experience=power-bi&clientSideAuth=0'; /* Analítico */
+const REGIONAL   = process.env.PBI_ENC_REGIONAL || 'MA, PA, PI E AP';
+const PRONTO     = '[aria-label*="Navegação na página"]';
 const AUTH_DIR   = process.env.PBI_AUTH_DIR || 'D:\\JarvisRunner\\pbi-auth';
 const STATE_FILE = path.join(AUTH_DIR, 'state.json');
 const PANEL_FILE = process.env.PBI_PANEL_FILE || path.join(__dirname, '..', 'painel_jarvis.html');
@@ -42,8 +30,7 @@ const pbiComum = require('./pbi_comum');
 const STATUS_FILE = 'data/pbi-enc-status.json';
 const SYNC_FILE   = 'data/sync-state.json';
 const PASSOS = 8;
-/* colunas que o roteiro do usuário espera na tabela exportada */
-const COLS_ESPERADAS = ['ticket_id','protocolo','titulo','UsuarioDesignado','segmento_cliente','numplan','idservico','valorservico','produto','cliente_id','substatus','dep_atual','Canal_Abertura','Tipo_Encerramento','Causa_Raiz','parceiro','ult_OS','os_agrupada','os_concluida_agrupada','ufservico'];
+const COLS_ESPERADAS = ['id_chamado_pai','cliente','data_abertura','data_conclusao','tempo_cmo','cidade','uf','tecnico','reincidente','origem_registro'];
 
 const log = (...a) => console.log(new Date().toLocaleTimeString('pt-BR'), ...a);
 
@@ -122,135 +109,108 @@ async function fecharAvisos(page) {
   }
   return true;
 }
-async function lerTotal(page) {
-  const lbl = await page.locator('svg[aria-label^="Total "]').first().getAttribute('aria-label');
-  const n = parseInt(String(lbl).replace(/[^\d]/g, ''), 10);
-  return isNaN(n) ? null : n;
-}
-async function esperarMudar(page, antes, ms) {
-  const fim = Date.now() + ms;
-  while (Date.now() < fim) { const t = await lerTotal(page); if (t !== null && t !== antes) return t; await page.waitForTimeout(500); }
-  return await lerTotal(page);
-}
-async function esperarTotal(page, alvo, ms) {
-  const fim = Date.now() + ms;
-  while (Date.now() < fim) { if (await lerTotal(page) === alvo) return true; await page.waitForTimeout(500); }
-  return false;
-}
-async function localizarBarra(page, nome) {
-  return page.evaluate(nome => {
-    const t = [...document.querySelectorAll('text.setFocusRing')].find(e => e.querySelector('title') && e.querySelector('title').textContent.trim() === nome);
-    if (!t) return null;
-    const vc = t.closest('visual-container') || document;
-    const ty = t.getBoundingClientRect(); const cy = ty.y + ty.height / 2;
-    let best = null;
-    for (const r of vc.querySelectorAll('rect.bar')) {
-      const b = r.getBoundingClientRect(); if (!b.width || !b.height) continue;
-      const d = Math.abs(b.y + b.height / 2 - cy);
-      if (!best || d < best.d) best = { d, x: b.x + Math.min(b.width / 2, 20), y: b.y + b.height / 2, v: parseInt(r.getAttribute('aria-label'), 10) };
+/* ── filtros (segmentações) ──
+   Cada filtro é um combobox com aria-label = título; a lista é virtualizada (role=option + aria-checked). */
+const filtro = (page, titulo) => page.locator('[role="combobox"][aria-label="' + titulo + '"]:visible').first();
+const textoFiltro = async (page, titulo) => (await filtro(page, titulo).innerText({ timeout: 20000 })).replace(/\s+/g, ' ').trim();
+async function ajustarFiltro(page, titulo, quer) {
+  const cx = filtro(page, titulo);
+  /* às vezes o primeiro clique só fecha a lista anterior: clica até as opções aparecerem */
+  for (let t = 0; t < 3 && !(await page.locator('[role="option"]:visible').count()); t++) { await cx.click(); await page.waitForTimeout(2500); }
+  /* a lista reabre onde parou: volta ao começo */
+  for (let t = 0; t < 6; t++) { await page.locator('[role="option"]:visible').first().evaluate(e => e.scrollIntoView({ block: 'end' }), null, { timeout: 5000 }).catch(() => {}); await page.waitForTimeout(400); }
+  const vistos = new Set();
+  for (let volta = 0; volta < 12; volta++) {
+    const itens = await page.locator('[role="option"]:visible').evaluateAll(els => els.map(e => ({ n: (e.getAttribute('title') || e.innerText || '').trim(), c: e.getAttribute('aria-checked') || e.getAttribute('aria-selected') })));
+    const novos = itens.filter(i => i.n && !/^Selecionar tudo$/i.test(i.n) && !vistos.has(i.n));
+    if (!novos.length) break;
+    for (const i of novos) {
+      vistos.add(i.n);
+      if (quer(i.n) === (i.c === 'true')) continue;
+      await page.locator('[role="option"]:visible').filter({ hasText: new RegExp('^\\s*' + i.n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$') }).first().click({ modifiers: ['Control'] });
+      await page.waitForTimeout(900);
     }
-    return best && best.d < 12 ? best : null;
-  }, nome);
+    /* a lista é virtualizada e a roda do mouse não a rola: leva o último item visível ao topo */
+    await page.locator('[role="option"]:visible').last().evaluate(e => e.scrollIntoView({ block: 'start' })); await page.waitForTimeout(1200);
+  }
+  if (!vistos.size) throw new Error('O filtro "' + titulo + '" abriu sem opções (o relatório mudou?).');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(2500);
+}
+async function prepararFiltros(page, comMes) {
+  if (await textoFiltro(page, 'Regional') !== REGIONAL) await ajustarFiltro(page, 'Regional', n => n === REGIONAL);
+  if (await textoFiltro(page, 'Status') !== 'Concluído') await ajustarFiltro(page, 'Status', n => n === 'Concluído');
+  for (const t of ['Cluster', 'Gerente', 'Departamento', 'Cliente', 'Segmento']) {
+    if (await filtro(page, t).count() && await textoFiltro(page, t) !== 'Todos') {
+      await filtro(page, t).click(); await page.waitForTimeout(2000);
+      await page.locator('[role="option"]:visible').filter({ hasText: /^\s*Selecionar tudo\s*$/ }).first().click();
+      await page.waitForTimeout(1500); await page.keyboard.press('Escape'); await page.waitForTimeout(2000);
+      if (await textoFiltro(page, t) !== 'Todos') throw new Error('Não consegui deixar o filtro "' + t + '" em Todos.');
+    }
+  }
+  /* meses: "Todos" ou todos marcados, menos "(Em branco)" */
+  if (comMes) {
+    const nomeMes = await page.locator('[role="combobox"][aria-label="Mês/Ano"]:visible').count() ? 'Mês/Ano' : 'Mês';
+    if (await textoFiltro(page, nomeMes) !== 'Todos') await ajustarFiltro(page, nomeMes, n => /^[a-zç]{3}\/\d{2}$/i.test(n));
+  }
+  if (await textoFiltro(page, 'Regional') !== REGIONAL || await textoFiltro(page, 'Status') !== 'Concluído') throw new Error('Os filtros Regional/Status não ficaram como o roteiro — parei sem baixar.');
+}
+
+async function abrirAba(page, titulo) {
+  await page.locator('visual-container:has([aria-label*="Navegador - escolha a lista"]) [role="button"]').filter({ hasText: /^\s*Encerrados\s*$/ }).first().click();
+  await page.locator('visual-container').filter({ hasText: titulo }).locator('[role="columnheader"]').first().waitFor({ timeout: 90000 });
+  await page.waitForTimeout(5000);
+}
+async function exportarTabela(page) {
+  const cab = await page.locator('[role="columnheader"]:visible').nth(2).boundingBox();
+  if (!cab) throw new Error('A tabela não apareceu (o relatório mudou?).');
+  await page.mouse.move(cab.x + cab.width / 2, cab.y + cab.height / 2);
+  await page.mouse.move(cab.x + cab.width / 2 + 40, cab.y + cab.height / 2 + 30);
+  await page.waitForTimeout(1500);
+  const mais = page.locator('[aria-label="Mais opções"]:visible, [aria-label="More options"]:visible');
+  if (!(await mais.count())) throw new Error('Botão "Mais opções" da tabela não apareceu (o relatório mudou?).');
+  let alvo = mais.first(), maxX = -1;
+  for (let i = 0; i < await mais.count(); i++) { const bb = await mais.nth(i).boundingBox(); if (bb && bb.x > maxX) { maxX = bb.x; alvo = mais.nth(i); } }
+  await alvo.click();
+  await page.getByText('Exportar dados', { exact: true }).first().click();
+  await page.getByText('Dados com layout atual', { exact: true }).first().click({ timeout: 8000 }).catch(() => {});
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 240000 }),
+    page.getByRole('button', { name: /^Exportar$/ }).last().click()
+  ]);
+  const tmp = path.join(os.tmpdir(), 'pbi_enc_' + Date.now() + '.xlsx');
+  await download.saveAs(tmp);
+  const b64 = fs.readFileSync(tmp).toString('base64');
+  try { fs.unlinkSync(tmp); } catch (_) {}
+  log('Arquivo exportado:', download.suggestedFilename());
+  return b64;
 }
 
 async function exportar(browser) {
   sessao();
-  const ctx = await browser.newContext({ storageState: STATE_FILE, acceptDownloads: true, viewport: { width: 1600, height: 900 }, locale: 'pt-BR' });
+  const ctx = await browser.newContext({ storageState: STATE_FILE, acceptDownloads: true, viewport: { width: 1366, height: 768 }, locale: 'pt-BR' });
   const page = await ctx.newPage();
   try {
-    await status({ step: 1, stepTxt: 'Abrindo o Dashboard Geral Encerrados' });
+    await status({ step: 1, stepTxt: 'Abrindo o relatório B2B v5_AIR' });
     await page.goto(REPORT_URL, { waitUntil: 'commit', timeout: 120000 });
-    let ok = await pbiComum.aguardarRelatorio(page, 150000);
-    /* só conta como expirada se aparecer o FORMULÁRIO de login — a passagem rápida pelo login.microsoftonline.com para renovar a sessão sozinho (SSO silencioso) não é expiração */
-    if (ok === 'login') ok = await pbiComum.resolverLogin(page, { url: REPORT_URL, botao: 'BI ENC', status, ctx, stateFile: STATE_FILE, prazo: 150000, log });
-    if (ok !== 'ok') throw new Error('O relatório não carregou em 2,5 min (contador Total não apareceu).');
+    let ok = await pbiComum.aguardarRelatorio(page, 150000, PRONTO);
+    /* só conta como expirada se aparecer o FORMULÁRIO de login (a passagem do SSO silencioso não é expiração) */
+    if (ok === 'login') ok = await pbiComum.resolverLogin(page, { url: REPORT_URL, botao: 'BI ENC', status, ctx, stateFile: STATE_FILE, prazo: 150000, log, pronto: PRONTO });
+    if (ok !== 'ok') throw new Error('O relatório não carregou em 2,5 min.');
     await pbiComum.salvarSessao(ctx, STATE_FILE, log);
+    await page.locator('[role="columnheader"]').first().waitFor({ timeout: 90000 });
     await page.waitForTimeout(4000);
     await fecharAvisos(page);
-    const totalCcs = await lerTotal(page); /* Total do Dashboard Geral, sem filtros */
-    /* lido antes dos filtros, como aparece no dashboard; se não achar, a rodada segue sem a data */
-    const ticketRecente = await pbiComum.lerTicketRecente(page);
-    log(ticketRecente ? 'Reparo mais recente: ' + ticketRecente : 'aviso: "Reparo mais recente" não encontrado no relatório.');
-    const gerenteTxt = () => page.evaluate(() => { const h = [...document.querySelectorAll('h3')].find(x => x.textContent.trim() === 'Gerente'); return h ? h.closest('visual-container').innerText.replace(/\s+/g, ' ') : null; });
-    const nomePagina = () => page.evaluate(() => { const x = [...document.querySelectorAll('*')].find(el => el.tagName === 'EXPLORATION'); return x ? x.getAttribute('aria-label') || '' : ''; });
 
-    await status({ step: 2, stepTxt: 'Filtrando Gerente = ' + GERENTE, totalCcs });
-    const box = await page.evaluate(() => {
-      const h = [...document.querySelectorAll('h3')].find(x => x.textContent.trim() === 'Gerente');
-      const vc = h && h.closest('visual-container'); const dd = vc && vc.querySelector('[role=combobox]');
-      if (!dd) return null; const r = dd.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-    });
-    if (!box) throw new Error('Filtro "Gerente" não encontrado no Dashboard Geral Encerrados (o relatório mudou?).');
-    await page.mouse.click(box.x, box.y); await page.waitForTimeout(1500);
-    const reG = new RegExp('^\\s*' + GERENTE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$');
-    const item = page.locator('.slicerItemContainer').filter({ hasText: reG }).first();
-    /* a lista do filtro demora a aparecer: espera os itens antes de concluir que o nome não existe */
-    await page.locator('.slicerItemContainer').first().waitFor({ timeout: 20000 }).catch(() => {});
-    await item.waitFor({ timeout: 15000 }).catch(() => {});
-    if (!(await item.count())) throw new Error('Gerente "' + GERENTE + '" não aparece no filtro do relatório — parei sem baixar nada.');
-    await item.click(); await page.waitForTimeout(1000);
-    await page.keyboard.press('Escape'); await page.waitForTimeout(3000);
-    if (!new RegExp(GERENTE, 'i').test(await gerenteTxt() || '')) throw new Error('O filtro Gerente não ficou só com "' + GERENTE + '".');
-
-    /* barra lateral do relatório (GIGA+, CCS, B2B): clica nos atalhos de navegação até a página B2B */
-    await status({ step: 3, stepTxt: 'Indo para a página B2B' });
-    const navs = await page.evaluate(() => [...document.querySelectorAll('visual-container')].map(v => { const r = v.querySelector('[aria-label*="Navegação na página"]'); if (!r) return null; const b = r.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; }).filter(Boolean).sort((a, b) => a.y - b.y));
-    let naB2B = false;
-    for (const n of navs) {
-      await page.mouse.click(n.x, n.y); await page.waitForTimeout(6000);
-      if (/B2B/i.test(await nomePagina())) { naB2B = true; break; }
-      await page.goBack().catch(() => {}); await page.waitForTimeout(5000);
-    }
-    if (!naB2B) throw new Error('Não encontrei a página B2B na barra lateral do relatório (o relatório mudou?).');
-    await page.waitForSelector('svg[aria-label^="Total "]', { timeout: 60000 }); await page.waitForTimeout(3000);
-    if (!new RegExp(GERENTE, 'i').test(await gerenteTxt() || '')) throw new Error('Na página B2B o filtro Gerente não está com "' + GERENTE + '".');
-    const totalGerente = await lerTotal(page);
-    log('Página', await nomePagina(), '| Total B2B (Gerente):', totalGerente);
-
-    await status({ step: 4, stepTxt: 'Selecionando CMO - Reparo', totalGerente });
+    await status({ step: 2, stepTxt: 'Conferindo os filtros (Analítico)' });
+    await prepararFiltros(page, true);
+    await status({ step: 3, stepTxt: 'Abrindo "Atividades encerradas"' });
     await fecharAvisos(page);
-    let soma = 0;
-    for (let i = 0; i < BARRAS.length; i++) {
-      const b = await localizarBarra(page, BARRAS[i]);
-      if (!b) throw new Error(`Barra "${BARRAS[i]}" não encontrada no gráfico de Departamentos (o relatório mudou?).`);
-      soma += b.v || 0;
-      if (i === 0) await page.mouse.click(b.x, b.y);
-      else { await page.keyboard.down('Control'); await page.mouse.click(b.x, b.y); await page.keyboard.up('Control'); }
-      await page.waitForTimeout(1500);
-    }
-    if (!(await esperarTotal(page, soma, 20000))) throw new Error(`Depois da seleção o Total ficou ${await lerTotal(page)} e não ${soma} (valor da barra).`);
-    log('Total filtrado:', soma);
+    await abrirAba(page, 'Atividades encerradas');
+    await status({ step: 4, stepTxt: 'Exportando as atividades encerradas' });
+    const atividades = await exportarTabela(page);
 
-    await status({ step: 5, stepTxt: 'Drill-through › Base de Reparos', totalFiltrado: soma });
-    await fecharAvisos(page);
-    await page.locator('svg[aria-label^="Total "]').first().click({ button: 'right' });
-    await page.getByText('Drill-through', { exact: true }).first().hover();
-    await page.getByText('Base de Reparos', { exact: true }).first().click();
-    await page.waitForSelector('[role="columnheader"]', { timeout: 90000 });
-    await page.waitForTimeout(4000);
-
-    await status({ step: 6, stepTxt: 'Exportando a Base de Reparos (' + soma + ' chamados, layout atual .xlsx)' });
-    const cab = await page.locator('[role="columnheader"]:visible').first().boundingBox();
-    if (!cab) throw new Error('Tabela "Base de Reparos" não apareceu depois do drill-through.');
-    await page.mouse.move(cab.x + cab.width / 2, cab.y + cab.height / 2);
-    await page.mouse.move(cab.x + cab.width / 2 + 40, cab.y + cab.height / 2 + 40);
-    await page.waitForTimeout(800);
-    const mais = page.locator('[aria-label="Mais opções"]:visible, [aria-label="More options"]:visible');
-    if (!(await mais.count())) throw new Error('Botão "Mais opções" da tabela não apareceu (o relatório mudou?).');
-    let alvo = mais.first(), maxX = -1;
-    for (let i = 0; i < await mais.count(); i++) { const bb = await mais.nth(i).boundingBox(); if (bb && bb.x > maxX) { maxX = bb.x; alvo = mais.nth(i); } }
-    await alvo.click();
-    await page.getByText('Exportar dados', { exact: true }).first().click();
-    await page.getByText('Dados com layout atual', { exact: true }).first().click().catch(() => {});
-    const [download] = await Promise.all([
-      page.waitForEvent('download', { timeout: 240000 }),
-      page.getByRole('button', { name: /^Exportar$/ }).last().click()
-    ]);
-    const tmp = path.join(os.tmpdir(), 'pbi_enc_' + Date.now() + '.xlsx');
-    await download.saveAs(tmp);
-    log('Arquivo exportado:', download.suggestedFilename(), '→', tmp);
     await pbiComum.salvarSessao(ctx, STATE_FILE, log);
-    return { tmp, totalCcs, totalGerente, totalFiltrado: soma, ticketRecente, nomeArquivo: download.suggestedFilename() };
+    return { atividades };
   } catch (e) {
     try { await page.screenshot({ path: path.join(AUTH_DIR, 'erro_enc.png') }); } catch (_) {}
     throw e;
@@ -267,7 +227,7 @@ async function lerSyncState() {
   const st = raw && raw.z === 1 ? JSON.parse(zlib.gunzipSync(Buffer.from(raw.d, 'base64')).toString('utf8')) : raw;
   return { sha: r.sha, st };
 }
-async function montarBaseEnc(browser, estado, xlsxB64, nomeArquivo) {
+async function montarBaseEnc(browser, estado, ex, nomeArquivo) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await page.route(/^https?:/, r => /raw\.githubusercontent\.com/.test(r.request().url()) ? r.continue() : r.abort());
@@ -275,42 +235,55 @@ async function montarBaseEnc(browser, estado, xlsxB64, nomeArquivo) {
     await page.goto('file:///' + path.resolve(PANEL_FILE).split(path.sep).join('/'), { waitUntil: 'load', timeout: 90000 });
     await page.waitForFunction(() => typeof XLSX !== 'undefined' && typeof procEnc === 'function' && typeof applyState === 'function', null, { timeout: 60000 });
     await page.waitForTimeout(1500);
-    /* 2026-11-28: estado e resultado vão como TEXTO (como objeto, a conversão trava — ver pbi_export.js) */
-    return JSON.parse(await pbiComum.comPrazo(page.evaluate(({ estadoJson, xlsxB64, nomeArquivo, colsEsperadas }) => {
+    /* estado e resultado vão como TEXTO (como objeto, a conversão trava — ver pbi_export.js) */
+    return JSON.parse(await pbiComum.comPrazo(page.evaluate(({ estadoJson, atividades, nomeArquivo, cols }) => {
       window.saveState = () => {}; window.saveGhState = async () => false; window._ghToast = () => {}; window.autoSyncAfterBaseUpload = () => {};
       applyState(JSON.parse(estadoJson), 'agente BI ENC');
-      const bin = Uint8Array.from(atob(xlsxB64), c => c.charCodeAt(0));
-      const wb = XLSX.read(bin, { type: 'array' });
-      const sn = wb.SheetNames.find(n => n.toUpperCase().includes('BASE')) || wb.SheetNames[0];
-      const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { defval: '' });
-      const linhas = rows.filter(r => (r['ticket_id'] || r['protocolo']) && !encLinhaRodape(r['protocolo'] || r['ticket_id'])).length;
-      const cab = (XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1 })[0] || []).map(String);
-      const faltam = colsEsperadas.filter(c => !cab.includes(c));
+      const wb = XLSX.read(Uint8Array.from(atob(atividades), c => c.charCodeAt(0)), { type: 'array' });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const cab = (XLSX.utils.sheet_to_json(ws, { header: 1 })[0] || []).map(String);
+      const faltam = cols.filter(c => !cab.includes(c));
       if (faltam.length) return JSON.stringify({ faltam });
+      const todas = XLSX.utils.sheet_to_json(ws, { defval: '' });
+      /* o export termina com as linhas "Total" e "Filtros aplicados:" */
+      const filtros = String((todas.find(r => /^Filtros aplicados/i.test(String(r.id_chamado_pai))) || {}).id_chamado_pai || '');
+      const rows = todas.filter(r => /^-?\d+$/.test(String(r.id_chamado_pai).trim()) && !/atrix/i.test(r.origem_registro));
       procEnc(rows, nomeArquivo);
       const b = buildState();
-      return JSON.stringify({ dEnc: b.dEnc, lastEncAt: b.lastEncAt, lastEncBaseAt: b.lastEncBaseAt, lastEncFile: b.lastEncFile, n: dEnc.length, linhas,
-        meses: [...new Set(dEnc.map(d => d.mes).filter(Boolean))].sort() });
-    }, { estadoJson: JSON.stringify(estado), xlsxB64, nomeArquivo, colsEsperadas: COLS_ESPERADAS }), 6 * 60000, 'montar a base no painel'));
+      const ult = dEnc.map(d => d.fechadoEm).filter(Boolean).sort().pop() || '';
+      return JSON.stringify({ dEnc: b.dEnc, lastEncAt: b.lastEncAt, lastEncBaseAt: b.lastEncBaseAt, lastEncFile: b.lastEncFile, n: dEnc.length, linhas: rows.length,
+        semTempo: rows.filter(r => r.tempo_cmo === '').length, filtros, ult, meses: [...new Set(dEnc.map(d => d.mes).filter(Boolean))].sort() });
+    }, { estadoJson: JSON.stringify(estado), atividades: ex.atividades, nomeArquivo, cols: COLS_ESPERADAS }), 6 * 60000, 'montar a base no painel'));
   } finally { await ctx.close(); }
 }
-async function aplicarNoSync(browser, xlsxB64, fileAt, totalFiltrado, ticketRecente) {
+/* rodapé "Filtros aplicados:" do export: só podem existir Situação, Status, Regional e Mês/Ano */
+function conferirFiltros(txt) {
+  const l = String(txt).split('\n').slice(1).map(x => x.trim()).filter(Boolean);
+  if (!l.includes('Status é Concluído')) return 'Status';
+  if (!l.includes('Regional é ' + REGIONAL)) return 'Regional';
+  const outro = l.find(x => !/^(Situação|Status|Regional|Mês|Mês\/Ano) /.test(x));
+  return outro ? outro.slice(0, 60) : '';
+}
+async function aplicarNoSync(browser, ex, fileAt) {
   const d = new Date(fileAt);
   const nome = 'Power BI (botão BI ENC) ' + d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) + ' ' + d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
   const ini = await lerSyncState();
   if (ini.st.lastEncBaseAt && ini.st.lastEncBaseAt > fileAt) throw new Error('Uma base do B2B Encerrados mais nova foi anexada durante a rodada — mantida, nada foi alterado.');
-  const base = await montarBaseEnc(browser, ini.st, xlsxB64, nome);
-  if (base.faltam) throw new Error('A tabela exportada não tem as colunas esperadas: ' + base.faltam.join(', ') + ' — nada foi alterado.');
-  log('Painel montou', base.n, 'chamados de', base.linhas, 'linhas do export; meses', base.meses[0], 'a', base.meses[base.meses.length - 1]);
-  if (base.linhas !== totalFiltrado) throw new Error(`O arquivo exportado tem ${base.linhas} chamados, mas o Total filtrado era ${totalFiltrado} — nada foi alterado.`);
+  const base = await montarBaseEnc(browser, ini.st, ex, nome);
+  if (base.faltam) throw new Error('As tabelas exportadas não têm as colunas esperadas: ' + base.faltam.join(', ') + ' — nada foi alterado.');
+  log('Painel montou', base.n, 'chamados de', base.linhas, 'linhas | sem tempo CMO', base.semTempo, '| meses', base.meses[0], 'a', base.meses[base.meses.length - 1]);
+  const errado = conferirFiltros(base.filtros);
+  if (errado) throw new Error('O export saiu com filtros diferentes do roteiro (' + errado + ') — nada foi alterado.');
   if (!Array.isArray(base.dEnc) || !base.dEnc.length) throw new Error('O painel não gerou nenhum chamado a partir do export — nada foi alterado.');
+  if (base.n + base.semTempo < base.linhas) throw new Error(`O painel montou ${base.n} de ${base.linhas} chamados (${base.semTempo} sem tempo CMO) — nada foi alterado.`);
+  const ticket = base.ult ? base.ult.split('-').reverse().join('/') : '';
   for (let t = 1; t <= 4; t++) {
     const { sha, st } = await lerSyncState(); /* relê sempre antes de gravar: só os campos do Encerrados mudam */
     if (st.lastEncBaseAt && st.lastEncBaseAt > base.lastEncBaseAt) throw new Error('Uma base do B2B Encerrados mais nova foi anexada durante a rodada — mantida, nada foi alterado.');
     Object.assign(st, { dEnc: base.dEnc, lastEncAt: base.lastEncAt, lastEncBaseAt: base.lastEncBaseAt, lastEncFile: base.lastEncFile,
       encPbiAplicadoAt: fileAt, savedAt: new Date().toISOString(),
       /* presa à base: o painel só mostra enquanto esta for a base carregada */
-      encPbiTicket: ticketRecente ? { v: ticketRecente, base: base.lastEncBaseAt } : null });
+      encPbiTicket: ticket ? { v: ticket, base: base.lastEncBaseAt } : null });
     const conteudo = Buffer.from(JSON.stringify({ z: 1, d: zlib.gzipSync(Buffer.from(JSON.stringify(st), 'utf8')).toString('base64') }), 'utf8');
     if (DRY_RUN) { if (OUT_SYNC) fs.writeFileSync(OUT_SYNC, conteudo); log('(teste) sync-state montado:', base.n, 'chamados,', conteudo.length, 'bytes'); return base; }
     try {
@@ -333,15 +306,13 @@ async function rodada() {
   try {
     const ex = await exportar(browser);
     await status({ step: 7, stepTxt: 'Conferindo o export e montando a base no painel' });
-    const b64 = fs.readFileSync(ex.tmp).toString('base64');
-    try { fs.unlinkSync(ex.tmp); } catch (_) {}
     const fileAt = new Date().toISOString();
     await status({ step: 8, stepTxt: 'Sincronizando a base para todos os aparelhos' });
-    const base = await aplicarNoSync(browser, b64, fileAt, ex.totalFiltrado, ex.ticketRecente);
+    const base = await aplicarNoSync(browser, ex, fileAt);
     await status({
       state: 'online', step: 9, stepTxt: 'Concluído', lastRunCompletedAt: new Date().toISOString(), lastRunConclusion: 'success',
-      totalCcs: ex.totalCcs, totalGerente: ex.totalGerente, totalFiltrado: ex.totalFiltrado, linhasExportadas: base.linhas, chamadosPainel: base.n,
-      mesDe: base.meses[0] || '', mesAte: base.meses[base.meses.length - 1] || '', arquivoExportado: ex.nomeArquivo, fileAt, aplicadoNoSync: !DRY_RUN, ticketRecente: ex.ticketRecente || ''
+      totalFiltrado: base.linhas, linhasExportadas: base.linhas, chamadosPainel: base.n,
+      mesDe: base.meses[0] || '', mesAte: base.meses[base.meses.length - 1] || '', arquivoExportado: 'Atividades encerradas', fileAt, aplicadoNoSync: !DRY_RUN, ticketRecente: base.ult ? base.ult.split('-').reverse().join('/') : ''
     });
     log('Concluído.');
   } catch (e) {
@@ -366,4 +337,4 @@ async function rodada() {
 }
 
 if (require.main === module) rodada();
-module.exports = { aplicarNoSync };
+module.exports = { aplicarNoSync, ajustarFiltro, prepararFiltros, conferirFiltros };
