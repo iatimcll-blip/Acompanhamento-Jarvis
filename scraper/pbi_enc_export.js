@@ -6,8 +6,8 @@
  *      tempo_cmo, mas só do AIR);
  *   2. página "Analítico: chamados", aba "Encerrados" › exporta "Chamados encerrados" (ano inteiro, um por
  *      chamado, com o histórico do Atrix);
- *   3. junta as duas pelo chamado pai e roda o procEnc() do próprio painel: tempo_cmo no AIR e tempo_reparo
- *      no histórico do Atrix (que não tem tempo_cmo), gravando em data/sync-state.json só o Encerrados.
+ *   3. junta as duas pelo chamado pai e roda o procEnc() do próprio painel: tempo_cmo, ou tempo_total quando
+ *      o chamado não tem tempo_cmo, gravando em data/sync-state.json só o Encerrados.
  * Todos os meses do ano (pedido do usuário, 2026-12-20).
  * Sessão do Power BI: a mesma do BI do Abertos. Nunca digita credenciais.
  */
@@ -34,7 +34,7 @@ const STATUS_FILE = 'data/pbi-enc-status.json';
 const SYNC_FILE   = 'data/sync-state.json';
 const PASSOS = 8;
 const COLS_ATIVIDADES = ['id_chamado_pai','data_conclusao','tempo_cmo','origem_registro'];
-const COLS_CHAMADOS = ['id_chamado','id_chamado_pai','cliente','data_abertura','data_conclusao','tempo_reparo','cidade','uf','tecnico','reincidente','origem_registro'];
+const COLS_CHAMADOS = ['id_chamado','id_chamado_pai','cliente','data_abertura','data_conclusao','tempo_total','cidade','uf','tecnico','reincidente','origem_registro'];
 
 const log = (...a) => console.log(new Date().toLocaleTimeString('pt-BR'), ...a);
 
@@ -164,6 +164,15 @@ async function cartao(page, prefixo) {
   const n = parseInt(String(l).slice(prefixo.length).replace(/[^\d]/g, ''), 10);
   return isNaN(n) ? null : n;
 }
+async function lerAtualizadoEm(page) {
+  const re = 'Atualizado em[\\s:]*(\\d{2}/\\d{2}/\\d{4}(?:\\s+\\d{2}:\\d{2})?)';
+  const h = await page.waitForFunction(re => {
+    const t = [document.body.innerText, ...[...document.querySelectorAll('[aria-label*="Atualizado em"]')].map(e => e.getAttribute('aria-label') + ' ' + e.textContent)].join('\n');
+    const m = t.match(new RegExp(re, 'i'));
+    return m ? m[1].replace(/\s+/g, ' ') : null;
+  }, re, { timeout: 20000 }).catch(() => null);
+  return h ? h.jsonValue() : '';
+}
 async function abrirAba(page, titulo) {
   await page.locator('visual-container:has([aria-label*="Navegador - escolha a lista"]) [role="button"]').filter({ hasText: /^\s*Encerrados\s*$/ }).first().click();
   await page.locator('visual-container').filter({ hasText: titulo }).locator('[role="columnheader"]').first().waitFor({ timeout: 90000 });
@@ -210,6 +219,9 @@ async function exportar(browser) {
     await page.waitForTimeout(4000);
     await fecharAvisos(page);
 
+    /* "Atualizado em" do canto inferior esquerdo do relatório: vai para o "Reparo mais recente" do painel */
+    const biAtualizado = await lerAtualizadoEm(page);
+    log('BI atualizado em:', biAtualizado || '(não encontrado)');
     await status({ step: 2, stepTxt: 'Conferindo os filtros (Analítico)' });
     await prepararFiltros(page, true);
     await status({ step: 3, stepTxt: 'Abrindo "Atividades encerradas"' });
@@ -229,7 +241,7 @@ async function exportar(browser) {
     await status({ step: 6, stepTxt: 'Exportando os chamados do ano (' + totalCartao + ')', totalFiltrado: totalCartao });
     const chamados = await exportarTabela(page);
     await pbiComum.salvarSessao(ctx, STATE_FILE, log);
-    return { atividades, chamados, totalCartao };
+    return { atividades, chamados, totalCartao, biAtualizado };
   } catch (e) {
     try { await page.screenshot({ path: path.join(AUTH_DIR, 'erro_enc.png') }); } catch (_) {}
     throw e;
@@ -308,14 +320,14 @@ async function aplicarNoSync(browser, ex, fileAt) {
   if (base.linhas !== ex.totalCartao) throw new Error(`O arquivo exportado tem ${base.linhas} chamados, mas o cartão do relatório mostra ${ex.totalCartao} — nada foi alterado.`);
   if (base.airSemAtividade > base.air * 0.02) throw new Error(`${base.airSemAtividade} chamados do AIR ficaram sem o tempo CMO (confira os filtros do relatório) — nada foi alterado.`);
   if (!Array.isArray(base.dEnc) || !base.dEnc.length) throw new Error('O painel não gerou nenhum chamado a partir do export — nada foi alterado.');
-  const ticket = base.ult ? base.ult.split('-').reverse().join('/') : '';
+  const ticket = ex.biAtualizado || '';
   for (let t = 1; t <= 4; t++) {
     const { sha, st } = await lerSyncState(); /* relê sempre antes de gravar: só os campos do Encerrados mudam */
     if (st.lastEncBaseAt && st.lastEncBaseAt > base.lastEncBaseAt) throw new Error('Uma base do B2B Encerrados mais nova foi anexada durante a rodada — mantida, nada foi alterado.');
     Object.assign(st, { dEnc: base.dEnc, lastEncAt: base.lastEncAt, lastEncBaseAt: base.lastEncBaseAt, lastEncFile: base.lastEncFile,
       encPbiAplicadoAt: fileAt, savedAt: new Date().toISOString(),
       /* presa à base: o painel só mostra enquanto esta for a base carregada */
-      encPbiTicket: ticket ? { v: ticket, base: base.lastEncBaseAt } : null });
+      encPbiTicket: { v: ticket, base: base.lastEncBaseAt, at: fileAt } });
     const conteudo = Buffer.from(JSON.stringify({ z: 1, d: zlib.gzipSync(Buffer.from(JSON.stringify(st), 'utf8')).toString('base64') }), 'utf8');
     if (DRY_RUN) { if (OUT_SYNC) fs.writeFileSync(OUT_SYNC, conteudo); log('(teste) sync-state montado:', base.n, 'chamados,', conteudo.length, 'bytes'); return base; }
     try {
@@ -344,7 +356,7 @@ async function rodada() {
     await status({
       state: 'online', step: 9, stepTxt: 'Concluído', lastRunCompletedAt: new Date().toISOString(), lastRunConclusion: 'success',
       totalFiltrado: base.pais, linhasExportadas: base.linhas, chamadosPainel: base.n,
-      mesDe: base.meses[0] || '', mesAte: base.meses[base.meses.length - 1] || '', arquivoExportado: 'Atividades + Chamados encerrados', fileAt, aplicadoNoSync: !DRY_RUN, ticketRecente: base.ult ? base.ult.split('-').reverse().join('/') : ''
+      mesDe: base.meses[0] || '', mesAte: base.meses[base.meses.length - 1] || '', arquivoExportado: 'Atividades + Chamados encerrados', fileAt, aplicadoNoSync: !DRY_RUN, ticketRecente: ex.biAtualizado || ''
     });
     log('Concluído.');
   } catch (e) {
