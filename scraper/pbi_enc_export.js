@@ -8,7 +8,9 @@
  *      chamado, com o histórico do Atrix);
  *   3. junta as duas pelo chamado pai e roda o procEnc() do próprio painel: tempo_cmo, ou tempo_total quando
  *      o chamado não tem tempo_cmo, gravando em data/sync-state.json só o Encerrados.
- * Todos os meses do ano (pedido do usuário, 2026-12-20).
+ * Todos os meses do ano (pedido do usuário, 2026-12-20). De jan a nov/2026 o tempo do histórico Atrix vem de
+ * data/enc-historico-tempo.json (protocolo → horas, copiado da base do relatório anterior salva em 04/12):
+ * o relatório novo só tem o tempo total nesses meses (escolha do usuário, 2026-12-20).
  * Sessão do Power BI: a mesma do BI do Abertos. Nunca digita credenciais.
  */
 const { chromium } = require('playwright');
@@ -30,6 +32,7 @@ const GH_TOKEN   = process.env.GITHUB_TOKEN  || '';
 const GH_REPO    = process.env.GITHUB_REPO   || 'iatimcll-blip/Acompanhamento-Jarvis';
 const GH_BRANCH  = process.env.GITHUB_BRANCH || 'main';
 const pbiComum = require('./pbi_comum');
+const HIST_FILE  = path.join(__dirname, '..', 'data', 'enc-historico-tempo.json');
 const STATUS_FILE = 'data/pbi-enc-status.json';
 const SYNC_FILE   = 'data/sync-state.json';
 const PASSOS = 8;
@@ -267,7 +270,7 @@ async function montarBaseEnc(browser, estado, ex, nomeArquivo) {
     await page.waitForFunction(() => typeof XLSX !== 'undefined' && typeof procEnc === 'function' && typeof applyState === 'function', null, { timeout: 60000 });
     await page.waitForTimeout(1500);
     /* estado e resultado vão como TEXTO (como objeto, a conversão trava — ver pbi_export.js) */
-    return JSON.parse(await pbiComum.comPrazo(page.evaluate(({ estadoJson, atividades, chamados, nomeArquivo, colsA, colsC }) => {
+    return JSON.parse(await pbiComum.comPrazo(page.evaluate(({ estadoJson, atividades, chamados, nomeArquivo, colsA, colsC, hist }) => {
       window.saveState = () => {}; window.saveGhState = async () => false; window._ghToast = () => {}; window.autoSyncAfterBaseUpload = () => {};
       applyState(JSON.parse(estadoJson), 'agente BI ENC');
       const ler = b64 => {
@@ -290,12 +293,21 @@ async function montarBaseEnc(browser, estado, ex, nomeArquivo) {
       const air = new Set(), pais = new Set();
       rows.forEach(r => { const p = paiDe(r); pais.add(p); r.tempo_cmo = cmo.has(p) ? cmo.get(p) : ''; if (!atrix(r)) air.add(p); });
       const airSemAtividade = [...air].filter(p => !cmo.has(p)).length;
+      /* jan–nov/2026 sem tempo_cmo: tempo da base antiga, pelo protocolo do Atrix */
+      const antes = r => { const d = encXlData(r.data_conclusao), x = d && parseOpeningDate(d); return !!x && encIso(x) < '2026-12-01'; };
+      let doHistorico = 0, semHistorico = 0;
+      rows.forEach(r => {
+        if (r.tempo_cmo !== '' || !antes(r)) return;
+        const t = hist[String(r.ticket_atrix || '').trim()];
+        if (t === undefined) { semHistorico++; return; }
+        r.tempo_cmo = t; doHistorico++;
+      });
       procEnc(rows, nomeArquivo);
       const b = buildState();
       const ult = dEnc.map(d => d.fechadoEm).filter(Boolean).sort().pop() || '';
       return JSON.stringify({ dEnc: b.dEnc, lastEncAt: b.lastEncAt, lastEncBaseAt: b.lastEncBaseAt, lastEncFile: b.lastEncFile, n: dEnc.length, linhas: rows.length,
-        pais: pais.size, air: air.size, airSemAtividade, filtrosA: A.filtros, filtrosC: C.filtros, ult, meses: [...new Set(dEnc.map(d => d.mes).filter(Boolean))].sort() });
-    }, { estadoJson: JSON.stringify(estado), atividades: ex.atividades, chamados: ex.chamados, nomeArquivo, colsA: COLS_ATIVIDADES, colsC: COLS_CHAMADOS }), 6 * 60000, 'montar a base no painel'));
+        pais: pais.size, air: air.size, airSemAtividade, doHistorico, semHistorico, filtrosA: A.filtros, filtrosC: C.filtros, ult, meses: [...new Set(dEnc.map(d => d.mes).filter(Boolean))].sort() });
+    }, { estadoJson: JSON.stringify(estado), atividades: ex.atividades, chamados: ex.chamados, nomeArquivo, colsA: COLS_ATIVIDADES, colsC: COLS_CHAMADOS, hist: JSON.parse(fs.readFileSync(HIST_FILE, 'utf8')) }), 6 * 60000, 'montar a base no painel'));
   } finally { await ctx.close(); }
 }
 /* rodapé "Filtros aplicados:" do export: só podem existir Situação, Status, Regional e Mês/Ano */
@@ -314,6 +326,8 @@ async function aplicarNoSync(browser, ex, fileAt) {
   const base = await montarBaseEnc(browser, ini.st, ex, nome);
   if (base.faltam) throw new Error('As tabelas exportadas não têm as colunas esperadas: ' + base.faltam.join(', ') + ' — nada foi alterado.');
   log('Painel montou', base.n, 'chamados pai de', base.pais, '| linhas', base.linhas, '| AIR', base.air, 'sem atividade', base.airSemAtividade, '| meses', base.meses.join(' '));
+  log('Tempo de jan–nov pelo histórico:', base.doHistorico, 'linhas | sem histórico (tempo total):', base.semHistorico);
+  if (base.doHistorico < (base.doHistorico + base.semHistorico) * 0.9) throw new Error('O histórico de jan–nov não casou com os chamados (' + base.doHistorico + ' de ' + (base.doHistorico + base.semHistorico) + ') — nada foi alterado.');
   log('Filtros dos exports:', JSON.stringify([base.filtrosA, base.filtrosC]));
   const errado = conferirFiltros(base.filtrosA) || conferirFiltros(base.filtrosC);
   if (errado) throw new Error('O export saiu com filtros diferentes do roteiro (' + errado + ') — nada foi alterado.');
