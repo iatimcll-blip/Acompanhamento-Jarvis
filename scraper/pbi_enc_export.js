@@ -1,16 +1,11 @@
 /**
- * Agente do botão "BI ENC" (B2B Encerrados). Relatório novo desde 2026-12-20 (roteiro do usuário):
- * app "Indicadores B2B - Brasil" › Reparos B2B › "[Reparos] B2B v5_AIR".
- *   1. página "Analítico": ajusta os filtros (Regional MA, PA, PI E AP; Status Concluído; todos os meses;
- *      demais "Todos"), aba "Encerrados" › exporta "Atividades encerradas" (um por chamado pai; tem o
- *      tempo_cmo, mas só do AIR);
- *   2. página "Analítico: chamados", aba "Encerrados" › exporta "Chamados encerrados" (ano inteiro, um por
- *      chamado, com o histórico do Atrix);
- *   3. junta as duas pelo chamado pai e roda o procEnc() do próprio painel: tempo_cmo, ou tempo_total quando
- *      o chamado não tem tempo_cmo, gravando em data/sync-state.json só o Encerrados.
- * Todos os meses do ano (pedido do usuário, 2026-12-20). De jan a nov/2026 o tempo do histórico Atrix vem de
- * data/enc-historico-tempo.json (protocolo → horas, copiado da base do relatório anterior salva em 04/12):
- * o relatório novo só tem o tempo total nesses meses (escolha do usuário, 2026-12-20).
+ * Agente do botão "BI ENC" (B2B Encerrados). Relatório "[Reparos] B2B v5_AIR" (app "Indicadores B2B - Brasil" ›
+ * Reparos B2B), roteiro do usuário; desde 2026-12-21 a base é a da página "Analítico: chamados" (modelo da pasta
+ * "nova base enc", 91 colunas):
+ *   1. abre "Analítico: chamados" e ajusta os filtros (Regional MA, PA, PI E AP; Status Concluído; todos os meses;
+ *      demais "Todos"), aba "Encerrados" › exporta a tabela "Chamados encerrados" (Dados com layout atual);
+ *   2. confere o rodapé "Filtros aplicados" e o total do cartão, roda o procEnc() do próprio painel (SLA =
+ *      tempo_reparo, col. S) e grava em data/sync-state.json só os campos do Encerrados.
  * Sessão do Power BI: a mesma do BI do Abertos. Nunca digita credenciais.
  */
 const { chromium } = require('playwright');
@@ -32,12 +27,10 @@ const GH_TOKEN   = process.env.GITHUB_TOKEN  || '';
 const GH_REPO    = process.env.GITHUB_REPO   || 'iatimcll-blip/Acompanhamento-Jarvis';
 const GH_BRANCH  = process.env.GITHUB_BRANCH || 'main';
 const pbiComum = require('./pbi_comum');
-const HIST_FILE  = path.join(__dirname, '..', 'data', 'enc-historico-tempo.json');
 const STATUS_FILE = 'data/pbi-enc-status.json';
 const SYNC_FILE   = 'data/sync-state.json';
 const PASSOS = 8;
-const COLS_ATIVIDADES = ['id_chamado_pai','data_conclusao','tempo_cmo','origem_registro'];
-const COLS_CHAMADOS = ['id_chamado','id_chamado_pai','cliente','data_abertura','data_conclusao','tempo_total','cidade','uf','tecnico','reincidente','origem_registro'];
+const COLS_CHAMADOS = ['id_chamado','id_chamado_pai','cliente','data_abertura','data_conclusao','aging_total','tempo_reparo','cidade','uf','motivo_conclusao','reincidente','chamados_anteriores_30d','passagem','ticket_atrix','origem_registro'];
 
 const log = (...a) => console.log(new Date().toLocaleTimeString('pt-BR'), ...a);
 
@@ -265,26 +258,20 @@ async function exportar(browser) {
     /* "Atualizado em" do canto inferior esquerdo do relatório: vai para o "Reparo mais recente" do painel */
     const biAtualizado = await lerAtualizadoEm(page);
     log('BI atualizado em:', biAtualizado || '(não encontrado)');
-    await status({ step: 2, stepTxt: 'Conferindo os filtros (Analítico)' });
-    await prepararFiltros(page, true);
-    await status({ step: 3, stepTxt: 'Abrindo "Atividades encerradas"' });
-    await fecharAvisos(page);
-    await abrirAba(page, 'Atividades encerradas');
-    await status({ step: 4, stepTxt: 'Exportando as atividades encerradas' });
-    const atividades = await exportarTabela(page);
-
-    await status({ step: 5, stepTxt: 'Abrindo "Analítico: chamados"' });
+    await status({ step: 2, stepTxt: 'Abrindo "Analítico: chamados"' });
     await page.locator('[aria-label*="Ir para Analítico: chamados"]').first().click();
     await page.locator('[aria-label*="Cartão - Chamados encerrados"]').first().waitFor({ timeout: 90000 });
     await page.waitForTimeout(4000);
     await fecharAvisos(page);
+    await status({ step: 3, stepTxt: 'Conferindo os filtros (Analítico: chamados)' });
     await prepararFiltros(page, true);
+    await status({ step: 4, stepTxt: 'Abrindo "Chamados encerrados"' });
     await abrirAba(page, 'Chamados encerrados');
     const totalCartao = await cartao(page, 'Chamados Listados Encerrados');
-    await status({ step: 6, stepTxt: 'Exportando os chamados do ano (' + totalCartao + ')', totalFiltrado: totalCartao });
+    await status({ step: 5, stepTxt: 'Exportando os chamados do ano (' + totalCartao + ')', totalFiltrado: totalCartao });
     const chamados = await exportarTabela(page);
     await pbiComum.salvarSessao(ctx, STATE_FILE, log);
-    return { atividades, chamados, totalCartao, biAtualizado };
+    return { chamados, totalCartao, biAtualizado };
   } catch (e) {
     try { await page.screenshot({ path: path.join(AUTH_DIR, 'erro_enc.png') }); } catch (_) {}
     throw e;
@@ -310,44 +297,26 @@ async function montarBaseEnc(browser, estado, ex, nomeArquivo) {
     await page.waitForFunction(() => typeof XLSX !== 'undefined' && typeof procEnc === 'function' && typeof applyState === 'function', null, { timeout: 60000 });
     await page.waitForTimeout(1500);
     /* estado e resultado vão como TEXTO (como objeto, a conversão trava — ver pbi_export.js) */
-    return JSON.parse(await pbiComum.comPrazo(page.evaluate(({ estadoJson, atividades, chamados, nomeArquivo, colsA, colsC, hist }) => {
+    return JSON.parse(await pbiComum.comPrazo(page.evaluate(({ estadoJson, chamados, nomeArquivo, colsC }) => {
       window.saveState = () => {}; window.saveGhState = async () => false; window._ghToast = () => {}; window.autoSyncAfterBaseUpload = () => {};
       applyState(JSON.parse(estadoJson), 'agente BI ENC');
-      const ler = b64 => {
-        const wb = XLSX.read(Uint8Array.from(atob(b64), c => c.charCodeAt(0)), { type: 'array' });
-        const ws = wb.Sheets[wb.SheetNames[0]];
-        const cab = (XLSX.utils.sheet_to_json(ws, { header: 1 })[0] || []).map(String);
-        const linhas = XLSX.utils.sheet_to_json(ws, { defval: '' });
-        /* o export termina com as linhas "Total" e "Filtros aplicados:" */
-        const rod = linhas.find(r => /^Filtros aplicados/i.test(String(r[cab[0]])));
-        return { cab, linhas, filtros: String(rod ? rod[cab[0]] : '') };
-      };
-      const A = ler(atividades), C = ler(chamados);
-      const faltam = [...colsA.filter(c => !A.cab.includes(c)), ...colsC.filter(c => !C.cab.includes(c))];
+      const wb = XLSX.read(Uint8Array.from(atob(chamados), c => c.charCodeAt(0)), { type: 'array' });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const cab = (XLSX.utils.sheet_to_json(ws, { header: 1 })[0] || []).map(String);
+      const faltam = colsC.filter(c => !cab.includes(c));
       if (faltam.length) return JSON.stringify({ faltam });
-      const num = v => /^-?\d+$/.test(String(v).trim()); /* histórico do Atrix: id negativo */
-      const atrix = r => /atrix/i.test(r.origem_registro);
-      const cmo = new Map(A.linhas.filter(r => num(r.id_chamado_pai)).map(r => [String(r.id_chamado_pai).trim(), r.tempo_cmo]));
-      const rows = C.linhas.filter(r => num(r.id_chamado));
-      const paiDe = r => String(r.id_chamado_pai || r.id_chamado).trim();
-      const air = new Set(), pais = new Set();
-      rows.forEach(r => { const p = paiDe(r); pais.add(p); r.tempo_cmo = cmo.has(p) ? cmo.get(p) : ''; if (!atrix(r)) air.add(p); });
-      const airSemAtividade = [...air].filter(p => !cmo.has(p)).length;
-      /* jan–nov/2026 sem tempo_cmo: tempo da base antiga, pelo protocolo do Atrix */
-      const antes = r => { const d = encXlData(r.data_conclusao), x = d && parseOpeningDate(d); return !!x && encIso(x) < '2026-12-01'; };
-      let doHistorico = 0, semHistorico = 0;
-      rows.forEach(r => {
-        if (r.tempo_cmo !== '' || !antes(r)) return;
-        const t = hist[String(r.ticket_atrix || '').trim()];
-        if (t === undefined) { semHistorico++; return; }
-        r.tempo_cmo = t; doHistorico++;
-      });
+      const todas = XLSX.utils.sheet_to_json(ws, { defval: '' });
+      /* o export termina com a linha "Filtros aplicados:" */
+      const rod = todas.find(r => /^Filtros aplicados/i.test(String(r[cab[0]])));
+      const filtros = String(rod ? rod[cab[0]] : '');
+      const rows = todas.filter(r => /^-?\d+$/.test(String(r.id_chamado).trim())); /* histórico do Atrix: id negativo */
+      const pais = new Set(rows.map(r => String(r.id_chamado_pai || r.id_chamado).trim()));
       procEnc(rows, nomeArquivo);
       const b = buildState();
       const ult = dEnc.map(d => d.fechadoEm).filter(Boolean).sort().pop() || '';
       return JSON.stringify({ dEnc: b.dEnc, lastEncAt: b.lastEncAt, lastEncBaseAt: b.lastEncBaseAt, lastEncFile: b.lastEncFile, n: dEnc.length, linhas: rows.length,
-        pais: pais.size, air: air.size, airSemAtividade, doHistorico, semHistorico, filtrosA: A.filtros, filtrosC: C.filtros, ult, meses: [...new Set(dEnc.map(d => d.mes).filter(Boolean))].sort() });
-    }, { estadoJson: JSON.stringify(estado), atividades: ex.atividades, chamados: ex.chamados, nomeArquivo, colsA: COLS_ATIVIDADES, colsC: COLS_CHAMADOS, hist: JSON.parse(fs.readFileSync(HIST_FILE, 'utf8')) }), 6 * 60000, 'montar a base no painel'));
+        pais: pais.size, filtros, ult, meses: [...new Set(dEnc.map(d => d.mes).filter(Boolean))].sort() });
+    }, { estadoJson: JSON.stringify(estado), chamados: ex.chamados, nomeArquivo, colsC: COLS_CHAMADOS }), 6 * 60000, 'montar a base no painel'));
   } finally { await ctx.close(); }
 }
 /* rodapé "Filtros aplicados:" do export: só podem existir Situação, Status, Regional e Mês/Ano */
@@ -365,14 +334,11 @@ async function aplicarNoSync(browser, ex, fileAt) {
   if (ini.st.lastEncBaseAt && ini.st.lastEncBaseAt > fileAt) throw new Error('Uma base do B2B Encerrados mais nova foi anexada durante a rodada — mantida, nada foi alterado.');
   const base = await montarBaseEnc(browser, ini.st, ex, nome);
   if (base.faltam) throw new Error('As tabelas exportadas não têm as colunas esperadas: ' + base.faltam.join(', ') + ' — nada foi alterado.');
-  log('Painel montou', base.n, 'chamados pai de', base.pais, '| linhas', base.linhas, '| AIR', base.air, 'sem atividade', base.airSemAtividade, '| meses', base.meses.join(' '));
-  log('Tempo de jan–nov pelo histórico:', base.doHistorico, 'linhas | sem histórico (tempo total):', base.semHistorico);
-  if (base.doHistorico < (base.doHistorico + base.semHistorico) * 0.9) throw new Error('O histórico de jan–nov não casou com os chamados (' + base.doHistorico + ' de ' + (base.doHistorico + base.semHistorico) + ') — nada foi alterado.');
-  log('Filtros dos exports:', JSON.stringify([base.filtrosA, base.filtrosC]));
-  const errado = conferirFiltros(base.filtrosA) || conferirFiltros(base.filtrosC);
+  log('Painel montou', base.n, 'chamados pai de', base.pais, '| linhas', base.linhas, '| meses', base.meses.join(' '));
+  log('Filtros do export:', JSON.stringify(base.filtros));
+  const errado = conferirFiltros(base.filtros);
   if (errado) throw new Error('O export saiu com filtros diferentes do roteiro (' + errado + ') — nada foi alterado.');
   if (base.linhas !== ex.totalCartao) throw new Error(`O arquivo exportado tem ${base.linhas} chamados, mas o cartão do relatório mostra ${ex.totalCartao} — nada foi alterado.`);
-  if (base.airSemAtividade > base.air * 0.02) throw new Error(`${base.airSemAtividade} chamados do AIR ficaram sem o tempo CMO (confira os filtros do relatório) — nada foi alterado.`);
   if (!Array.isArray(base.dEnc) || !base.dEnc.length) throw new Error('O painel não gerou nenhum chamado a partir do export — nada foi alterado.');
   const ticket = ex.biAtualizado || '';
   for (let t = 1; t <= 4; t++) {
@@ -409,8 +375,8 @@ async function rodada() {
     const base = await aplicarNoSync(browser, ex, fileAt);
     await status({
       state: 'online', step: 9, stepTxt: 'Concluído', lastRunCompletedAt: new Date().toISOString(), lastRunConclusion: 'success',
-      totalFiltrado: base.pais, linhasExportadas: base.linhas, chamadosPainel: base.n,
-      mesDe: base.meses[0] || '', mesAte: base.meses[base.meses.length - 1] || '', arquivoExportado: 'Atividades + Chamados encerrados', fileAt, aplicadoNoSync: !DRY_RUN, ticketRecente: ex.biAtualizado || ''
+      totalFiltrado: base.linhas, linhasExportadas: base.linhas, chamadosPainel: base.n,
+      mesDe: base.meses[0] || '', mesAte: base.meses[base.meses.length - 1] || '', arquivoExportado: 'Chamados encerrados', fileAt, aplicadoNoSync: !DRY_RUN, ticketRecente: ex.biAtualizado || ''
     });
     log('Concluído.');
   } catch (e) {

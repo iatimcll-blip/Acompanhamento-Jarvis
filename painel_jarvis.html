@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-20T19:30:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-21T10:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -22143,8 +22143,9 @@ function procAbBaseAberta(rows,fname){
 /* Modelo novo do B2B Encerrados (export do AIR, 91 colunas): B id_chamado_pai, L cliente, M data_abertura,
    N data_conclusao, P aging_idade, S tempo_reparo, AK cidade, AL uf, AX tecnico, BG na_base_reincidencia,
    BH reincidente, BI chamados_anteriores_30d. Um item por chamado pai.
-   SLA (2026-12-20): o tempo do prazo/outlier é o tempo_cmo (coluna N do export "Atividades encerradas");
-   chamado sem tempo_cmo (inclui o histórico do Atrix) usa o tempo_total (coluna I). */
+   SLA (2026-12-21, nova base da página "Analítico: chamados"): o tempo do prazo/outlier é o tempo_reparo (col. S).
+   Protocolo = id_chamado_pai (col. B; no histórico do Atrix, de id negativo, o ticket_atrix, col. BZ).
+   BJ passagem = repetidas ("1ª vez", "2ª vez", "3ª vez ou mais"). */
 /* cabeçalhos sem diferença de maiúsculas (Tempo_reparo = tempo_reparo) */
 function encLower(r){const o={};Object.keys(r).forEach(k=>{o[String(k).trim().toLowerCase()]=r[k];});return o;}
 function encModeloNovo(raw){const r=raw&&raw[0];if(!r||typeof r!=='object')return false;const k=Object.keys(r).map(x=>String(x).trim().toLowerCase());return k.includes('id_chamado')||k.includes('id_chamado_pai');}
@@ -22157,8 +22158,7 @@ function encMapNovo(raw0){
   const out=[];
   pais.forEach((r,pai)=>{
     const _v=Object.values(r),vazio=v=>v===''||v===null||v===undefined;
-    const tT=vazio(r.tempo_total)?_v[18]:r.tempo_total; /* bases sem tempo_total: coluna S */
-    const t0=vazio(r.tempo_cmo)?tT:r.tempo_cmo,tI=vazio(r.tempo_idade)?r.tempo_total:r.tempo_idade; /* sem nenhum tempo o chamado fica fora */
+    const t0=vazio(r.tempo_reparo)?_v[18]:r.tempo_reparo,tI=vazio(r.tempo_idade)?r.tempo_total:r.tempo_idade; /* tempo_reparo = coluna S; sem ele o chamado fica fora */
     if(t0===''||t0===null||t0===undefined)return;
     const _hm=String(t0).match(/^(\d+):(\d{2})(?::(\d{2}))?$/),tempoTotal=_hm?(+_hm[1]+(+_hm[2])/60+(+(_hm[3]||0))/3600):ph(t0),tempoIdade=ph(tI!==''&&tI!==undefined?tI:t0);
     const cl=encXlData(r.data_abertura),fe=encXlData(r.data_conclusao),pa=parseOpeningDate(cl),pf=parseOpeningDate(fe);
@@ -22170,7 +22170,7 @@ function encMapNovo(raw0){
       causaRaiz:fmtCausaRaiz(repairPtBR(String(r.motivo_conclusao||''))),semana,segmento:repairPtBR(String(r.segmento||'').trim()),faixa:cf(tempoTotal),tempoTotal,
       dentro8h:encBucket(tempoTotal)==='prazo',outlier24h:encBucket(tempoTotal)==='outlier',numplan:'',clienteId:String(r.id_cliente||'').trim(),titulo:'',clientesAfetados:cliente,
       dataAbertura:fmtReportDate(cl),dataFechamento:fmtReportDate(fe),periodoAtendimento:fmtReportDate(cl)+' - '+fmtReportDate(fe),
-      tecnico:repairPtBR(String(r.tecnico||'').trim()),pai,tempoIdade,reincidente:sim(r.reincidente),naBaseReinc:sim(r.na_base_reincidencia),ant30:Number(r.chamados_anteriores_30d)||0,abertoEm:encIso(pa),fechadoEm:encIso(pf)});
+      tecnico:repairPtBR(String(r.tecnico||'').trim()),pai,tempoIdade,passagem:(String(r.passagem||'').match(/\d+/)||[''])[0]?+String(r.passagem).match(/\d+/)[0]:0,reincidente:sim(r.reincidente),naBaseReinc:sim(r.na_base_reincidencia),ant30:Number(r.chamados_anteriores_30d)||0,abertoEm:encIso(pa),fechadoEm:encIso(pf)});
   });
   return out;
 }
@@ -26862,6 +26862,7 @@ function rReincEnc(d){
   el.innerHTML='<div class="mrow" style="margin-bottom:12px">'
     +'<div class="mc c-red"><div class="mc-label">Reincidentes</div><div class="mc-val" style="color:var(--red)"><b>'+re.length+'</b></div><div class="mc-sub"><span class="tag tag-red">'+pp(re.length/n*100)+'%</span> dos encerrados</div></div>'
     +'<div class="mc c-orange"><div class="mc-label">Chamados anteriores (30d)</div><div class="mc-val" style="color:var(--orange)"><b>'+soma+'</b></div><div class="mc-sub">média '+pp(soma/n)+' por chamado</div></div>'
+    +(()=>{const rp=d.filter(x=>x.passagem>=2).length,rp3=d.filter(x=>x.passagem>=3).length;return d.some(x=>x.passagem)?'<div class="mc c-purple"><div class="mc-label">Repetidas (passagem)</div><div class="mc-val" style="color:var(--purple,#af52de)"><b>'+rp+'</b></div><div class="mc-sub"><span class="tag tag-red">'+pp(rp/n*100)+'%</span> · 3ª vez ou mais: '+rp3+'</div></div>':'';})()
     +faixas.map(([r,f])=>{const q=d.filter(f).length;return'<div class="mc c-blue"><div class="mc-label">Anteriores: '+r+'</div><div class="mc-val" style="color:var(--blue)"><b>'+q+'</b></div><div class="mc-sub">'+pp(q/n*100)+'%</div></div>';}).join('')
     +'</div>'+(fora?'<div style="color:var(--tx3);font-size:12px;margin-bottom:8px">'+fora+' chamado(s) fora da base de reincidência.</div>':'')
     +'<div class="g3">'+lista('Clientes com mais reincidência',top(x=>x.cliente,3))+lista('Cidades com mais reincidência',top(x=>x.cidade,10))+lista('UFs',top(x=>x.uf,1))+'</div>';
