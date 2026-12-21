@@ -216,7 +216,7 @@ export default {
       try {
         /* alvo 'enc' = botão BI ENC do B2B Encerrados (2026-11-12) */
         /* alvo 'atrix' = status do agente Atrix do B2B Abertos (barras de % ao vivo, sem o cache do raw) */
-        const arq = payload.alvo === 'atrix' ? 'data/atrix-runner-status.json' : payload.alvo === 'enc' ? 'data/pbi-enc-status.json' : 'data/pbi-runner-status.json';
+        const arq = payload.alvo === 'atrix' ? 'data/atrix-runner-status.json' : payload.alvo === 'enc' ? 'data/pbi-enc-status.json' : payload.alvo === 'rede' ? 'data/pbi-rede-status.json' : 'data/pbi-runner-status.json';
         const url = `${GH_API}/repos/${env.GH_OWNER}/${env.GH_REPO}/contents/${arq}?ref=${env.GH_BRANCH}`;
         const r = await fetch(url, { headers: ghHeaders(env, { Accept: 'application/vnd.github.raw+json' }) });
         if (r.status === 404) return json({ ok: true, status: null }, 200, env);
@@ -228,7 +228,7 @@ export default {
     }
     if (payload.action === 'pbi_dispatch') {
       try {
-        const wf = payload.alvo === 'enc' ? (env.PBI_ENC_WORKFLOW_FILE || 'pbi-enc-sync.yml') : (env.PBI_WORKFLOW_FILE || 'pbi-sync.yml');
+        const wf = payload.alvo === 'enc' ? (env.PBI_ENC_WORKFLOW_FILE || 'pbi-enc-sync.yml') : payload.alvo === 'rede' ? (env.PBI_REDE_WORKFLOW_FILE || 'pbi-rede-sync.yml') : (env.PBI_WORKFLOW_FILE || 'pbi-sync.yml');
         const base = `${GH_API}/repos/${env.GH_OWNER}/${env.GH_REPO}/actions/workflows/${wf}/runs?per_page=5`;
         const r = await fetch(base, { headers: ghHeaders(env) });
         if (r.ok) {

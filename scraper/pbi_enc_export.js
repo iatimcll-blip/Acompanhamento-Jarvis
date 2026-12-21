@@ -401,4 +401,4 @@ async function rodada() {
 }
 
 if (require.main === module) rodada();
-module.exports = { aplicarNoSync, selecionarUnico, ajustarFiltro, prepararFiltros, conferirFiltros };
+module.exports = { aplicarNoSync, selecionarUnico, ajustarFiltro, prepararFiltros, conferirFiltros, ghRequest, ghPut, lerSyncState, fecharAvisos, fecharListas, exportarTabela, filtro, textoFiltro };
