@@ -5,7 +5,7 @@
  *   1. abre "Analítico: chamados" e ajusta os filtros (Regional MA, PA, PI E AP; Status Concluído; todos os meses;
  *      demais "Todos"), aba "Encerrados" › exporta a tabela "Chamados encerrados" (Dados com layout atual);
  *   2. confere o rodapé "Filtros aplicados" e o total do cartão, roda o procEnc() do próprio painel (SLA =
- *      tempo_reparo, col. S) e grava em data/sync-state.json só os campos do Encerrados.
+ *      tempo_os_air, col. W; sem ele, 0) e grava em data/sync-state.json só os campos do Encerrados.
  * Sessão do Power BI: a mesma do BI do Abertos. Nunca digita credenciais.
  */
 const { chromium } = require('playwright');
@@ -30,7 +30,7 @@ const pbiComum = require('./pbi_comum');
 const STATUS_FILE = 'data/pbi-enc-status.json';
 const SYNC_FILE   = 'data/sync-state.json';
 const PASSOS = 8;
-const COLS_CHAMADOS = ['id_chamado','id_chamado_pai','cliente','data_abertura','data_conclusao','aging_total','tempo_reparo','cidade','uf','motivo_conclusao','reincidente','chamados_anteriores_30d','passagem','ticket_atrix','origem_registro'];
+const COLS_CHAMADOS = ['id_chamado','id_chamado_pai','cliente','data_abertura','data_conclusao','aging_total','tempo_os_air','cidade','uf','motivo_conclusao','reincidente','chamados_anteriores_30d','passagem','ticket_atrix','origem_registro'];
 
 const log = (...a) => console.log(new Date().toLocaleTimeString('pt-BR'), ...a);
 
