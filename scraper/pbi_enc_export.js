@@ -120,8 +120,17 @@ async function fecharAvisos(page) {
    Cada filtro é um combobox com aria-label = título; a lista é virtualizada (role=option + aria-checked). */
 const filtro = (page, titulo) => page.locator('[role="combobox"][aria-label="' + titulo + '"]:visible').first();
 const textoFiltro = async (page, titulo) => (await filtro(page, titulo).innerText({ timeout: 20000 })).replace(/\s+/g, ' ').trim();
+/* O Escape NÃO fecha a lista de um filtro do Power BI (ela fica aberta e as opções dela passam a ser tratadas como
+   as do filtro seguinte — foi o que desmarcava o Status). Fecha clicando numa área neutra do relatório. */
+async function fecharListas(page) {
+  for (let t = 0; t < 4 && (await page.locator('[role="option"]:visible').count()); t++) {
+    await page.mouse.click(700, 120); await page.waitForTimeout(1200);
+  }
+}
 async function ajustarFiltro(page, titulo, quer) {
   const cx = filtro(page, titulo);
+  /* fecha qualquer lista aberta (a do filtro anterior): senão as opções dela entram aqui e são desmarcadas */
+  await fecharListas(page); await page.waitForTimeout(1200);
   /* às vezes o primeiro clique só fecha a lista anterior: clica até as opções aparecerem */
   for (let t = 0; t < 3 && !(await page.locator('[role="option"]:visible').count()); t++) { await cx.click(); await page.waitForTimeout(2500); }
   /* a lista reabre onde parou: volta ao começo */
@@ -141,19 +150,49 @@ async function ajustarFiltro(page, titulo, quer) {
     await page.locator('[role="option"]:visible').last().evaluate(e => e.scrollIntoView({ block: 'start' })); await page.waitForTimeout(1200);
   }
   if (!vistos.size) throw new Error('O filtro "' + titulo + '" abriu sem opções (o relatório mudou?).');
-  await page.keyboard.press('Escape'); await page.waitForTimeout(2500);
+  await fecharListas(page); await page.waitForTimeout(2500);
+}
+/* Seleciona UMA opção só (clique simples = seleção exclusiva no Power BI). Funciona a partir de "Todos" ou de
+   qualquer outra seleção; o ajuste por Ctrl+clique não bastava quando o relatório abria com tudo marcado. */
+async function selecionarUnico(page, titulo, nome) {
+  const cx = filtro(page, titulo);
+  const alvo = page.locator('[role="option"]:visible').filter({ hasText: new RegExp('^\\s*' + nome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$') });
+  await page.waitForTimeout(3000); /* o relatório recarrega depois de cada filtro */
+  for (let tent = 0; tent < 4; tent++) {
+    /* fecha qualquer lista que tenha ficado aberta (a do filtro anterior) antes de abrir esta */
+    await fecharListas(page); await page.waitForTimeout(1000);
+    await cx.click(); await page.waitForTimeout(2500);
+    if (!(await page.locator('[role="option"]:visible').count())) continue;
+    for (let t = 0; t < 6; t++) { await page.locator('[role="option"]:visible').first().evaluate(e => e.scrollIntoView({ block: 'end' }), null, { timeout: 5000 }).catch(() => {}); await page.waitForTimeout(300); }
+    for (let volta = 0; volta < 14 && !(await alvo.count()); volta++) {
+      await page.locator('[role="option"]:visible').last().evaluate(e => e.scrollIntoView({ block: 'start' })); await page.waitForTimeout(900);
+    }
+    if (await alvo.count()) {
+      await alvo.first().click();
+      await page.waitForTimeout(1500);
+      await fecharListas(page); await page.waitForTimeout(3000);
+      if (await textoFiltro(page, titulo) === nome) return; /* senão o clique não pegou: tenta de novo */
+      log('Filtro "' + titulo + '" ficou em "' + (await textoFiltro(page, titulo)) + '" — tentando de novo (' + (tent + 1) + ').');
+    }
+  }
+  throw new Error('A opção "' + nome + '" não apareceu no filtro "' + titulo + '" (o relatório mudou?).');
 }
 async function prepararFiltros(page, comMes) {
-  if (await textoFiltro(page, 'Regional') !== REGIONAL) await ajustarFiltro(page, 'Regional', n => n === REGIONAL);
-  if (await textoFiltro(page, 'Status') !== 'Concluído') await ajustarFiltro(page, 'Status', n => n === 'Concluído');
+  const estado = async (q) => log('Filtros após ' + q + ': Regional="' + await textoFiltro(page, 'Regional') + '", Status="' + await textoFiltro(page, 'Status') + '"');
+  await estado('abrir');
+  if (await textoFiltro(page, 'Regional') !== REGIONAL) await selecionarUnico(page, 'Regional', REGIONAL);
+  if (await textoFiltro(page, 'Status') !== 'Concluído') await selecionarUnico(page, 'Status', 'Concluído');
+  await estado('Status');
+  await estado('Regional');
   for (const t of ['Cluster', 'Gerente', 'Departamento', 'Cliente', 'Segmento']) {
     if (await filtro(page, t).count() && await textoFiltro(page, t) !== 'Todos') {
       await filtro(page, t).click(); await page.waitForTimeout(2000);
       await page.locator('[role="option"]:visible').filter({ hasText: /^\s*Selecionar tudo\s*$/ }).first().click();
-      await page.waitForTimeout(1500); await page.keyboard.press('Escape'); await page.waitForTimeout(2000);
+      await page.waitForTimeout(1500); await fecharListas(page); await page.waitForTimeout(2000);
       if (await textoFiltro(page, t) !== 'Todos') throw new Error('Não consegui deixar o filtro "' + t + '" em Todos.');
     }
   }
+  await estado('demais filtros');
   /* meses: "Todos" ou todos marcados, menos "(Em branco)" */
   if (comMes) {
     const nomeMes = await page.locator('[role="combobox"][aria-label="Mês/Ano"]:visible').count() ? 'Mês/Ano' : 'Mês';
@@ -316,7 +355,7 @@ function conferirFiltros(txt) {
   const l = String(txt).split('\n').slice(1).map(x => x.trim()).filter(Boolean);
   if (!l.includes('Status é Concluído')) return 'Status';
   if (!l.includes('Regional é ' + REGIONAL)) return 'Regional';
-  const outro = l.find(x => !/^(Situação|Status|Regional|Mês|Mês\/Ano) /.test(x));
+  const outro = l.find(x => !/^(Situação|Status|Regional|Mês|Mês\/Ano|Chamados Listados) /.test(x));
   return outro ? outro.slice(0, 60) : '';
 }
 async function aplicarNoSync(browser, ex, fileAt) {
@@ -396,4 +435,4 @@ async function rodada() {
 }
 
 if (require.main === module) rodada();
-module.exports = { aplicarNoSync, ajustarFiltro, prepararFiltros, conferirFiltros };
+module.exports = { aplicarNoSync, selecionarUnico, ajustarFiltro, prepararFiltros, conferirFiltros };
