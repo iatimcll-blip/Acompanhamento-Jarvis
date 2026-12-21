@@ -236,4 +236,4 @@ async function rodada() {
 }
 
 if (require.main === module) rodada();
-module.exports = { montarBaseRede };
+module.exports = { montarBaseRede, exportar };
