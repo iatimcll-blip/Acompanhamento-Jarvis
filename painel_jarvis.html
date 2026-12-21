@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-21T12:40:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-21T13:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -21880,7 +21880,11 @@ async function airAtualizarPainel(){
   _airRodando=true;_airAvisouLogin=false;airLinkInstalar(false);airBotoes('AIR · 0%',true,'Chamando o agente deste computador…');
   const t0=Date.now();
   let pct=0;
-  const andamento=(p,titulo,n)=>{pct=Math.max(pct,p||0);airBotoes('AIR · '+pct+'%'+(n?' · '+n+' chamados':''),true,titulo);};
+  /* tempo gasto em cada etapa do agente (para achar onde demora): aparece no console e na dica do botão ao terminar */
+  const fases=[];let faseTxt='Chamando o agente',faseT=Date.now();
+  const marcaFase=txt=>{if(txt!==faseTxt){fases.push([faseTxt,Date.now()-faseT]);faseTxt=txt;faseT=Date.now();}};
+  const resumoFases=()=>{marcaFase('fim');const f=fases.map(([t,ms])=>String(t).replace(/\s*\(tentativa[^)]*\)/,'').replace(/…$/,'')+' '+Math.round(ms/1000)+'s').join(' › ');try{console.info('[AIR] tempos por etapa: '+f+' | total '+Math.round((Date.now()-t0)/1000)+'s');}catch(_){}return f;};
+  const andamento=(p,titulo,n)=>{pct=Math.max(pct,p||0);marcaFase(titulo||'');airBotoes('AIR · '+pct+'%'+(n?' · '+n+' chamados':''),true,titulo);};
   try{
     const filas=airFilasEscolhidas();
     /* agente antigo ignora as filas e traria só as do roteiro, sem avisar */
@@ -21903,6 +21907,7 @@ async function airAtualizarPainel(){
       if(s.lastRunConclusion!=='success'||!s.csv)throw new Error(s.lastError||'o agente não concluiu a busca');
       airGuardarLista(s.filas);airGuardarRegionais(s.regionais);airGuardarStatus(s.status);airGuardarSc(s.contrato);
       andamento(95,'Carregando a base no painel…',s.chamados);
+      const tFase=resumoFases();
       const wb=XLSX.read(s.csv,{type:'string',raw:true});
       /* o usuario pode ter trocado de aba (B2B/B2C) durante a busca: grava no contexto de origem */
       const errosQtd=s.descartados||0;
@@ -21916,7 +21921,7 @@ async function airAtualizarPainel(){
       airRenderAtual();
       if(errosQtd>0){airBotaoErro('Atualizado, mas '+errosQtd+' chamado(s) ficaram de fora.',errosQtd);_ghToast('AIR: '+errosQtd+' chamado(s) com erro ficaram de fora da base.','#ea580c',9000);return;}
       try{localStorage.removeItem(AIR_ERRO_KEY);}catch(_){}
-      airBotoes('AIR ✓ 100%',false,'Base do AIR atualizada em '+now2(s.at)+' — '+s.chamados+' chamados'+resumoTroca,'ok');
+      airBotoes('AIR ✓ 100%',false,'Base do AIR atualizada em '+now2(s.at)+' — '+s.chamados+' chamados'+resumoTroca+'. Tempo por etapa: '+tFase+' | total '+Math.round((Date.now()-t0)/1000)+'s','ok');
       _ghToast('Base do AIR atualizada: '+s.chamados+' chamados'+resumoTroca+'. Sincronizando para os outros aparelhos.','var(--green-dk)',8000);
       return;
     }
