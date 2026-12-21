@@ -159,7 +159,8 @@ async function prepararFiltros(page, comMes) {
     const nomeMes = await page.locator('[role="combobox"][aria-label="Mês/Ano"]:visible').count() ? 'Mês/Ano' : 'Mês';
     if (await textoFiltro(page, nomeMes) !== 'Todos') await ajustarFiltro(page, nomeMes, n => /^[a-zç]{3}\/\d{2}$/i.test(n));
   }
-  if (await textoFiltro(page, 'Regional') !== REGIONAL || await textoFiltro(page, 'Status') !== 'Concluído') throw new Error('Os filtros Regional/Status não ficaram como o roteiro — parei sem baixar.');
+  const rg = await textoFiltro(page, 'Regional'), stt = await textoFiltro(page, 'Status');
+  if (rg !== REGIONAL || stt !== 'Concluído') throw new Error('Os filtros Regional/Status não ficaram como o roteiro (Regional: "' + rg + '", Status: "' + stt + '") — parei sem baixar.');
 }
 
 async function cartao(page, prefixo) {
