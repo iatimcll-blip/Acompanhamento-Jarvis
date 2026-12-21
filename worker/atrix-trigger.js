@@ -219,9 +219,9 @@ export default {
         const arq = payload.alvo === 'atrix' ? 'data/atrix-runner-status.json' : payload.alvo === 'enc' ? 'data/pbi-enc-status.json' : payload.alvo === 'rede' ? 'data/pbi-rede-status.json' : 'data/pbi-runner-status.json';
         const url = `${GH_API}/repos/${env.GH_OWNER}/${env.GH_REPO}/contents/${arq}?ref=${env.GH_BRANCH}`;
         const r = await fetch(url, { headers: ghHeaders(env, { Accept: 'application/vnd.github.raw+json' }) });
-        if (r.status === 404) return json({ ok: true, status: null }, 200, env);
+        if (r.status === 404) return json({ ok: true, status: null, alvo: payload.alvo || '' }, 200, env);
         if (!r.ok) return json({ ok: false, error: 'HTTP ' + r.status }, 502, env);
-        return json({ ok: true, status: JSON.parse(await r.text()) }, 200, env);
+        return json({ ok: true, status: JSON.parse(await r.text()), alvo: payload.alvo || '' }, 200, env);
       } catch (e) {
         return json({ ok: false, error: e.message || 'Erro desconhecido.' }, 500, env);
       }

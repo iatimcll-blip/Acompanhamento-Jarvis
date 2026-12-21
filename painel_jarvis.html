@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-21T11:30:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-21T11:45:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -25049,202 +25049,105 @@ function _redeTicketRender(){
   }catch(_){}
 }
 const PBI_REDE_PASSOS=8;
-
 const PBI_REDE_URL='https://app.powerbi.com/reportEmbed?reportId=8287ca8b-e868-40c6-a92a-df7cfe4f6606&autoAuth=true&ctid=7ebaa467-3ace-4a9c-ad91-4e84933a6607';
-
 const _PBI_REDE_TIT='Atualiza a base do Painel Rede direto do Power BI (Rede Externa › Menu › Analítico › Base Resumida, ano corrente, gerente Wellington Marcio), como em "Atualizar base"';
-
 let _pbiRedeTimer=null;
-
 /* 2026-11-28 (pedido do usuário): TODO usuário com login que enxerga o painel pode acionar o BI; visitante ("Continuar sem login") não */
-
 function _biLogadoVe(abas){return!!(currentUser&&!currentUser.isGuest&&(currentUser.role==='admin'||abas.some(canSeePanel)));}
-
 function canBiAb(){return _biLogadoVe(['abertos','swap','eve']);}
-
 function canBiRede(){return _biLogadoVe(['encerrados','semIntervencao','prefeitura','repetidos']);}
-
 function abrirBiRede(){window.open(PBI_REDE_URL,'_blank','noopener,noreferrer');}
-
 async function _pbiRedeLerStatus(){
-
   try{
-
     const r=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json','X-Atrix-Secret':ATRIX_WORKER_SECRET},body:JSON.stringify({action:'pbi_status',alvo:'rede'})});
-
     const j=await r.json();if(r.ok&&j&&j.ok)return j.status||null;
-
   }catch(_){}
-
   try{const r=await fetch('https://raw.githubusercontent.com/'+GH_SYNC_OWNER+'/'+GH_SYNC_REPO+'/main/data/pbi-enc-status.json?t='+Date.now(),{cache:'no-store'});return r.ok?await r.json():null;}catch(_){return null;}
-
 }
-
 function _pbiRedeBotoes(txt,rodando,titulo,cor){
-
   _redeTicketRender();
-
   document.querySelectorAll('.rede-bi-run').forEach(b=>{
-
     const s=b.querySelector('.rede-bi-txt');if(s)s.textContent=txt;
-
     b.classList.toggle('ab-bi-rodando',!!rodando);b.classList.toggle('ab-bi-ok',cor==='ok');b.classList.toggle('ab-bi-erro',cor==='erro');
-
     b.title=titulo||_PBI_REDE_TIT;
-
   });
-
 }
-
 function _pbiRedeParar(){clearInterval(_pbiRedeTimer);_pbiRedeTimer=null;_pbiRedeBotoes('BI REDE',false);}
-
 function _pbiRedePintar(st){
-
   if(_pbiRedeTimer||!st||st.state==='running'||!st.lastRunCompletedAt){if(!_pbiRedeTimer)_pbiRedeBotoes('BI REDE',false);return;}
-
   if(Date.now()-new Date(st.lastRunCompletedAt).getTime()>24*3600000){_pbiRedeBotoes('BI REDE',false);return;}
-
   const q=_pbiFmtHora(st.lastRunCompletedAt);
-
   if(st.lastRunConclusion==='success'&&st.aplicadoNoSync)
-
     _pbiRedeBotoes('BI REDE ✓',false,'Última atualização pelo BI REDE deu certo ('+q+'): '+(st.linhasExportadas??'—')+' chamados (Acesso '+(st.chamadosAcesso??'—')+' · Backbone '+(st.chamadosBackbone??'—')+'). Base até '+(st.baseAte||'—')+' · Atualizado em '+(st.atualizadoEm||'—')+'. Clique para atualizar de novo.','ok');
-
   else _pbiRedeBotoes('BI REDE !',false,'Última atualização pelo BI REDE falhou ('+q+'): '+(st.lastError||'a base não foi sincronizada')+' — a base do Painel Rede não foi alterada. Clique para tentar de novo.','erro');
-
 }
-
 async function biRedeAtualizar(){
-
   if(!canBiRede())return;
-
   if(_pbiRedeTimer){_ghToast('O agente do BI REDE já está rodando — acompanhe no botão.','var(--blue)',4000);return;}
-
   _pbiRedeBotoes('BI REDE · iniciando…',true);
-
   try{
-
+    /* o Worker antigo não conhece o alvo 'rede' e acionaria o agente do B2B Abertos: só segue se ele confirmar o alvo */
+    const chk=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json','X-Atrix-Secret':ATRIX_WORKER_SECRET},body:JSON.stringify({action:'pbi_status',alvo:'rede'})}).then(r=>r.json()).catch(()=>({}));
+    if(!chk||chk.alvo!=='rede')throw new Error('o Worker do servidor ainda não foi atualizado para o BI REDE (precisa de implantação)');
     const res=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json','X-Atrix-Secret':ATRIX_WORKER_SECRET},body:JSON.stringify({action:'pbi_dispatch',alvo:'rede'})});
-
     const j=await res.json().catch(()=>({}));
-
     if(!res.ok||!j.ok)throw new Error(j.error||('HTTP '+res.status));
-
     _ghToast(j.alreadyRunning?'Já havia uma atualização pelo BI REDE em andamento — acompanhando.':'Atualização do Painel Rede pelo BI iniciada ✓','var(--green-dk)',5000);
-
     _pbiRedeMonitorar(j.alreadyRunning&&j.startedAt?j.startedAt:new Date().toISOString());
-
   }catch(e){
-
     _pbiRedeParar();
-
     _pbiRedeBotoes('BI REDE !',false,'Não foi possível iniciar a atualização pelo BI REDE: '+e.message+'. Clique para tentar de novo.','erro');
-
     _ghToast('Erro ao iniciar o agente do BI REDE: '+e.message,'#ea580c',7000);
-
   }
-
 }
-
 function _pbiRedeMonitorar(triggeredIso){
-
   clearInterval(_pbiRedeTimer);
-
   const ref=new Date(new Date(triggeredIso).getTime()-120000).toISOString(),t0=Date.now();let avisouFila=false,avisouReserva=false;
-
   const tick=async()=>{
-
     const st=await _pbiRedeLerStatus();
-
     const comecou=!!(st&&st.lastRunStartedAt&&st.lastRunStartedAt>=ref);
-
     if(!(comecou&&st.state==='running'&&st.errorCode==='mfa'))_pbiMfaFechar('BI REDE');
-
     /* o servidor leva alguns minutos para preparar o agente; BI e BI REDE rodam um por vez */
-
     if(!comecou&&Date.now()-t0>240000&&!avisouFila){avisouFila=true;_ghToast('BI REDE: o servidor ainda não começou. Se o outro botão do BI estiver rodando, este espera ele terminar.','var(--blue)',12000);}
-
     if(!comecou){
-
       _pbiRedeBotoes('BI REDE · na fila…',true,'Preparando o agente no servidor (não depende do PC principal)');
-
       if(Date.now()-t0>ATRIX_ESPERA_INICIO_MIN*60000){_pbiRedeParar();_pbiRedeBotoes('BI REDE !',false,'O agente do BI REDE não começou em '+ATRIX_ESPERA_INICIO_MIN+' min. Clique para tentar de novo.','erro');_ghToast('O agente do BI REDE não começou em '+ATRIX_ESPERA_INICIO_MIN+' min. Tente de novo.','#ea580c',9000);}
-
       return;
-
     }
-
     /* 2026-11-25: sessão da nuvem expirada → tenta no PC; desiste se o PC não começar a tempo. */
-
     if(st.state==='running'&&st.errorCode==='pc_login'){
-
       const idade=Date.now()-new Date(st.updatedAt||st.lastRunStartedAt).getTime();
-
       if(idade>PBI_ESPERA_LOGIN_MIN*60000){_pbiRedeParar();_pbiRedeBotoes('BI REDE !',false,'O login do Power BI não foi feito no PC principal. Entre na conta e clique em BI REDE de novo.','erro');_ghToast('O login do Power BI não foi feito no PC principal em '+PBI_ESPERA_LOGIN_MIN+' min — a base do Painel Rede não foi alterada. Entre na conta e clique em BI REDE de novo.','#ea580c',10000);return;}
-
       _pbiRedeBotoes('BI REDE · login no PC…',true,st.stepTxt||_PBI_REDE_TIT);return;
-
     }
-
     /* reserva: a Microsoft não liberou o login pela nuvem → o agente tenta no PC principal */
-
     if(st.state==='running'&&(st.errorCode==='nuvem_recusada'||st.errorCode==='nuvem_login')){
-
       const idade=Date.now()-new Date(st.updatedAt||st.lastRunStartedAt).getTime();
-
       if(!avisouReserva){avisouReserva=true;_ghToast('BI REDE: '+(st.stepTxt||'o login pela nuvem não foi liberado — tentando no PC principal.'),'#ea580c',20000);}
-
       if(idade>ATRIX_ESPERA_INICIO_MIN*60000){_pbiRedeParar();_pbiRedeBotoes('BI REDE !',false,'O login pela nuvem não foi liberado'+(st.lastError?': '+st.lastError:'')+' E o PC principal (reserva) não começou.','erro');_ghToast('BI REDE: o login pela nuvem não foi liberado e o PC principal (reserva) não começou em '+ATRIX_ESPERA_INICIO_MIN+' min — a base do Painel Rede não foi alterada.','#ea580c',10000);return;}
-
       _pbiRedeBotoes('BI REDE · reserva no PC…',true,st.stepTxt||_PBI_REDE_TIT);return;
-
     }
-
     if(st.state==='running'&&st.errorCode==='mfa'){_pbiRedeBotoes('BI REDE · Authenticator'+(st.mfaNumero?' '+st.mfaNumero:''),true,st.stepTxt||_PBI_REDE_TIT);_pbiAvisoMfa(st,'BI REDE');return;}
-
     if(st.state==='running'&&_pbiParada(st)){_pbiRedeParar();_pbiRedeBotoes('BI REDE !',false,'A rodada parou sem responder no passo "'+(st.stepTxt||'')+'". Clique para tentar de novo.','erro');_ghToast('O agente do BI REDE parou sem responder há mais de 15 min — a base do Painel Rede pode não ter sido atualizada. Clique em BI REDE de novo.','#ea580c',10000);return;}
-
     if(st.state==='running'){_pbiRedeBotoes('BI REDE · '+Math.min(PBI_REDE_PASSOS,Number(st.step||0))+'/'+PBI_REDE_PASSOS,true,st.stepTxt||_PBI_REDE_TIT);return;}
-
     _pbiRedeParar();
-
     if(st.lastRunConclusion==='success'&&st.aplicadoNoSync){
-
       try{await restoreGhState();}catch(_){}
-
       _ghToast('Painel Rede atualizado pelo BI REDE e sincronizado para todos os aparelhos: '+(st.linhasExportadas??'—')+' chamados · Base até '+(st.baseAte||'—')+' · Atualizado em '+(st.atualizadoEm||'—')+'.','var(--green-dk)',8000);
-
     }else _ghToast('O agente do BI REDE falhou: '+(st.lastError||'erro não informado')+' — a base do Painel Rede não foi alterada.','#ea580c',10000);
-
     _pbiRedePintar(st);
-
   };
-
   tick();_pbiRedeTimer=setInterval(tick,5000);
-
 }
-
 async function _pbiRedeRetomar(){
-
   if(!canBiRede())return;
-
   const st=await _pbiRedeLerStatus();if(!st||!st.lastRunStartedAt)return;
-
   if(st.state==='running'&&(Date.now()-new Date(st.lastRunStartedAt).getTime())<30*60000){_pbiRedeMonitorar(st.lastRunStartedAt);return;}
-
   _pbiRedePintar(st);
-
 }
-
 setTimeout(()=>{try{_pbiRedeBotoes('BI REDE',false);_pbiRedeRetomar();}catch(_){}},5000);
-
 setInterval(async()=>{try{if(_pbiRedeTimer||!canBiRede()||document.hidden)return;const st=await _pbiRedeLerStatus();if(!st)return;
-
   if(st.state==='running'&&st.lastRunStartedAt&&(Date.now()-new Date(st.lastRunStartedAt).getTime())<30*60000){_pbiRedeMonitorar(st.lastRunStartedAt);return;}_pbiRedePintar(st);}catch(_){}},45000);
-
-
-
-
 
 let atrixTriggerLog=[];
 const ATRIX_LOG_MAX=2000;
