@@ -6,7 +6,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID = '2026-12-22T17:00:00-03:00';</script>
+window.APP_BUILD_ID = '2026-12-22T20:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -15211,6 +15211,22 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
           <div class="ofs-sub">Técnicos do dia</div>
           <div class="ofs-prazo-kpis" id="ofs-pres-kpis"></div>
           <div style="overflow:auto;max-height:340px"><table class="ofs-ptab"><thead id="ofs-pres-thead"></thead><tbody id="ofs-pres-tbody"></tbody></table></div>
+        </div>
+      </div>
+      <div class="card" id="ofs-cal-card" style="margin-bottom:14px">
+        <div class="card-hd"><span class="card-title"><i class="ti ti-calendar-x" style="font-size:12px;vertical-align:-1px;margin-right:4px;color:#ef4444"></i>Calendário de faltas por técnico</span></div>
+        <div class="pdesc" style="margin-left:0;margin-bottom:12px;font-size:11.5px;color:var(--tx3)">Só as faltas de presença (dia com atividade na base em que o técnico não teve nenhuma). Respeita os filtros de período, UF e grupo.</div>
+        <div id="ofs-cal-vazio" style="display:none;color:var(--tx3);font-size:13px">Sem técnicos ou atividades no filtro atual.</div>
+        <div id="ofs-cal-corpo">
+          <div class="ofs-sub" style="margin-top:0">Técnico
+            <button type="button" class="ofs-apply-btn" onclick="ofsCalPasso(-1)" title="Técnico anterior"><i class="ti ti-chevron-left"></i></button>
+            <select class="fsel" id="ofs-cal-tec" onchange="ofsCalEscolher(this.value)" style="text-transform:none;letter-spacing:0;min-width:240px"></select>
+            <button type="button" class="ofs-apply-btn" onclick="ofsCalPasso(1)" title="Próximo técnico"><i class="ti ti-chevron-right"></i></button>
+            <span id="ofs-cal-resumo" style="margin-left:8px;font-size:12px;color:var(--tx3)"></span>
+          </div>
+          <div id="ofs-cal-meses" style="display:flex;flex-wrap:wrap;gap:14px;margin:10px 0"></div>
+          <div class="ofs-sub">Faltas por técnico <span style="text-transform:none;letter-spacing:0;font-weight:500">· clique em um técnico para ver o calendário dele</span></div>
+          <div style="overflow:auto;max-height:300px"><table class="ofs-ptab"><thead><tr><th>Técnico</th><th>UF</th><th>Grupo</th><th class="n">Faltas</th><th>Dias</th></tr></thead><tbody id="ofs-cal-tbody"></tbody></table></div>
         </div>
       </div>
       <div class="card" id="ofs-prazo-card" style="margin-bottom:14px">
@@ -32498,6 +32514,44 @@ function ofsRenderPresenca(){
   document.getElementById('ofs-pres-rhead').innerHTML='<tr><th>Dia</th><th class="n">Presença</th><th class="n">Presentes</th><th class="n">Produtividade</th><th class="n">Baixando</th><th class="n">Ociosos</th><th class="n">Sem presença</th><th>Quem está ocioso</th></tr>';
   document.getElementById('ofs-pres-rbody').innerHTML=dias.map((d,k)=>({d,x:M[k]})).reverse().map(({d,x})=>`<tr data-dia="${d.dia}" onclick="ofsPresEscolher(this.dataset.dia)" style="cursor:pointer${d===atual?';background:rgba(34,197,94,.09)':''}"><td style="white-space:nowrap"><b>${ofsPresDiaTxt(d.dia)}</b></td><td class="n"><b style="color:${ofsCorConclusao(x.pct)}">${ofsPctTxt(x.pct)}</b></td><td class="n">${x.pres}</td><td class="n"><b>${String(x.prod).replace('.',',')}</b></td><td class="n" style="color:#22c55e">${d.n.baixa}</td><td class="n" style="color:#f59e0b">${d.n.ocioso}</td><td class="n" style="color:#ef4444">${d.n.ausente}</td><td style="font-size:12px;color:var(--tx2)">${eh(d.linhas.filter(y=>y.sit==='ocioso').map(y=>y.t.nome).join(', '))||'—'}</td></tr>`).join('');
 }
+/* ─── Calendário de faltas de presença por técnico (pedido de 22/12/2026) ─── */
+let ofsCalTec='';
+const OFS_CAL_MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+function ofsCalEscolher(n){ofsCalTec=n;ofsRenderCalFaltas();}
+function ofsCalPasso(k){
+  const{tecs}=ofsPresCalc();if(!tecs.length)return;
+  const i=Math.max(0,tecs.findIndex(t=>t.nome===ofsCalTec));
+  ofsCalEscolher(tecs[(i+k+tecs.length)%tecs.length].nome);
+}
+function ofsRenderCalFaltas(){
+  const corpo=document.getElementById('ofs-cal-corpo');if(!corpo)return;
+  const{tecs,dias}=ofsPresCalc(),vazio=!tecs.length||!dias.length;
+  document.getElementById('ofs-cal-vazio').style.display=vazio?'':'none';
+  corpo.style.display=vazio?'none':'';
+  if(vazio)return;
+  const falta=new Map(tecs.map(t=>[t.nome,[]])),naBase=new Set(dias.map(d=>d.dia));
+  dias.forEach(d=>d.linhas.forEach(x=>{if(x.sit==='ausente')falta.get(x.t.nome).push(d.dia);}));
+  if(!falta.has(ofsCalTec))ofsCalTec=[...tecs].sort((a,b)=>falta.get(b.nome).length-falta.get(a.nome).length)[0].nome;
+  const sel=document.getElementById('ofs-cal-tec');
+  sel.innerHTML=tecs.map(t=>`<option value="${eh(t.nome)}"${t.nome===ofsCalTec?' selected':''}>${eh(t.nome)} (${falta.get(t.nome).length} falta${falta.get(t.nome).length===1?'':'s'})</option>`).join('');
+  const meus=new Set(falta.get(ofsCalTec)),br=d=>d.split('-').reverse().join('/');
+  document.getElementById('ofs-cal-resumo').textContent=meus.size?`${meus.size} falta${meus.size===1?'':'s'} em ${dias.length} dia${dias.length===1?'':'s'} com atividade na base`:`Nenhuma falta em ${dias.length} dia${dias.length===1?'':'s'} com atividade na base`;
+  /* um calendário por mês do período */
+  const meses=[];for(let m=dias[0].dia.slice(0,7);m<=dias[dias.length-1].dia.slice(0,7);){meses.push(m);let y=+m.slice(0,4),mm=+m.slice(5,7)+1;if(mm>12){mm=1;y++;}m=y+'-'+String(mm).padStart(2,'0');}
+  document.getElementById('ofs-cal-meses').innerHTML=meses.map(m=>{
+    const y=+m.slice(0,4),mm=+m.slice(5,7),n=new Date(y,mm,0).getDate(),ini=(new Date(y,mm-1,1).getDay()+6)%7;
+    let c='';for(let i=0;i<ini;i++)c+='<span></span>';
+    for(let d=1;d<=n;d++){
+      const k=m+'-'+String(d).padStart(2,'0'),f=meus.has(k),b=naBase.has(k);
+      c+=`<span title="${f?'FALTA em '+br(k):b?br(k):br(k)+' (sem atividade na base)'}" style="display:flex;align-items:center;justify-content:center;height:30px;border-radius:6px;font-size:12px;${f?'background:#ef4444;color:#fff;font-weight:700':b?'background:var(--surface2);color:var(--tx2)':'color:var(--tx3);opacity:.45'}">${d}</span>`;
+    }
+    return `<div style="width:250px"><div style="font-weight:700;font-size:13px;margin-bottom:6px">${OFS_CAL_MESES[mm-1]} ${y}</div>`
+      +`<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center"><b style="font-size:10px;color:var(--tx3)">Seg</b><b style="font-size:10px;color:var(--tx3)">Ter</b><b style="font-size:10px;color:var(--tx3)">Qua</b><b style="font-size:10px;color:var(--tx3)">Qui</b><b style="font-size:10px;color:var(--tx3)">Sex</b><b style="font-size:10px;color:var(--tx3)">Sáb</b><b style="font-size:10px;color:var(--tx3)">Dom</b>${c}</div></div>`;
+  }).join('');
+  document.getElementById('ofs-cal-tbody').innerHTML=[...tecs].sort((a,b)=>falta.get(b.nome).length-falta.get(a.nome).length||a.nome.localeCompare(b.nome,'pt-BR')).map(t=>{
+    const f=falta.get(t.nome);
+    return `<tr data-tec="${eh(t.nome)}" onclick="ofsCalEscolher(this.dataset.tec)" style="cursor:pointer${t.nome===ofsCalTec?';background:rgba(239,68,68,.10)':''}"><td style="white-space:nowrap"><b>${eh(t.nome)}</b></td><td>${eh(t.uf)}</td><td style="white-space:nowrap">${eh(t.grupo)}</td><td class="n"><b style="color:${f.length?'#ef4444':'var(--tx3)'}">${f.length}</b></td><td style="color:var(--tx3);font-size:11.5px">${f.length?f.map(d=>d.slice(8)+'/'+d.slice(5,7)).join(', '):'—'}</td></tr>`;}).join('');
+}
 function ofsPresCsv(){
   const campo=v=>{let t=String(v==null?'':v);if(/^[=+\-@\t]/.test(t))t="'"+t;return'"'+t.replace(/"/g,'""')+'"';};
   const cab=['Dia','Técnico','UF','Grupo','Situação','Atividades','Baixadas','Sem baixa','1ª baixa','Última baixa'];
@@ -32659,7 +32713,7 @@ function renderOfs(){
   if(ctxDia){ofsChDia=new Chart(ctxDia,{type:'line',plugins:DL?[DL]:[],data:{labels:diaK.map(d=>{const p=d.split('-');return`${p[2]}/${p[1]}`;}),datasets:[{data:diaK.map(d=>diaMap[d]),borderColor:'#06b6d4',backgroundColor:'rgba(6,182,212,.12)',fill:true,tension:0.4,pointRadius:4,pointHoverRadius:6,clip:false}]},options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:24,right:10,bottom:4}},plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>`${ctx.raw} atividades`}},datalabels:DL?{anchor:'top',align:'top',color:'#1e40af',font:{size:9,weight:'700'},formatter:v=>v,clip:false}:{display:false}},scales:{x:{grid:{color:'rgba(128,128,128,.1)'},ticks:{color:'#1e40af',font:{size:10,weight:'600'}}},y:{grid:{color:'rgba(128,128,128,.1)'},ticks:{color:'var(--tx2)',font:{size:10}}}}}})}
   const selTec=document.getElementById('ofs-selTec');
   if(selTec){const prev=selTec.value;selTec.innerHTML='<option value="">Todos os técnicos</option>'+sorted.map(t=>`<option value="${t.nome}">${t.nome} [${t.uf}]</option>`).join('');if(prev&&sorted.find(t=>t.nome===prev))selTec.value=prev;}
-  ofsRenderPresenca();ofsRenderPrazo(rows);ofsRenderCards(rows);ofsRenderAlerts(tecs);updateClearBtns();
+  ofsRenderPresenca();ofsRenderCalFaltas();ofsRenderPrazo(rows);ofsRenderCards(rows);ofsRenderAlerts(tecs);updateClearBtns();
 }
 function ofsRenderCards(rows){
   if(!rows)rows=ofsFilteredRows();
