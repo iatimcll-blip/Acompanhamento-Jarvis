@@ -134,12 +134,11 @@ async function codificarEstado(st) {
   return btoa(JSON.stringify({ z: 1, d: btoa(b) }));
 }
 
-/* mesma conta do painel: PBKDF2-SHA256 sobre o SHA-256 da senha */
-async function derivar(pre, saltHex, iter) {
-  const k = await crypto.subtle.importKey('raw', enc.encode(pre), 'PBKDF2', false, ['deriveBits']);
-  const salt = new Uint8Array(saltHex.match(/../g).map(h => parseInt(h, 16)));
-  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, k, 256);
-  return Array.from(new Uint8Array(bits)).map(x => x.toString(16).padStart(2, '0')).join('');
+/* p3: o navegador manda D = PBKDF2(SHA-256(senha), sal, iter) (o Worker não aguenta 600 mil voltas);
+   aqui só se confere SHA-256(D) contra o que está gravado — D nunca aparece na base pública. */
+async function sha256hex(t) {
+  const b = await crypto.subtle.digest('SHA-256', enc.encode(t));
+  return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join('');
 }
 async function usuariosDaBase(env) {
   const { content } = await getSyncState(env);
@@ -151,7 +150,7 @@ const versaoSenha = u => String((u && u.pass) || '').slice(-16);
 
 async function fazerLogin(env, request, payload) {
   const nome = String(payload.username || '').trim().slice(0, 60);
-  const pre = String(payload.hash || '');
+  const pre = String(payload.d || '');
   if (!nome || !/^[0-9a-f]{64}$/.test(pre)) return { ok: false, status: 400, error: 'Dados de login inválidos.' };
   if (env.LOGIN_LIMITER) {
     const ip = request.headers.get('CF-Connecting-IP') || 'x';
@@ -161,10 +160,11 @@ async function fazerLogin(env, request, payload) {
   const users = await usuariosDaBase(env);
   const u = users.find(x => !x.isGuest && x.pass && String(x.username).toLowerCase() === nome.toLowerCase());
   let ok = false;
-  if (u && u.passType === 'p2') {
+  if (u && u.passType === 'p3') {
     const p = String(u.pass).split('$');
-    const iter = Number(p[1]);
-    if (p.length === 4 && iter >= 100000 && iter <= 2000000) ok = iguais(await derivar(pre, p[2], iter), p[3]);
+    ok = p.length === 4 && p[0] === 'p3' && iguais(await sha256hex(pre), p[3]);
+  } else {
+    await sha256hex(pre); // custo parecido, sem revelar se o usuário existe
   }
   if (!ok) return { ok: false, status: 401, error: 'Usuário ou senha inválidos.' };
   const token = await emitirToken(env, u.username, u.role || 'viewer', versaoSenha(u));
@@ -183,8 +183,8 @@ async function protegerUsuarios(env, sessao, content) {
   const final = atual.map(x => ({ ...x }));
   const meuNovo = (Array.isArray(novo.users) ? novo.users : []).find(x => x && x.username === sessao.u);
   const k = final.findIndex(x => x.username === sessao.u);
-  if (meuNovo && k >= 0 && meuNovo.passType === 'p2' && /^p2\$\d{5,7}\$[0-9a-f]{32}\$[0-9a-f]{64}$/.test(String(meuNovo.pass || ''))) {
-    final[k] = { ...final[k], pass: meuNovo.pass, passType: 'p2', trocar: false };
+  if (meuNovo && k >= 0 && meuNovo.passType === 'p3' && /^p3\$\d{5,7}\$[0-9a-f]{32}\$[0-9a-f]{64}$/.test(String(meuNovo.pass || ''))) {
+    final[k] = { ...final[k], pass: meuNovo.pass, passType: 'p3', trocar: false };
   }
   const mudou = JSON.stringify(final) !== JSON.stringify(novo.users);
   novo.users = final;

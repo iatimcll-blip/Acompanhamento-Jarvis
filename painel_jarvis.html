@@ -8,7 +8,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID = '2026-12-22T22:00:00-03:00';</script>
+window.APP_BUILD_ID = '2026-12-22T23:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -17721,15 +17721,18 @@ async function _senhaDerivar(pre,saltHex,iter){
   const salt=new Uint8Array(saltHex.match(/../g).map(h=>parseInt(h,16)));
   return _senhaHex(await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:iter,hash:'SHA-256'},k,256));
 }
-async function senhaGravavel(pre){const salt=_senhaHex(crypto.getRandomValues(new Uint8Array(16)));return'p2$'+SENHA_ITER+'$'+salt+'$'+await _senhaDerivar(pre,salt,SENHA_ITER);}
+/* Formato p3 (2026-12-22): pass = 'p3$iter$sal$SHA256(D)', onde D = PBKDF2(SHA-256(senha), sal, iter). O navegador calcula D
+   (600 mil voltas) e o servidor só confere SHA256(D): quem lê a base pública não consegue entrar nem repetir o login. */
+async function _sha256hex(t){return _senhaHex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)));}
+async function senhaGravavel(pre){const salt=_senhaHex(crypto.getRandomValues(new Uint8Array(16)));return'p3$'+SENHA_ITER+'$'+salt+'$'+await _sha256hex(await _senhaDerivar(pre,salt,SENHA_ITER));}
+async function senhaPreparo(u,raw){const p=String((u&&u.pass)||'').split('$');if(p.length!==4||p[0]!=='p3')return'';return _senhaDerivar(await hashPass(raw),p[2],Number(p[1]));}
 async function senhaConfere(u,raw){
-  if(!u||u.isGuest||!u.pass)return false;
-  if(u.passType==='p2'){const p=String(u.pass).split('$');return p.length===4&&await _senhaDerivar(await hashPass(raw),p[2],Number(p[1]))===p[3];}
-  if(u.passType==='sha256')return u.pass===await hashPass(raw);
-  return u.pass===encPass(raw);
+  if(!u||u.isGuest||!u.pass||u.passType!=='p3')return false;
+  const d=await senhaPreparo(u,raw);
+  return !!d&&await _sha256hex(d)===String(u.pass).split('$')[3];
 }
 /* cadastro marcado para troca, ou ainda no formato antigo (exposto): a pessoa cria uma senha nova */
-const precisaTrocarSenha=u=>!!(u&&!u.isGuest&&(u.trocar||u.passType!=='p2'));
+const precisaTrocarSenha=u=>!!(u&&!u.isGuest&&(u.trocar||u.passType!=='p3'));
 const _senhaVersao=u=>String((u&&u.pass)||'').slice(-16);
 function sessaoGravar(u){try{localStorage.setItem(SESSION_KEY,JSON.stringify({u:u.username,v:_senhaVersao(u)}));}catch(_){}}
 function sessaoLer(){try{const j=JSON.parse(localStorage.getItem(SESSION_KEY)||'null');return j&&typeof j.u==='string'?j:null;}catch(_){return null;}}
@@ -17749,7 +17752,7 @@ async function senhaPublicar(nome,pass){
     const lista=Array.isArray(st.users)&&st.users.length?st.users:getUsers();
     const k=lista.findIndex(u=>u.username===nome);
     if(k<0)throw new Error('usuário não encontrado na base compartilhada');
-    lista[k]={...lista[k],pass,passType:'p2',trocar:false};
+    lista[k]={...lista[k],pass,passType:'p3',trocar:false};
     st.users=lista;st.usersAt=new Date().toISOString();
     try{
       await _syncPutViaWorker(r.sha,await _ghStateToB64(st));
@@ -17786,7 +17789,7 @@ async function senhaTrocaSalvar(ev){
   try{
     if(await senhaConfere(currentUser,a)){erro('A nova senha precisa ser diferente da atual.');return;}
     const novo=await senhaPublicar(currentUser.username,await senhaGravavel(await hashPass(a)));
-    currentUser=novo;sessaoGravar(novo);senhaTrocaFechar();await workerLogin(novo.username,a);
+    currentUser=novo;sessaoGravar(novo);senhaTrocaFechar();await workerLogin(novo,a);
     _ghToast('Senha trocada ✓ Vale para todos os aparelhos.','var(--green-dk)',6000);
   }catch(e){erro('Não foi possível salvar (verifique a internet e tente de novo): '+(e&&e.message||e));}
   finally{if(document.getElementById('senha-salvar')){bt.disabled=false;bt.textContent='Salvar senha';}}
@@ -18901,7 +18904,7 @@ async function loginUser(ev){
     await Promise.race([syncRemoteUsers(),new Promise(ok=>setTimeout(ok,9000))]);
     let user=getUsers().find(u=>!u.isGuest&&u.username.toLowerCase()===username.toLowerCase());
     if(!user||!await senhaConfere(user,passRaw)){showLogin('Usuário ou senha inválidos.');return}
-    const wl=await workerLogin(user.username,passRaw);
+    const wl=await workerLogin(user,passRaw);
     if(!wl.ok&&(wl.status===401||wl.status===429)){showLogin(wl.status===429?(wl.error||'Muitas tentativas. Aguarde 1 minuto.'):'Usuário ou senha inválidos.');return}
     currentUser=user;
     sessaoGravar(user);
@@ -18965,7 +18968,7 @@ async function createSecondaryUser(){
   if(pass.length<SENHA_MIN){alert('Informe uma senha com pelo menos '+SENHA_MIN+' caracteres.');return}
   const users=getUsers();
   if(users.some(u=>u.username.toLowerCase()===username.toLowerCase())){alert('Usuário já existe.');return}
-  users.push({username,pass:await senhaGravavel(await hashPass(pass)),passType:'p2',trocar:true,role});
+  users.push({username,pass:await senhaGravavel(await hashPass(pass)),passType:'p3',trocar:true,role});
   usersAt=new Date().toISOString();
   saveUsers(users);
   saveState();
@@ -18973,6 +18976,16 @@ async function createSecondaryUser(){
   document.getElementById('new-pass').value='';
   document.getElementById('new-role').value='viewer';
   renderUsers();
+}
+async function resetUserSenha(username){
+  if(!canEdit()||username===GUEST_USERNAME)return;
+  const t=prompt('Senha PROVISÓRIA para "'+username+'" (mín. '+SENHA_MIN+' caracteres, com letras e números). A pessoa será obrigada a trocar no primeiro acesso:');
+  if(t===null)return;
+  if(t.length<SENHA_MIN||!/[A-Za-zÀ-ÿ]/.test(t)||!/\d/.test(t)){alert('Use pelo menos '+SENHA_MIN+' caracteres, com letras e números.');return}
+  const users=getUsers(),k=users.findIndex(u=>u.username===username);if(k<0)return;
+  users[k]={...users[k],pass:await senhaGravavel(await hashPass(t)),passType:'p3',trocar:true};
+  usersAt=new Date().toISOString();saveUsers(users);saveState();renderUsers();
+  _ghToast('Senha provisória definida para '+username+'.','var(--green-dk)',5000);
 }
 function deleteUser(username){
   if(!canEdit()||username==='admin'||username===GUEST_USERNAME)return;
@@ -19072,8 +19085,9 @@ function renderUsers(){
     const roleTxt=u.isGuest?'Visitante — sem login, painéis definidos pelo admin':eh(roleLabel(u.role));
     const fixedRole=u.username==='admin'||u.isGuest;
     const roleSelect=fixedRole?'':`<select class="mini-btn" style="padding:4px 6px" title="Alterar tipo de usuário" onchange="changeUserRole('${eh(u.username)}',this.value)"><option value="viewer"${role==='viewer'?' selected':''}>Usuário</option><option value="sr"${role==='sr'?' selected':''}>Usuário Sr</option><option value="admin"${role==='admin'?' selected':''}>Admin</option></select>`;
+    const rstBtn=u.isGuest?'':`<button class="mini-btn" title="Definir uma senha provisória (a pessoa troca no próximo acesso)" onclick="resetUserSenha('${eh(u.username)}')"><i class="ti ti-key"></i> Redefinir senha</button>`;
     const tailBtn=u.username==='admin'?'<span class="user-role">fixo</span>':(u.isGuest?'<span class="user-role">fixo — sem senha</span>':`<button class="mini-btn" onclick="deleteUser('${eh(u.username)}')">Excluir</button>`);
-    return`<div class="user-row"><div><b>${eh(u.username)}</b><div class="user-role">${roleTxt}</div></div>${roleSelect}${cfgBtn}${tailBtn}</div>`;
+    return`<div class="user-row"><div><b>${eh(u.username)}</b><div class="user-role">${roleTxt}</div></div>${roleSelect}${cfgBtn}${rstBtn}${tailBtn}</div>`;
   }).join('');
 }
 
@@ -25681,9 +25695,10 @@ const WTOKEN_KEY='atrix:wtoken:v1';
 function _wTokenLer(){try{const j=JSON.parse(localStorage.getItem(WTOKEN_KEY)||'null');return j&&j.t&&j.exp>Date.now()+60000?j:null;}catch(_){return null;}}
 function _wTokenHeader(){const j=_wTokenLer();return j?'Bearer '+j.t:'';}
 function _wTokenLimpar(){try{localStorage.removeItem(WTOKEN_KEY);}catch(_){}}
-async function workerLogin(username,passRaw){
+async function workerLogin(user,passRaw){
   try{
-    const res=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'login',username,hash:await hashPass(passRaw)})});
+    const username=user.username;
+    const res=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'login',username,d:await senhaPreparo(user,passRaw)})});
     const b=await res.json().catch(()=>({}));
     if(res.ok&&b.ok&&b.token){try{localStorage.setItem(WTOKEN_KEY,JSON.stringify({t:b.token,exp:b.expiraEm||Date.now()+11*3600e3,u:username}));}catch(_){}return{ok:true};}
     return{ok:false,status:res.status,error:b.error||''};
