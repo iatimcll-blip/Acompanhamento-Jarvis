@@ -10,7 +10,7 @@ const { chromium } = require('playwright');
 const PORTA = 47832;
 const ORIGEM = 'https://iatimcll-blip.github.io';
 const OFS = 'https://alloha.fs.ocs.oraclecloud.com/';
-const VERSAO = 1;
+const VERSAO = 2;
 const PERFIL = path.join(process.env.LOCALAPPDATA || process.env.HOME || '.', 'JarvisOfsEspelho', 'perfil');
 
 let ctx = null;
@@ -77,7 +77,7 @@ async function evento(e) {
 const srv = http.createServer(async (req, res) => {
   if (req.headers.host !== '127.0.0.1:' + PORTA || req.headers.origin !== ORIGEM) { res.writeHead(403); return res.end(); }
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, { 'Access-Control-Allow-Origin': ORIGEM, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '600', Vary: 'Origin' });
+    res.writeHead(204, { 'Access-Control-Allow-Origin': ORIGEM, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '600', 'Access-Control-Allow-Private-Network': 'true', Vary: 'Origin' });
     return res.end();
   }
   ultimoUso = Date.now();
