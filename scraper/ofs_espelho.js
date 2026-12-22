@@ -5,18 +5,20 @@
    envia senha, código ou cookie para lugar nenhum: o perfil do navegador fica só neste computador. */
 const http = require('http');
 const path = require('path');
+const crypto = require('crypto');
 const { chromium } = require('playwright');
 
 const PORTA = 47832;
 const ORIGEM = 'https://iatimcll-blip.github.io';
 const OFS = 'https://alloha.fs.ocs.oraclecloud.com/';
-const VERSAO = 2;
+const VERSAO = 3;
 const PERFIL = path.join(process.env.LOCALAPPDATA || process.env.HOME || '.', 'JarvisOfsEspelho', 'perfil');
 
 let ctx = null;
 let page = null;
 let abrindo = null;
 let ultimoUso = Date.now();
+let hashTela = '';
 
 async function garantir(w, h) {
   if (page && !page.isClosed()) return page;
@@ -45,8 +47,8 @@ async function garantir(w, h) {
 }
 
 function responder(res, codigo, corpo, tipo) {
-  const base = { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': ORIGEM, Vary: 'Origin' };
-  if (Buffer.isBuffer(corpo)) { res.writeHead(codigo, { ...base, 'Content-Type': tipo }); return res.end(corpo); }
+  const base = { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': ORIGEM, 'Access-Control-Expose-Headers': 'X-Hash', Vary: 'Origin' };
+  if (Buffer.isBuffer(corpo)) { res.writeHead(codigo, { ...base, 'Content-Type': tipo, 'X-Hash': hashTela }); return res.end(corpo); }
   res.writeHead(codigo, { ...base, 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(corpo));
 }
@@ -95,7 +97,11 @@ const srv = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && req.url.startsWith('/tela')) {
       if (!page || page.isClosed()) return responder(res, 409, { erro: 'fechado' });
-      const img = await page.screenshot({ type: 'jpeg', quality: 70 });
+      /* qualidade moderada e só envia a imagem quando a tela mudou (deixa o painel leve) */
+      const img = await page.screenshot({ type: 'jpeg', quality: 55 });
+      hashTela = crypto.createHash('md5').update(img).digest('hex');
+      const antes = (new URL(req.url, 'http://x').searchParams.get('h') || '');
+      if (antes === hashTela) return responder(res, 200, { igual: true, hash: hashTela });
       return responder(res, 200, img, 'image/jpeg');
     }
     if (req.method === 'POST' && req.url === '/evento') {
