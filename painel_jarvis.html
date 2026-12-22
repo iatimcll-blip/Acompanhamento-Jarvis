@@ -2,11 +2,13 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID = '2026-12-22T20:00:00-03:00';</script>
+window.APP_BUILD_ID = '2026-12-22T22:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -17784,7 +17786,7 @@ async function senhaTrocaSalvar(ev){
   try{
     if(await senhaConfere(currentUser,a)){erro('A nova senha precisa ser diferente da atual.');return;}
     const novo=await senhaPublicar(currentUser.username,await senhaGravavel(await hashPass(a)));
-    currentUser=novo;sessaoGravar(novo);senhaTrocaFechar();
+    currentUser=novo;sessaoGravar(novo);senhaTrocaFechar();await workerLogin(novo.username,a);
     _ghToast('Senha trocada ✓ Vale para todos os aparelhos.','var(--green-dk)',6000);
   }catch(e){erro('Não foi possível salvar (verifique a internet e tente de novo): '+(e&&e.message||e));}
   finally{if(document.getElementById('senha-salvar')){bt.disabled=false;bt.textContent='Salvar senha';}}
@@ -18177,7 +18179,7 @@ async function fetchGhRawState(){
     const ctl=typeof AbortController!=='undefined'?new AbortController():null;
     const tm=ctl?setTimeout(()=>ctl.abort(),25000):null;
     const res=await fetch(ATRIX_WORKER_URL,{method:'POST',signal:ctl?ctl.signal:undefined,
-      headers:{'Content-Type':'application/json','X-Atrix-Secret':ATRIX_WORKER_SECRET},body:JSON.stringify({action:'sync_get'})});
+      headers:{'Content-Type':'application/json','Authorization':_wTokenHeader()},body:JSON.stringify({action:'sync_get'})});
     if(tm)clearTimeout(tm);
     const body=await res.json().catch(()=>({}));
     if(res.ok&&body.ok&&body.content){
@@ -18899,6 +18901,8 @@ async function loginUser(ev){
     await Promise.race([syncRemoteUsers(),new Promise(ok=>setTimeout(ok,9000))]);
     let user=getUsers().find(u=>!u.isGuest&&u.username.toLowerCase()===username.toLowerCase());
     if(!user||!await senhaConfere(user,passRaw)){showLogin('Usuário ou senha inválidos.');return}
+    const wl=await workerLogin(user.username,passRaw);
+    if(!wl.ok&&(wl.status===401||wl.status===429)){showLogin(wl.status===429?(wl.error||'Muitas tentativas. Aguarde 1 minuto.'):'Usuário ou senha inválidos.');return}
     currentUser=user;
     sessaoGravar(user);
     document.getElementById('login-pass').value='';
@@ -18920,7 +18924,7 @@ function loginAsGuest(){
   hideLogin();applyUiZoom();buildPreventSysGrid();resetPreventForm();restoreState();restoreActiveTab();applyPermissions();iniciarAtualizacaoAutomaticaSla();iniciarSincronizacaoAutomatica();_renderGhLastSyncBadge();
 }
 function logoutUser(){
-  localStorage.removeItem(SESSION_KEY);
+  localStorage.removeItem(SESSION_KEY);_wTokenLimpar();
   closeUserPanel();showLogin('');
 }
 /* não existe mais "senha padrão": só apaga a cópia local dos cadastros e busca a atual */
@@ -18936,7 +18940,7 @@ function initAuth(){
   const se=sessaoLer();
   if(se){
     const user=getUsers().find(u=>u.username.toLowerCase()===se.u.toLowerCase());
-    if(user&&user.pass&&_senhaVersao(user)===se.v){
+    if(user&&user.pass&&_senhaVersao(user)===se.v&&_wTokenLer()){
       currentUser=user;
       hideLogin();applyUiZoom();buildPreventSysGrid();resetPreventForm();restoreState();restoreActiveTab();applyPermissions();iniciarAtualizacaoAutomaticaSla();iniciarSincronizacaoAutomatica();_renderGhLastSyncBadge();
       if(precisaTrocarSenha(currentUser))senhaTrocaAbrir();
@@ -24826,7 +24830,7 @@ function _encTicketRender(){
    O raw fica só como reserva se o Worker falhar. */
 async function _pbiLerStatus(){
   try{
-    const r=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json','X-Atrix-Secret':ATRIX_WORKER_SECRET},body:JSON.stringify({action:'pbi_status'})});
+    const r=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json','Authorization':_wTokenHeader()},body:JSON.stringify({action:'pbi_status'})});
     const j=await r.json();
     if(r.ok&&j&&j.ok)return j.status||null;
   }catch(_){}
@@ -24880,7 +24884,7 @@ async function biAtualizarAb(btn){
   if(_pbiTimer){_ghToast('O agente do BI já está rodando — acompanhe no botão.','var(--blue)',4000);return;}
   _pbiBotoes('BI · iniciando…',true);
   try{
-    const res=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json','X-Atrix-Secret':ATRIX_WORKER_SECRET},body:JSON.stringify({action:'pbi_dispatch'})});
+    const res=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json','Authorization':_wTokenHeader()},body:JSON.stringify({action:'pbi_dispatch'})});
     const j=await res.json().catch(()=>({}));
     if(!res.ok||!j.ok)throw new Error(j.error||('HTTP '+res.status));
     const ref=j.alreadyRunning&&j.startedAt?j.startedAt:new Date().toISOString();
@@ -25006,7 +25010,7 @@ function canBiEnc(){return _biLogadoVe(['encerrados','semIntervencao','prefeitur
 function abrirBiEnc(){window.open(PBI_ENC_URL,'_blank','noopener,noreferrer');}
 async function _pbiEncLerStatus(){
   try{
-    const r=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json','X-Atrix-Secret':ATRIX_WORKER_SECRET},body:JSON.stringify({action:'pbi_status',alvo:'enc'})});
+    const r=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json','Authorization':_wTokenHeader()},body:JSON.stringify({action:'pbi_status',alvo:'enc'})});
     const j=await r.json();if(r.ok&&j&&j.ok)return j.status||null;
   }catch(_){}
   try{const r=await fetch('https://raw.githubusercontent.com/'+GH_SYNC_OWNER+'/'+GH_SYNC_REPO+'/main/data/pbi-enc-status.json?t='+Date.now(),{cache:'no-store'});return r.ok?await r.json():null;}catch(_){return null;}
@@ -25034,7 +25038,7 @@ async function biEncAtualizar(){
   if(_pbiEncTimer){_ghToast('O agente do BI ENC já está rodando — acompanhe no botão.','var(--blue)',4000);return;}
   _pbiEncBotoes('BI ENC · iniciando…',true);
   try{
-    const res=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json','X-Atrix-Secret':ATRIX_WORKER_SECRET},body:JSON.stringify({action:'pbi_dispatch',alvo:'enc'})});
+    const res=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json','Authorization':_wTokenHeader()},body:JSON.stringify({action:'pbi_dispatch',alvo:'enc'})});
     const j=await res.json().catch(()=>({}));
     if(!res.ok||!j.ok)throw new Error(j.error||('HTTP '+res.status));
     _ghToast(j.alreadyRunning?'Já havia uma atualização pelo BI ENC em andamento — acompanhando.':'Atualização do B2B Encerrados pelo BI iniciada ✓','var(--green-dk)',5000);
@@ -25131,7 +25135,7 @@ function canBiRede(){return _biLogadoVe(['encerrados','semIntervencao','prefeitu
 function abrirBiRede(){window.open(PBI_REDE_URL,'_blank','noopener,noreferrer');}
 async function _pbiRedeLerStatus(){
   try{
-    const r=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json','X-Atrix-Secret':ATRIX_WORKER_SECRET},body:JSON.stringify({action:'pbi_status',alvo:'rede'})});
+    const r=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json','Authorization':_wTokenHeader()},body:JSON.stringify({action:'pbi_status',alvo:'rede'})});
     const j=await r.json();if(r.ok&&j&&j.ok)return j.status||null;
   }catch(_){}
   try{const r=await fetch('https://raw.githubusercontent.com/'+GH_SYNC_OWNER+'/'+GH_SYNC_REPO+'/main/data/pbi-enc-status.json?t='+Date.now(),{cache:'no-store'});return r.ok?await r.json():null;}catch(_){return null;}
@@ -25166,9 +25170,9 @@ async function biRedeAtualizar(){
   _pbiRedeBotoes('BI REDE · iniciando…',true);
   try{
     /* o Worker antigo não conhece o alvo 'rede' e acionaria o agente do B2B Abertos: só segue se ele confirmar o alvo */
-    const chk=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json','X-Atrix-Secret':ATRIX_WORKER_SECRET},body:JSON.stringify({action:'pbi_status',alvo:'rede'})}).then(r=>r.json()).catch(()=>({}));
+    const chk=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json','Authorization':_wTokenHeader()},body:JSON.stringify({action:'pbi_status',alvo:'rede'})}).then(r=>r.json()).catch(()=>({}));
     if(!chk||chk.alvo!=='rede')throw new Error('o Worker do servidor ainda não foi atualizado para o BI REDE (precisa de implantação)');
-    const res=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json','X-Atrix-Secret':ATRIX_WORKER_SECRET},body:JSON.stringify({action:'pbi_dispatch',alvo:'rede'})});
+    const res=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json','Authorization':_wTokenHeader()},body:JSON.stringify({action:'pbi_dispatch',alvo:'rede'})});
     const j=await res.json().catch(()=>({}));
     if(!res.ok||!j.ok)throw new Error(j.error||('HTTP '+res.status));
     _ghToast(j.alreadyRunning?'Já havia uma atualização pelo BI REDE em andamento — acompanhando.':'Atualização do Painel Rede pelo BI iniciada ✓','var(--green-dk)',5000);
@@ -25665,18 +25669,38 @@ function _atrixStopProgressPolling(finished){
    de QUALQUER dispositivo, não só no aparelho onde alguém colou um Token do GitHub nas
    configurações de sincronização. O Worker guarda o token real como secret do lado do
    servidor (nunca chega ao navegador) e só expõe essa ação fixa (cancelar execuções
-   presas + disparar o workflow), protegida por um segredo simples (ATRIX_WORKER_SECRET,
+   presas + disparar o workflow), protegida por sessão assinada pelo servidor (antes: segredo no código, removido em 2026-12-22;
    não é autenticação de usuário real — decisão consciente, o pior caso é alguém disparar
    o ciclo sem precisar) e por um limite de frequência checado no servidor contra o
    histórico real de execuções do GitHub Actions (vale pra todos os dispositivos ao mesmo
    tempo, não só pra quem clicou). Ver worker/atrix-trigger.js. */
 const ATRIX_WORKER_URL='https://atrix-trigger.acompanhamento-jarvis.workers.dev';
-const ATRIX_WORKER_SECRET='VO_zOhXIvnPpkfPXhT5HX9HkmE1-7fsc';
+/* SEGURANÇA (2026-12-22): não existe mais segredo no código. Quem grava na base ou dispara robôs
+   precisa de uma sessão assinada pelo Worker, emitida só após conferir usuário e senha no servidor. */
+const WTOKEN_KEY='atrix:wtoken:v1';
+function _wTokenLer(){try{const j=JSON.parse(localStorage.getItem(WTOKEN_KEY)||'null');return j&&j.t&&j.exp>Date.now()+60000?j:null;}catch(_){return null;}}
+function _wTokenHeader(){const j=_wTokenLer();return j?'Bearer '+j.t:'';}
+function _wTokenLimpar(){try{localStorage.removeItem(WTOKEN_KEY);}catch(_){}}
+async function workerLogin(username,passRaw){
+  try{
+    const res=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'login',username,hash:await hashPass(passRaw)})});
+    const b=await res.json().catch(()=>({}));
+    if(res.ok&&b.ok&&b.token){try{localStorage.setItem(WTOKEN_KEY,JSON.stringify({t:b.token,exp:b.expiraEm||Date.now()+11*3600e3,u:username}));}catch(_){}return{ok:true};}
+    return{ok:false,status:res.status,error:b.error||''};
+  }catch(e){return{ok:false,status:0,error:'rede'};}
+}
+/* o servidor recusou a sessão (vencida, senha trocada): volta para o login, os dados locais ficam */
+let _wExpirando=false;
+function _wSessaoExpirada(){
+  if(_wExpirando||!currentUser||currentUser.isGuest)return;_wExpirando=true;
+  _wTokenLimpar();try{localStorage.removeItem(SESSION_KEY);}catch(_){}
+  showLogin('Sua sessão expirou. Entre novamente.');setTimeout(()=>{_wExpirando=false;},3000);
+}
 async function _atrixTriggerViaWorker(force){
   const tickets=abSrc().map(d=>({rowKey:d.rowKey,id:d.id,ticketId:d.ticketId||'',cliente:d.cliente||'',link:d.link||'',substatus:d.substatus||'',uf:d.uf||'',cidade:d.cidade||''})).filter(t=>t.link);
   const res=await fetch(ATRIX_WORKER_URL,{
     method:'POST',
-    headers:{'Content-Type':'application/json','X-Atrix-Secret':ATRIX_WORKER_SECRET},
+    headers:{'Content-Type':'application/json','Authorization':_wTokenHeader()},
     body:JSON.stringify({tickets,force:!!force})
   });
   const body=await res.json().catch(()=>({}));
@@ -25704,7 +25728,7 @@ async function _atrixTriggerViaWorker(force){
 async function _syncGetViaWorker(){
   const res=await fetch(ATRIX_WORKER_URL,{
     method:'POST',
-    headers:{'Content-Type':'application/json','X-Atrix-Secret':ATRIX_WORKER_SECRET},
+    headers:{'Content-Type':'application/json','Authorization':_wTokenHeader()},
     body:JSON.stringify({action:'sync_get'})
   });
   const body=await res.json().catch(()=>({}));
@@ -25714,11 +25738,12 @@ async function _syncGetViaWorker(){
 async function _syncPutViaWorker(sha,content){
   const res=await fetch(ATRIX_WORKER_URL,{
     method:'POST',
-    headers:{'Content-Type':'application/json','X-Atrix-Secret':ATRIX_WORKER_SECRET},
+    headers:{'Content-Type':'application/json','Authorization':_wTokenHeader()},
     body:JSON.stringify({action:'sync_put',sha,content})
   });
   const body=await res.json().catch(()=>({}));
   if(!res.ok||!body.ok){
+    if(res.status===401)_wSessaoExpirada();
     const err=new Error(body.error||('Falha ao salvar estado (HTTP '+res.status+')'));
     err.status=res.status;
     throw err;

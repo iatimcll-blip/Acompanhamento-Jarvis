@@ -26,9 +26,11 @@ function utf8ToBase64(str) {
 
 function corsHeaders(env) {
   return {
-    'Access-Control-Allow-Origin': env.ALLOWED_ORIGIN || '*',
+    'Access-Control-Allow-Origin': env.ALLOWED_ORIGIN || 'https://iatimcll-blip.github.io',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, X-Atrix-Secret',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Max-Age': '600',
+    Vary: 'Origin',
   };
 }
 
@@ -46,6 +48,148 @@ function ghHeaders(env, extra = {}) {
     'User-Agent': 'atrix-trigger-worker',
     ...extra,
   };
+}
+
+
+/*
+ * SEGURANÇA (2026-12-22): o segredo compartilhado que ficava no HTML público foi
+ * ELIMINADO. Agora toda ação que ESCREVE (gravar a base, disparar robôs, publicar
+ * chamados) exige uma sessão assinada (HMAC-SHA256, 12 h) emitida por `login`, que
+ * confere usuário e senha NO SERVIDOR contra os cadastros da base (PBKDF2). Leituras
+ * (sync_get e status) continuam abertas porque os mesmos dados já são públicos no
+ * repositório. Quem não é Admin não consegue alterar cadastros/papéis/permissões de
+ * ninguém (o Worker reimpõe a lista de usuários) — só a própria senha.
+ * Secret necessário: SESSION_SECRET (wrangler secret put SESSION_SECRET).
+ */
+const SESSAO_HORAS = 12;
+const MAX_CONTENT_B64 = 8 * 1024 * 1024;   // base64 do sync-state (hoje ~2 MB)
+const MAX_TICKETS = 20000;
+const enc = new TextEncoder();
+
+function b64u(bytes) {
+  let b = '';
+  for (const x of bytes) b += String.fromCharCode(x);
+  return btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function unb64u(str) {
+  str = str.replace(/-/g, '+').replace(/_/g, '/');
+  while (str.length % 4) str += '=';
+  const b = atob(str);
+  const out = new Uint8Array(b.length);
+  for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i);
+  return out;
+}
+function iguais(a, b) { // comparação em tempo constante
+  a = String(a); b = String(b);
+  let d = a.length ^ b.length;
+  const n = Math.max(a.length, b.length);
+  for (let i = 0; i < n; i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  return d === 0;
+}
+async function hmacKey(env) {
+  return crypto.subtle.importKey('raw', enc.encode(env.SESSION_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+}
+async function emitirToken(env, u, r, v) {
+  const corpo = b64u(enc.encode(JSON.stringify({ u, r, v, exp: Date.now() + SESSAO_HORAS * 3600e3 })));
+  const sig = b64u(new Uint8Array(await crypto.subtle.sign('HMAC', await hmacKey(env), enc.encode(corpo))));
+  return corpo + '.' + sig;
+}
+async function lerSessao(request, env) {
+  if (!env.SESSION_SECRET) return null;
+  const h = request.headers.get('Authorization') || '';
+  const t = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
+  const [corpo, sig] = t.split('.');
+  if (!corpo || !sig) return null;
+  const esperado = b64u(new Uint8Array(await crypto.subtle.sign('HMAC', await hmacKey(env), enc.encode(corpo))));
+  if (!iguais(sig, esperado)) return null;
+  try {
+    const d = JSON.parse(new TextDecoder().decode(unb64u(corpo)));
+    if (!d || typeof d.u !== 'string' || !(d.exp > Date.now())) return null;
+    return d;
+  } catch (e) { return null; }
+}
+
+/* base64 do arquivo sync-state.json  <->  objeto de estado (mesmo formato do painel) */
+async function gunzipB64(d) {
+  const bin = atob(d);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const ds = new DecompressionStream('gzip');
+  const w = ds.writable.getWriter(); w.write(bytes); w.close();
+  return new Response(ds.readable).text();
+}
+async function decodificarEstado(b64) {
+  const w = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(String(b64).replace(/\n/g, '')), c => c.charCodeAt(0))));
+  if (w && typeof w.z !== 'undefined' && w.d) {
+    if (w.z === 1) return JSON.parse(await gunzipB64(w.d));
+    return JSON.parse(decodeURIComponent(escape(atob(w.d))));
+  }
+  return w;
+}
+async function codificarEstado(st) {
+  const cs = new Blob([JSON.stringify(st)]).stream().pipeThrough(new CompressionStream('gzip'));
+  const gz = new Uint8Array(await new Response(cs).arrayBuffer());
+  let b = '';
+  for (let i = 0; i < gz.length; i++) b += String.fromCharCode(gz[i]);
+  return btoa(JSON.stringify({ z: 1, d: btoa(b) }));
+}
+
+/* mesma conta do painel: PBKDF2-SHA256 sobre o SHA-256 da senha */
+async function derivar(pre, saltHex, iter) {
+  const k = await crypto.subtle.importKey('raw', enc.encode(pre), 'PBKDF2', false, ['deriveBits']);
+  const salt = new Uint8Array(saltHex.match(/../g).map(h => parseInt(h, 16)));
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, k, 256);
+  return Array.from(new Uint8Array(bits)).map(x => x.toString(16).padStart(2, '0')).join('');
+}
+async function usuariosDaBase(env) {
+  const { content } = await getSyncState(env);
+  if (!content) return [];
+  const st = await decodificarEstado(content);
+  return Array.isArray(st && st.users) ? st.users : [];
+}
+const versaoSenha = u => String((u && u.pass) || '').slice(-16);
+
+async function fazerLogin(env, request, payload) {
+  const nome = String(payload.username || '').trim().slice(0, 60);
+  const pre = String(payload.hash || '');
+  if (!nome || !/^[0-9a-f]{64}$/.test(pre)) return { ok: false, status: 400, error: 'Dados de login inválidos.' };
+  if (env.LOGIN_LIMITER) {
+    const ip = request.headers.get('CF-Connecting-IP') || 'x';
+    const r = await env.LOGIN_LIMITER.limit({ key: ip + '|' + nome.toLowerCase() });
+    if (!r.success) return { ok: false, status: 429, error: 'Muitas tentativas. Aguarde 1 minuto.' };
+  }
+  const users = await usuariosDaBase(env);
+  const u = users.find(x => !x.isGuest && x.pass && String(x.username).toLowerCase() === nome.toLowerCase());
+  let ok = false;
+  if (u && u.passType === 'p2') {
+    const p = String(u.pass).split('$');
+    const iter = Number(p[1]);
+    if (p.length === 4 && iter >= 100000 && iter <= 2000000) ok = iguais(await derivar(pre, p[2], iter), p[3]);
+  }
+  if (!ok) return { ok: false, status: 401, error: 'Usuário ou senha inválidos.' };
+  const token = await emitirToken(env, u.username, u.role || 'viewer', versaoSenha(u));
+  return { ok: true, status: 200, token, role: u.role || 'viewer', expiraEm: Date.now() + SESSAO_HORAS * 3600e3 };
+}
+
+/* Quem não é Admin só pode mudar a PRÓPRIA senha; o resto de `users` vem da base atual. */
+async function protegerUsuarios(env, sessao, content) {
+  let novo;
+  try { novo = await decodificarEstado(content); } catch (e) { return { erro: 'Conteúdo inválido.' }; }
+  if (!novo || typeof novo !== 'object' || Array.isArray(novo)) return { erro: 'Conteúdo inválido.' };
+  const atual = await usuariosDaBase(env);
+  const eu = atual.find(x => x.username === sessao.u);
+  if (!eu || versaoSenha(eu) !== sessao.v) return { erro: 'Sessão expirada. Entre novamente.', status: 401 };
+  if (eu.role === 'admin') return { content, admin: true };
+  const final = atual.map(x => ({ ...x }));
+  const meuNovo = (Array.isArray(novo.users) ? novo.users : []).find(x => x && x.username === sessao.u);
+  const k = final.findIndex(x => x.username === sessao.u);
+  if (meuNovo && k >= 0 && meuNovo.passType === 'p2' && /^p2\$\d{5,7}\$[0-9a-f]{32}\$[0-9a-f]{64}$/.test(String(meuNovo.pass || ''))) {
+    final[k] = { ...final[k], pass: meuNovo.pass, passType: 'p2', trocar: false };
+  }
+  const mudou = JSON.stringify(final) !== JSON.stringify(novo.users);
+  novo.users = final;
+  if (mudou && novo.usersAt !== undefined) novo.usersAt = new Date().toISOString();
+  return { content: mudou ? await codificarEstado(novo) : content, admin: false };
 }
 
 async function getLatestRunAgeMinutes(env) {
@@ -191,9 +335,20 @@ export default {
       return json({ ok: false, error: 'Corpo da requisição inválido.' }, 400, env);
     }
 
-    const secret = request.headers.get('X-Atrix-Secret') || '';
-    if (!env.APP_SHARED_SECRET || secret !== env.APP_SHARED_SECRET) {
-      return json({ ok: false, error: 'Não autorizado.' }, 403, env);
+    const acao = payload.action || 'atrix';
+    const LEITURAS = ['sync_get', 'pbi_status', 'air_status'];
+    if (!env.SESSION_SECRET) return json({ ok: false, error: 'Servidor sem SESSION_SECRET configurado.' }, 503, env);
+    if (acao === 'login') {
+      try {
+        const r = await fazerLogin(env, request, payload);
+        if (!r.ok) return json({ ok: false, error: r.error }, r.status, env);
+        return json({ ok: true, token: r.token, role: r.role, expiraEm: r.expiraEm }, 200, env);
+      } catch (e) { return json({ ok: false, error: 'Falha ao validar o login.' }, 500, env); }
+    }
+    let sessao = null;
+    if (!LEITURAS.includes(acao)) {
+      sessao = await lerSessao(request, env);
+      if (!sessao) return json({ ok: false, error: 'Não autorizado. Entre novamente.' }, 401, env);
     }
 
     /* Ações de sincronização geral — ver comentário grande antes de getSyncState().
@@ -273,7 +428,12 @@ export default {
     }
     if (payload.action === 'sync_put') {
       try {
-        await putSyncState(env, payload.sha || null, payload.content);
+        if (typeof payload.content !== 'string' || !payload.content || payload.content.length > MAX_CONTENT_B64) {
+          return json({ ok: false, error: 'Conteúdo inválido ou grande demais.' }, 413, env);
+        }
+        const pr = await protegerUsuarios(env, sessao, payload.content);
+        if (pr.erro) return json({ ok: false, error: pr.erro }, pr.status || 400, env);
+        await putSyncState(env, payload.sha || null, pr.content);
         return json({ ok: true }, 200, env);
       } catch (e) {
         const status = e.status === 409 ? 409 : 500;
@@ -295,6 +455,9 @@ export default {
         }
       }
 
+      if (Array.isArray(payload.tickets) && payload.tickets.length > MAX_TICKETS) {
+        return json({ ok: false, error: 'Lista de chamados grande demais.' }, 413, env);
+      }
       await pushTicketsJson(env, payload.tickets);
       await cancelQueuedRuns(env);
       await dispatchWorkflow(env);
