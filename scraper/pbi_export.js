@@ -210,6 +210,7 @@ async function exportar(browser) {
   if (!fs.existsSync(STATE_FILE) && process.env.GITHUB_ACTIONS) throw Object.assign(new Error('O secret PBI_SESSION não está configurado no GitHub — o agente na nuvem não consegue abrir a sessão do Power BI.'), { code: 'config' });
   if (!fs.existsSync(STATE_FILE)) throw Object.assign(new Error('Sessão do Power BI não configurada — é preciso fazer o login do Power BI (node pbi_export.js --login).'), { code: 'login_required' });
   const ctx = await browser.newContext({ storageState: STATE_FILE, acceptDownloads: true, viewport: { width: 1600, height: 900 }, locale: 'pt-BR' });
+  await require('./pbi_comum').semPasskey(ctx);
   const page = await ctx.newPage();
   try {
     await status({ step: 1, stepTxt: 'Abrindo o relatório no Power BI' });
@@ -288,6 +289,7 @@ async function exportar(browser) {
 /* ── Filtro com a própria regra do painel (procAbBaseGeral) ──────────────── */
 async function filtrarComPainel(browser, xlsxPath) {
   const ctx = await browser.newContext();
+  await require('./pbi_comum').semPasskey(ctx);
   const page = await ctx.newPage();
   await page.route(/^https?:/, r => r.abort());   // painel local, sem rede (nada é sincronizado daqui)
   try {
@@ -340,6 +342,7 @@ async function lerSyncState() {
 }
 async function montarBaseNoPainel(browser, estado, xlsxB64, nomeArquivo) {
   const ctx = await browser.newContext();
+  await require('./pbi_comum').semPasskey(ctx);
   const page = await ctx.newPage();
   /* só o raw do GitHub (atrix_updates.json para reaplicar os substatus do Atrix); o Worker e
      qualquer gravação ficam bloqueados — quem grava é este script. */

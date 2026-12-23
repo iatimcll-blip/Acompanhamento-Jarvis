@@ -242,6 +242,7 @@ async function exportarTabela(page) {
 async function exportar(browser) {
   sessao();
   const ctx = await browser.newContext({ storageState: STATE_FILE, acceptDownloads: true, viewport: { width: 1366, height: 768 }, locale: 'pt-BR' });
+  await require('./pbi_comum').semPasskey(ctx);
   const page = await ctx.newPage();
   try {
     await status({ step: 1, stepTxt: 'Abrindo o relatório B2B v5_AIR' });
@@ -290,6 +291,7 @@ async function lerSyncState() {
 }
 async function montarBaseEnc(browser, estado, ex, nomeArquivo) {
   const ctx = await browser.newContext();
+  await require('./pbi_comum').semPasskey(ctx);
   const page = await ctx.newPage();
   await page.route(/^https?:/, r => /raw\.githubusercontent\.com/.test(r.request().url()) ? r.continue() : r.abort());
   try {

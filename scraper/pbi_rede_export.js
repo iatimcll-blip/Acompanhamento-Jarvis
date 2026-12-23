@@ -81,6 +81,7 @@ async function ajustarPeriodo(page, ini, fim) {
 async function exportar(browser, ano) {
   sessao();
   const ctx = await browser.newContext({ storageState: STATE_FILE, acceptDownloads: true, viewport: { width: 1366, height: 768 }, locale: 'pt-BR' });
+  await require('./pbi_comum').semPasskey(ctx);
   const page = await ctx.newPage();
   const PRONTO = 'text=Base Resumida';
   try {
@@ -132,6 +133,7 @@ async function exportar(browser, ano) {
 /* monta a base do Painel Rede com o próprio código do painel (rdeApplyRows) e devolve o estado */
 async function montarBaseRede(browser, estado, xlsx, nomeArquivo) {
   const ctx = await browser.newContext();
+  await require('./pbi_comum').semPasskey(ctx);
   const page = await ctx.newPage();
   await page.route(/^https?:/, r => /raw\.githubusercontent\.com/.test(r.request().url()) ? r.continue() : r.abort());
   try {

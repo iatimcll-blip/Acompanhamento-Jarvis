@@ -285,4 +285,15 @@ async function autenticarPeloAuthenticator(page, onNumero, log) {
   } catch (e) { L('Authenticator: não foi possível usar (' + e.message + ').'); return false; }
 }
 
-module.exports = { chaveSessao, guardarSessaoCifrada, abrirSessaoCifrada, carregarSessao, salvarSessao, resolverLogin, lerTicketRecente, saidaFallback, vigiaVivo, pedirLoginNoPC, autenticarPeloAuthenticator, autenticarComReenvio, comPrazo, fechar, vigiarRodada, aguardarRelatorio, mascarar, minutosNaFila, PEDIDO_VELHO_MIN, AUTH_ESPERA_MS };
+/* 2026-12-23: sem suporte a chave de acesso (passkey/Windows Hello) a Microsoft não abre a tela "Detecção facial, impressão
+   digital, PIN ou chave de segurança" — que o servidor não consegue usar e que travava o login até esgotar o tempo — e
+   segue para a lista de métodos, onde o agente escolhe o Authenticator. Vale para todos os contextos do navegador do agente. */
+const SEM_PASSKEY = `(() => { try {
+  const rej = () => Promise.reject(new DOMException('Not allowed', 'NotAllowedError'));
+  if (navigator.credentials) { navigator.credentials.get = rej; navigator.credentials.create = rej; }
+  try { delete window.PublicKeyCredential; } catch (_) {}
+  try { Object.defineProperty(window, 'PublicKeyCredential', { value: undefined, configurable: true }); } catch (_) {}
+} catch (_) {} })();`;
+async function semPasskey(ctx) { try { await ctx.addInitScript(SEM_PASSKEY); } catch (_) {} return ctx; }
+
+module.exports = { SEM_PASSKEY, semPasskey, chaveSessao, guardarSessaoCifrada, abrirSessaoCifrada, carregarSessao, salvarSessao, resolverLogin, lerTicketRecente, saidaFallback, vigiaVivo, pedirLoginNoPC, autenticarPeloAuthenticator, autenticarComReenvio, comPrazo, fechar, vigiarRodada, aguardarRelatorio, mascarar, minutosNaFila, PEDIDO_VELHO_MIN, AUTH_ESPERA_MS };
