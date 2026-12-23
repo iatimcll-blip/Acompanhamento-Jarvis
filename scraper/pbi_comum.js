@@ -256,8 +256,15 @@ async function autenticarPeloAuthenticator(page, onNumero, log) {
       }
       /* 3) "Continuar conectado?" > Sim */
       if (await page.locator('#KmsiCheckboxField, #KmsiDescription').count().catch(() => 0)) { await page.locator('#idSIButton9').click().catch(() => {}); L('Authenticator: "Continuar conectado" > Sim.'); await page.waitForTimeout(2000); continue; }
+      /* 3b) 2026-12-23: a Microsoft passou a abrir a tela de chave de acesso (Windows Hello, impressão digital, PIN ou chave
+         de segurança), que o servidor não tem como usar e que travava a rodada até o tempo esgotar. Aqui se escolhe
+         "Entrar de outra forma" (ou Cancelar) para cair na lista de métodos, onde o passo 4 escolhe o Authenticator. */
+      if (/Detec[cç][aã]o Facial|impress[aã]o digital|chave de seguran|Windows Hello|passkey|security key|fingerprint/i.test(titulo + ' ' + t.slice(0, 200)) && Date.now() - ultimaAcao > 4000) {
+        const alt = page.locator('#signInAnotherWay, #idA_PWD_SwitchToCredPicker, a, button, [role=button], [role=link]').filter({ hasText: /^\s*(Entrar|Fazer login|Fazer logon|Iniciar sess[aã]o)?\s*(de )?(outra|outras) (forma|maneira|op[cç][aã]o)|Sign in another way|Other ways to sign in|Use (a )?different (method|option)|Cancelar|Cancel\s*$/i }).first();
+        if (await alt.count().catch(() => 0) && await alt.isVisible().catch(() => false)) { ultimaAcao = Date.now(); L('Authenticator: tela de chave de acesso — escolhendo outra forma de entrar.'); await alt.click().catch(() => {}); await page.waitForTimeout(2500); continue; }
+      }
       /* 4) lista de métodos > Authenticator */
-      const tile = page.locator('[data-bind*="$parent.tile"]').filter({ hasText: /Microsoft Authenticator/i }).first();
+      const tile = page.locator('[data-bind*="$parent.tile"], [role=button], [data-test-id]').filter({ hasText: /(Aprovar|Approve).{0,40}Microsoft Authenticator|Microsoft Authenticator/i }).first();
       if (await tile.count() && await tile.isVisible().catch(() => false)) { envios++; L('Authenticator: escolhendo "Aprovar uma solicitação em meu aplicativo Microsoft Authenticator".'); numeroPublicado = null; await tile.click().catch(() => {}); await page.waitForTimeout(2500); continue; }
       /* 5) tela de senha > "Entrar de outra forma" */
       const outra = page.locator('#idA_PWD_SwitchToCredPicker');
