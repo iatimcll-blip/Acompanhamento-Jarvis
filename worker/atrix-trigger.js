@@ -388,7 +388,13 @@ export default {
         const r = await fetch(base, { headers: ghHeaders(env) });
         if (r.ok) {
           const d = await r.json();
-          const ativa = (d.workflow_runs || []).find(x => x.status === 'queued' || x.status === 'in_progress' || x.status === 'waiting' || x.status === 'pending');
+          /* rodada parada na fila há mais de 45 min (reserva no PC desligado) não conta como "em andamento": é cancelada */
+          const lista = d.workflow_runs || [];
+          const velha = x => (x.status === 'queued' || x.status === 'waiting' || x.status === 'pending') && Date.now() - new Date(x.created_at).getTime() > 45 * 60000;
+          for (const x of lista.filter(velha)) {
+            await fetch(`${GH_API}/repos/${env.GH_OWNER}/${env.GH_REPO}/actions/runs/${x.id}/cancel`, { method: 'POST', headers: ghHeaders(env) }).catch(() => {});
+          }
+          const ativa = lista.find(x => !velha(x) && (x.status === 'queued' || x.status === 'in_progress' || x.status === 'waiting' || x.status === 'pending'));
           if (ativa) return json({ ok: true, alreadyRunning: true, startedAt: ativa.created_at }, 200, env);
         }
         await dispatchWorkflow(env, wf);
@@ -417,7 +423,13 @@ export default {
         const r = await fetch(base, { headers: ghHeaders(env) });
         if (r.ok) {
           const d = await r.json();
-          const ativa = (d.workflow_runs || []).find(x => x.status === 'queued' || x.status === 'in_progress' || x.status === 'waiting' || x.status === 'pending');
+          /* rodada parada na fila há mais de 45 min (reserva no PC desligado) não conta como "em andamento": é cancelada */
+          const lista = d.workflow_runs || [];
+          const velha = x => (x.status === 'queued' || x.status === 'waiting' || x.status === 'pending') && Date.now() - new Date(x.created_at).getTime() > 45 * 60000;
+          for (const x of lista.filter(velha)) {
+            await fetch(`${GH_API}/repos/${env.GH_OWNER}/${env.GH_REPO}/actions/runs/${x.id}/cancel`, { method: 'POST', headers: ghHeaders(env) }).catch(() => {});
+          }
+          const ativa = lista.find(x => !velha(x) && (x.status === 'queued' || x.status === 'in_progress' || x.status === 'waiting' || x.status === 'pending'));
           if (ativa) return json({ ok: true, alreadyRunning: true, startedAt: ativa.created_at }, 200, env);
         }
         await dispatchWorkflow(env, wf);
