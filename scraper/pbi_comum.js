@@ -220,7 +220,7 @@ const BLOQUEIO = /AADSTS53\d{3,4}|não (é possível|pode) acessar (isso|isto|es
 async function autenticarPeloAuthenticator(page, onNumero, log) {
   const L = (...a) => { try { (log || console.log)(...a); } catch (_) {} };
   const fim = Date.now() + AUTH_ESPERA_MS + 150000;
-  let diagPasskey = false, diagFeito = false, envios = 0, numeroPublicado = null, ultimaAcao = 0, esperaDesde = 0, ultimoTitulo = '', semContaDesde = 0;
+  let backs = 0, diagTelas = 0, diagPasskey = false, diagFeito = false, envios = 0, numeroPublicado = null, ultimaAcao = 0, esperaDesde = 0, ultimoTitulo = '', semContaDesde = 0;
   const texto = () => page.evaluate(() => ((document.body && document.body.innerText) || '').replace(/\s+/g, ' ').slice(0, 600)).catch(() => '');
   try {
     while (Date.now() < fim) {
@@ -239,7 +239,7 @@ async function autenticarPeloAuthenticator(page, onNumero, log) {
       }).catch(() => '');
       const telaAprovar = /Aprovar entrada|Abra o aplicativo (Microsoft )?Authenticator|aprove a solicitação|Aprovar solicitação|Verifique seu telefone|Approve sign in/i.test(t);
       const titulo = await page.evaluate(() => { const h = [...document.querySelectorAll('#loginHeader, [role="heading"], h1')].find(e => e.offsetParent !== null); return h ? h.textContent.replace(/\s+/g, ' ').trim() : ''; }).catch(() => '');
-      if (titulo && titulo !== ultimoTitulo) { ultimoTitulo = titulo; L('Authenticator: tela «' + mascarar(titulo).slice(0, 60) + '»'); }
+      if (titulo && titulo !== ultimoTitulo) { ultimoTitulo = titulo; L('Authenticator: tela «' + mascarar(titulo).slice(0, 60) + '»'); if (diagTelas++ < 8) { try { const c = await page.evaluate(() => [...document.querySelectorAll('a,button,input[type=submit],[role=button],[role=link],[data-bind*="tile"]')].filter(e => e.offsetParent !== null).map(e => ((e.id ? '#' + e.id + ' ' : '') + (e.innerText || e.value || '')).replace(/\\s+/g, ' ').trim().slice(0, 60)).slice(0, 12)); L('   opções: ' + mascarar(c.join(' | '))); } catch (_) {} } }
       if (BLOQUEIO.test(t)) { L('Authenticator: a Microsoft recusou o acesso deste servidor.'); return 'bloqueado'; }
       if (numero || telaAprovar) {
         if (!esperaDesde) esperaDesde = Date.now();
@@ -268,7 +268,11 @@ async function autenticarPeloAuthenticator(page, onNumero, log) {
           const d = await page.evaluate(() => ({ txt: ((document.body && document.body.innerText) || '').replace(/\s+/g, ' ').slice(0, 420), ctl: [...document.querySelectorAll('a,button,input[type=submit],[role=button],[role=link]')].filter(e => e.offsetParent !== null).map(e => ((e.id ? '#' + e.id + ' ' : '') + (e.innerText || e.value || '')).replace(/\s+/g, ' ').trim().slice(0, 50)).slice(0, 14) }));
           L('Diagnóstico (chave de acesso) tela: ' + mascarar(d.txt)); L('Diagnóstico (chave de acesso) botões: ' + mascarar(d.ctl.join(' | ')));
         } catch (_) {} }
-        const alt = page.locator('#signInAnotherWay, #idA_PWD_SwitchToCredPicker, a, button, [role=button], [role=link]').filter({ hasText: /^\s*(Entrar|Fazer login|Fazer logon|Iniciar sess[aã]o)?\s*(de )?(outra|outras) (forma|maneira|op[cç][aã]o)|Sign in another way|Other ways to sign in|Use (a )?different (method|option)|Cancelar|Cancel\s*$/i }).first();
+        /* Confirmado em 2026-12-23 (log da rodada): essa tela tem "Voltar" (#idBtn_Back) e "Tentar novamente" (#idSIButton9). Voltar leva à
+           lista de métodos/senha, onde os passos abaixo escolhem o Authenticator. */
+        const voltar = page.locator('#idBtn_Back');
+        if (backs < 4 && await voltar.count().catch(() => 0) && await voltar.isVisible().catch(() => false)) { backs++; ultimaAcao = Date.now(); L('Authenticator: tela de chave de acesso — clicando em Voltar para escolher o Authenticator (' + backs + ').'); await voltar.click().catch(() => {}); await page.waitForTimeout(3000); continue; }
+        const alt = page.locator('#signInAnotherWay, #idA_PWD_SwitchToCredPicker, #moreOptions, a, button, [role=button], [role=link]').filter({ hasText: /^\s*(Entrar|Fazer login|Fazer logon|Iniciar sess[aã]o)?\s*(de )?(outra|outras) (forma|maneira|op[cç][aã]o)|Sign in another way|Other ways to sign in|Use (a )?different (method|option)|Cancelar|Cancel\s*$/i }).first();
         if (await alt.count().catch(() => 0) && await alt.isVisible().catch(() => false)) { ultimaAcao = Date.now(); L('Authenticator: tela de chave de acesso — escolhendo outra forma de entrar.'); await alt.click().catch(() => {}); await page.waitForTimeout(2500); continue; }
       }
       /* 4) lista de métodos > Authenticator */
