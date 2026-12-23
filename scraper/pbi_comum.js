@@ -220,7 +220,7 @@ const BLOQUEIO = /AADSTS53\d{3,4}|não (é possível|pode) acessar (isso|isto|es
 async function autenticarPeloAuthenticator(page, onNumero, log) {
   const L = (...a) => { try { (log || console.log)(...a); } catch (_) {} };
   const fim = Date.now() + AUTH_ESPERA_MS + 150000;
-  let backs = 0, diagTelas = 0, diagPasskey = false, diagFeito = false, envios = 0, numeroPublicado = null, ultimaAcao = 0, esperaDesde = 0, ultimoTitulo = '', semContaDesde = 0;
+  let maisCliques = 0, telaDesde = 0, telaChave = '', backs = 0, diagTelas = 0, diagPasskey = false, diagFeito = false, envios = 0, numeroPublicado = null, ultimaAcao = 0, esperaDesde = 0, ultimoTitulo = '', semContaDesde = 0;
   const texto = () => page.evaluate(() => ((document.body && document.body.innerText) || '').replace(/\s+/g, ' ').slice(0, 600)).catch(() => '');
   try {
     while (Date.now() < fim) {
@@ -240,6 +240,7 @@ async function autenticarPeloAuthenticator(page, onNumero, log) {
       const telaAprovar = /Aprovar entrada|Abra o aplicativo (Microsoft )?Authenticator|aprove a solicitação|Aprovar solicitação|Verifique seu telefone|Approve sign in/i.test(t);
       const titulo = await page.evaluate(() => { const h = [...document.querySelectorAll('#loginHeader, [role="heading"], h1')].find(e => e.offsetParent !== null); return h ? h.textContent.replace(/\s+/g, ' ').trim() : ''; }).catch(() => '');
       if (titulo && titulo !== ultimoTitulo) { ultimoTitulo = titulo; L('Authenticator: tela «' + mascarar(titulo).slice(0, 60) + '»'); if (diagTelas++ < 8) { try { const c = await page.evaluate(() => [...document.querySelectorAll('a,button,input[type=submit],[role=button],[role=link],[data-bind*="tile"]')].filter(e => e.offsetParent !== null).map(e => ((e.id ? '#' + e.id + ' ' : '') + (e.innerText || e.value || '')).replace(/\\s+/g, ' ').trim().slice(0, 60)).slice(0, 12)); L('   opções: ' + mascarar(c.join(' | '))); } catch (_) {} } }
+      { const chave = titulo + '|' + t.slice(0, 80); if (chave !== telaChave) { telaChave = chave; telaDesde = Date.now(); } else if (!numero && !telaAprovar && Date.now() - telaDesde > 90000) { L('Authenticator: a mesma tela ficou parada por 90 s («' + mascarar(titulo).slice(0, 50) + '») — desistindo para tentar o PC principal.'); return false; } }
       if (BLOQUEIO.test(t)) { L('Authenticator: a Microsoft recusou o acesso deste servidor.'); return 'bloqueado'; }
       if (numero || telaAprovar) {
         if (!esperaDesde) esperaDesde = Date.now();
@@ -270,6 +271,17 @@ async function autenticarPeloAuthenticator(page, onNumero, log) {
         } catch (_) {} }
         /* Confirmado em 2026-12-23 (log da rodada): essa tela tem "Voltar" (#idBtn_Back) e "Tentar novamente" (#idSIButton9). Voltar leva à
            lista de métodos/senha, onde os passos abaixo escolhem o Authenticator. */
+        /* "…" (#moreOptions) abre o menu de outras formas de entrar; escolhe o Authenticator (nunca a senha). */
+        const mais = page.locator('#moreOptions');
+        if (maisCliques < 3 && await mais.count().catch(() => 0) && await mais.isVisible().catch(() => false)) {
+          maisCliques++; ultimaAcao = Date.now(); L('Authenticator: abrindo o menu de outras formas de entrar (' + maisCliques + ').');
+          await mais.click().catch(() => {}); await page.waitForTimeout(1500);
+          const itens = page.locator('[role=menuitem], [role=option], [role=menu] a, [role=menu] button, [role=menu] li, #moreOptionsMenu *, .ms-ContextualMenu-link, [data-bind*="moreOptions"] a');
+          try { const tx = await itens.evaluateAll(els => els.filter(e => e.offsetParent !== null).map(e => (e.innerText || '').replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 10)); L('   menu: ' + mascarar(tx.join(' | '))); } catch (_) {}
+          const alvo = itens.filter({ hasText: /Authenticator|aplicativo|outra (forma|maneira)|other way|another way|Sign in another way/i }).first();
+          if (await alvo.count().catch(() => 0)) { L('Authenticator: escolhendo outra forma de entrar no menu.'); await alvo.click().catch(() => {}); await page.waitForTimeout(2500); }
+          continue;
+        }
         const voltar = page.locator('#idBtn_Back');
         if (backs < 4 && await voltar.count().catch(() => 0) && await voltar.isVisible().catch(() => false)) { backs++; ultimaAcao = Date.now(); L('Authenticator: tela de chave de acesso — clicando em Voltar para escolher o Authenticator (' + backs + ').'); await voltar.click().catch(() => {}); await page.waitForTimeout(3000); continue; }
         const alt = page.locator('#signInAnotherWay, #idA_PWD_SwitchToCredPicker, #moreOptions, a, button, [role=button], [role=link]').filter({ hasText: /^\s*(Entrar|Fazer login|Fazer logon|Iniciar sess[aã]o)?\s*(de )?(outra|outras) (forma|maneira|op[cç][aã]o)|Sign in another way|Other ways to sign in|Use (a )?different (method|option)|Cancelar|Cancel\s*$/i }).first();
