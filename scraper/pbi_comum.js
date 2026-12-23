@@ -275,11 +275,13 @@ async function autenticarPeloAuthenticator(page, onNumero, log) {
         const mais = page.locator('#moreOptions');
         if (maisCliques < 3 && await mais.count().catch(() => 0) && await mais.isVisible().catch(() => false)) {
           maisCliques++; ultimaAcao = Date.now(); L('Authenticator: abrindo o menu de outras formas de entrar (' + maisCliques + ').');
+          const folhas = () => page.evaluate(() => [...document.querySelectorAll('a,button,li,span,div,[role]')].filter(e => e.offsetParent !== null && e.children.length <= 1).map(e => (e.id ? '#' + e.id + ' ' : '') + (e.innerText || '').replace(/\s+/g, ' ').trim()).filter(x => x && x.length < 70));
+          const antes = new Set(await folhas().catch(() => []));
           await mais.click().catch(() => {}); await page.waitForTimeout(1500);
-          const itens = page.locator('[role=menuitem], [role=option], [role=menu] a, [role=menu] button, [role=menu] li, #moreOptionsMenu *, .ms-ContextualMenu-link, [data-bind*="moreOptions"] a');
-          try { const tx = await itens.evaluateAll(els => els.filter(e => e.offsetParent !== null).map(e => (e.innerText || '').replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 10)); L('   menu: ' + mascarar(tx.join(' | '))); } catch (_) {}
-          const alvo = itens.filter({ hasText: /Authenticator|aplicativo|outra (forma|maneira)|other way|another way|Sign in another way/i }).first();
-          if (await alvo.count().catch(() => 0)) { L('Authenticator: escolhendo outra forma de entrar no menu.'); await alvo.click().catch(() => {}); await page.waitForTimeout(2500); }
+          const novos = (await folhas().catch(() => [])).filter(x => !antes.has(x));
+          L('   menu (novos itens): ' + mascarar([...new Set(novos)].slice(0, 12).join(' | ')));
+          const alvo = page.locator('a,button,li,[role=menuitem],[role=link],[role=button],span,div').filter({ hasText: /^\s*(Op[cç][õo]es de (entrada|login|logon)|Sign-in options|Outras? (formas?|maneiras?|op[cç][õo]es)|Other ways|Usar (o )?Authenticator)/i }).last();
+          if (await alvo.count().catch(() => 0)) { L('Authenticator: escolhendo "opções de entrada" no menu.'); await alvo.click().catch(() => {}); await page.waitForTimeout(2500); }
           continue;
         }
         const voltar = page.locator('#idBtn_Back');
