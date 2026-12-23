@@ -220,7 +220,7 @@ const BLOQUEIO = /AADSTS53\d{3,4}|não (é possível|pode) acessar (isso|isto|es
 async function autenticarPeloAuthenticator(page, onNumero, log) {
   const L = (...a) => { try { (log || console.log)(...a); } catch (_) {} };
   const fim = Date.now() + AUTH_ESPERA_MS + 150000;
-  let diagFeito = false, envios = 0, numeroPublicado = null, ultimaAcao = 0, esperaDesde = 0, ultimoTitulo = '', semContaDesde = 0;
+  let diagPasskey = false, diagFeito = false, envios = 0, numeroPublicado = null, ultimaAcao = 0, esperaDesde = 0, ultimoTitulo = '', semContaDesde = 0;
   const texto = () => page.evaluate(() => ((document.body && document.body.innerText) || '').replace(/\s+/g, ' ').slice(0, 600)).catch(() => '');
   try {
     while (Date.now() < fim) {
@@ -264,6 +264,10 @@ async function autenticarPeloAuthenticator(page, onNumero, log) {
          de segurança), que o servidor não tem como usar e que travava a rodada até o tempo esgotar. Aqui se escolhe
          "Entrar de outra forma" (ou Cancelar) para cair na lista de métodos, onde o passo 4 escolhe o Authenticator. */
       if (/Detec[cç][aã]o Facial|impress[aã]o digital|chave de seguran|Windows Hello|passkey|security key|fingerprint/i.test(titulo + ' ' + t.slice(0, 200)) && Date.now() - ultimaAcao > 4000) {
+        if (!diagPasskey) { diagPasskey = true; try {
+          const d = await page.evaluate(() => ({ txt: ((document.body && document.body.innerText) || '').replace(/\s+/g, ' ').slice(0, 420), ctl: [...document.querySelectorAll('a,button,input[type=submit],[role=button],[role=link]')].filter(e => e.offsetParent !== null).map(e => ((e.id ? '#' + e.id + ' ' : '') + (e.innerText || e.value || '')).replace(/\s+/g, ' ').trim().slice(0, 50)).slice(0, 14) }));
+          L('Diagnóstico (chave de acesso) tela: ' + mascarar(d.txt)); L('Diagnóstico (chave de acesso) botões: ' + mascarar(d.ctl.join(' | ')));
+        } catch (_) {} }
         const alt = page.locator('#signInAnotherWay, #idA_PWD_SwitchToCredPicker, a, button, [role=button], [role=link]').filter({ hasText: /^\s*(Entrar|Fazer login|Fazer logon|Iniciar sess[aã]o)?\s*(de )?(outra|outras) (forma|maneira|op[cç][aã]o)|Sign in another way|Other ways to sign in|Use (a )?different (method|option)|Cancelar|Cancel\s*$/i }).first();
         if (await alt.count().catch(() => 0) && await alt.isVisible().catch(() => false)) { ultimaAcao = Date.now(); L('Authenticator: tela de chave de acesso — escolhendo outra forma de entrar.'); await alt.click().catch(() => {}); await page.waitForTimeout(2500); continue; }
       }
@@ -298,6 +302,7 @@ const SEM_PASSKEY = `(() => { try {
   try { delete window.PublicKeyCredential; } catch (_) {}
   try { Object.defineProperty(window, 'PublicKeyCredential', { value: undefined, configurable: true }); } catch (_) {}
 } catch (_) {} })();`;
-async function semPasskey(ctx) { try { await ctx.addInitScript(SEM_PASSKEY); } catch (_) {} return ctx; }
+/* EXPERIMENTO 2026-12-23: desligado por padrão (PBI_SEM_PASSKEY=1 liga) para comparar a falha 'A solicitação não foi enviada' com e sem o bloqueio. */
+async function semPasskey(ctx) { if (process.env.PBI_SEM_PASSKEY !== '1') return ctx; try { await ctx.addInitScript(SEM_PASSKEY); } catch (_) {} return ctx; }
 
 module.exports = { SEM_PASSKEY, semPasskey, chaveSessao, guardarSessaoCifrada, abrirSessaoCifrada, carregarSessao, salvarSessao, resolverLogin, lerTicketRecente, saidaFallback, vigiaVivo, pedirLoginNoPC, autenticarPeloAuthenticator, autenticarComReenvio, comPrazo, fechar, vigiarRodada, aguardarRelatorio, mascarar, minutosNaFila, PEDIDO_VELHO_MIN, AUTH_ESPERA_MS };
