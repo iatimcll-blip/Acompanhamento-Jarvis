@@ -220,7 +220,7 @@ const BLOQUEIO = /AADSTS53\d{3,4}|não (é possível|pode) acessar (isso|isto|es
 async function autenticarPeloAuthenticator(page, onNumero, log) {
   const L = (...a) => { try { (log || console.log)(...a); } catch (_) {} };
   const fim = Date.now() + AUTH_ESPERA_MS + 150000;
-  let envios = 0, numeroPublicado = null, ultimaAcao = 0, esperaDesde = 0, ultimoTitulo = '', semContaDesde = 0;
+  let diagFeito = false, envios = 0, numeroPublicado = null, ultimaAcao = 0, esperaDesde = 0, ultimoTitulo = '', semContaDesde = 0;
   const texto = () => page.evaluate(() => ((document.body && document.body.innerText) || '').replace(/\s+/g, ' ').slice(0, 600)).catch(() => '');
   try {
     while (Date.now() < fim) {
@@ -250,6 +250,10 @@ async function autenticarPeloAuthenticator(page, onNumero, log) {
       esperaDesde = 0;
       /* 2) solicitação não enviada / negada / expirada > PEDE DE NOVO (Avançar) */
       if (/A solicitação não foi enviada|Não foi possível enviar uma notificação|solicitação (foi )?negada|solicitação expirou|Sign-in was denied|request wasn't sent/i.test(t)) {
+        if (!diagFeito) { diagFeito = true; try {
+          const d = await page.evaluate(() => ({ txt: ((document.body && document.body.innerText) || '').replace(/\s+/g, ' ').slice(0, 420), ctl: [...document.querySelectorAll('a,button,input[type=submit],[role=button]')].filter(e => e.offsetParent !== null).map(e => ((e.id ? '#' + e.id + ' ' : '') + (e.innerText || e.value || '')).replace(/\s+/g, ' ').trim().slice(0, 50)).slice(0, 12) }));
+          L('Diagnóstico da tela: ' + mascarar(d.txt)); L('Diagnóstico dos botões: ' + mascarar(d.ctl.join(' | ')));
+        } catch (_) {} }
         if (envios >= 5) { L('Authenticator: a Microsoft não enviou/recebeu a solicitação após ' + envios + ' tentativas.'); return false; }
         const av = page.locator('#idSIButton9, #idSubmit_SAOTCAS_Continue, input[type=submit]').first();
         if (await av.count()) { envios++; L('Authenticator: solicitação falhou — pedindo a autenticação de novo (tentativa ' + (envios + 1) + ').'); numeroPublicado = null; await page.waitForTimeout(8000 * envios); await av.click().catch(() => {}); await page.waitForTimeout(2500); continue; }
