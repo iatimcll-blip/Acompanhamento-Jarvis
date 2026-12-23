@@ -8,7 +8,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID = '2026-12-22T23:00:00-03:00';</script>
+window.APP_BUILD_ID = '2026-12-23T10:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -8331,6 +8331,10 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
       <button type="button" class="jm-btn jg-btn" aria-expanded="false"><i class="ti ti-dots"></i><span class="jm-nome">Outros</span><span class="jm-atual"></span><i class="ti ti-chevron-down jm-seta"></i></button>
       <div class="jg-pop" role="group" aria-label="Outros">
       <div class="jg-titulo">Outros</div>
+      <button class="ntab" id="ntab-autenticador" onclick="switchTab('autenticador')">
+        <i class="ti ti-shield-lock"></i><span class="ntab-label"> Autenticador</span>
+        <span class="ntab-badge nb-red" id="nb-autenticador" style="display:none">!</span>
+      </button>
       <button class="ntab ntab-main" id="ntab-aportes" onclick="switchTab('aportes')">
         <i class="ti ti-cash"></i><span class="ntab-label"> Aportes Combustível</span>
       </button>
@@ -16079,6 +16083,12 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
       </div>
     </div>
   </div>
+  <div class="panel" id="panel-autenticador">
+    <div class="tsec-hd" style="margin-bottom:6px"><span class="tsec-title">Autenticador — aprovações pendentes</span></div>
+    <div style="font-size:12.5px;color:var(--tx2);margin-bottom:12px">Quando um agente do Power BI precisa de aprovação, o número aparece aqui, em qualquer aparelho. Abra o <b>Microsoft Authenticator</b> no celular da conta e digite o número. Aprove somente se você ou sua equipe clicou no botão agora.</div>
+    <div id="aut-cards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px"></div>
+    <div id="aut-rodape" style="font-size:11.5px;color:var(--tx3);margin-top:12px"></div>
+  </div>
   <div class="panel" id="panel-ftth">
     <input type="file" id="ftth-file" accept=".kmz,.kml" multiple hidden onchange="ftthOnFiles(this)">
     <input type="file" id="ftth-diag-file" accept=".pdf,application/pdf" multiple hidden onchange="ftthOnDiag(this)">
@@ -17894,7 +17904,7 @@ function _srEditSync(){
    desses painéis ficaram intactos (inacessíveis), pra permitir reativar sem perda. */
 /* REGRA DO USUÁRIO (2026-12-09): todo painel novo entra aqui e em PANEL_LABELS/PANEL_NAV_MAP, para o Admin poder
    liberar por usuário em "Configurar visualização". Fica fora desta lista só o que é fixo de Admin (dashboard, academico, whatsapp). */
-const ALL_PANEL_KEYS=['abertosOfs','warmap','aportes','consumoColab','executivo','air','airc','max','redirSemanal','swap','encerrados','semIntervencao','prefeitura','repetidos','rede','ofs','pop','ampli','ftth','fca'];
+const ALL_PANEL_KEYS=['autenticador','abertosOfs','warmap','aportes','consumoColab','executivo','air','airc','max','redirSemanal','swap','encerrados','semIntervencao','prefeitura','repetidos','rede','ofs','pop','ampli','ftth','fca'];
 /* RETIRADOS da navegação, do Dashboard e das permissões (2026-12-09): abertos (oculto em 12-08), b2c, eve, ativacoes.
    Painéis, código e dados continuam no arquivo. Para reativar: devolver a chave a ALL_PANEL_KEYS e TAB_SWITCHABLE_KEYS
    e apagar o bloco CSS "painéis retirados". */
@@ -17906,7 +17916,7 @@ const DEFAULT_VIEWER_PANELS=['executivo','abertos','b2c','swap','eve','encerrado
    exibir. */
 /* B2B Abertos oculto a pedido do usuário (2026-12-08): fora desta lista e escondido por CSS. A base (dAb)
    continua, porque SWAP e EVE usam a mesma. Para reativar: devolver 'abertos' aqui e tirar o CSS #ntab-ab. */
-const TAB_SWITCHABLE_KEYS=['abertosOfs','warmap','aportes','consumoColab','dashboard','academico','whatsapp','executivo','air','airc','max','redirSemanal','swap','encerrados','semIntervencao','prefeitura','rede','repetidos','ofs','pop','ftth','fca'];
+const TAB_SWITCHABLE_KEYS=['autenticador','abertosOfs','warmap','aportes','consumoColab','dashboard','academico','whatsapp','executivo','air','airc','max','redirSemanal','swap','encerrados','semIntervencao','prefeitura','rede','repetidos','ofs','pop','ftth','fca'];
 const RDE_CLUSTER_KEYS=['C','I','P','N'];
 const RDE_CLUSTER_LABELS={C:'MA CAP',I:'MA INT',P:'PI',N:'NORTE'};
 function userPerms(){
@@ -17984,6 +17994,7 @@ function slnRdeCount(){
 }
 function initials(name){return String(name||'--').split(/[.\s_-]+/).filter(Boolean).slice(0,2).map(s=>s[0]).join('').toUpperCase()||'--'}
 const PANEL_NAV_MAP={
+  autenticador:['ntab-autenticador'],
   /* Auditoria pedida pelo usuário: 'executivo' tinha entrada em ALL_PANEL_KEYS/
      PANEL_LABELS mas nunca em PANEL_NAV_MAP — applyPanelVisibility() usa
      `PANEL_NAV_MAP[tab]||[]`, então o botão ntab-exec NUNCA era escondido, mesmo se um
@@ -19000,7 +19011,7 @@ function deleteUser(username){
    já que `${PANEL_LABELS[k]}` não tinha entrada pra essas 3 chaves. Bug real, não só
    falta de nome bonito — o admin não conseguia nem saber qual painel aquele checkbox
    controlava. */
-const PANEL_LABELS={fca:'Painel FCA',abertosOfs:'Abertos OFS',warmap:'Warmup',aportes:'Aportes Combustível',consumoColab:'Consumo por Colaborador',executivo:'Painel Executivo',abertos:'B2B Abertos',air:'B2B Open (AIR)',airc:'B2C Open (AIR)',b2c:'B2C',max:'MAX',redirSemanal:'Redir (Semanal)',swap:'SWAP',eve:'EVE',encerrados:'B2B Encerrados',semIntervencao:'B2B S/Intervenção',prefeitura:'B2B Prefeitura',repetidos:'B2B Repetidos',rede:'Rede',ofs:'Produtividade OFS',combustivel:'Combustíveis',monitor:'Monitor',whatsapp:'WhatsApp',dsrVolante:'DSR Volante',sobreaviso:'Sobreaviso',ativacoes:'Ativações B2B',preventivas:'Agendamento de Preventivas',pop:'POP',auditMaterial:'Audit Material',saldoSap:'Saldo SAP',bancoHoras:'Banco de Horas',investigacaoIp:'Investigação de IPs',ampli:'Ampli'};
+const PANEL_LABELS={autenticador:'Autenticador',fca:'Painel FCA',abertosOfs:'Abertos OFS',warmap:'Warmup',aportes:'Aportes Combustível',consumoColab:'Consumo por Colaborador',executivo:'Painel Executivo',abertos:'B2B Abertos',air:'B2B Open (AIR)',airc:'B2C Open (AIR)',b2c:'B2C',max:'MAX',redirSemanal:'Redir (Semanal)',swap:'SWAP',eve:'EVE',encerrados:'B2B Encerrados',semIntervencao:'B2B S/Intervenção',prefeitura:'B2B Prefeitura',repetidos:'B2B Repetidos',rede:'Rede',ofs:'Produtividade OFS',combustivel:'Combustíveis',monitor:'Monitor',whatsapp:'WhatsApp',dsrVolante:'DSR Volante',sobreaviso:'Sobreaviso',ativacoes:'Ativações B2B',preventivas:'Agendamento de Preventivas',pop:'POP',auditMaterial:'Audit Material',saldoSap:'Saldo SAP',bancoHoras:'Banco de Horas',investigacaoIp:'Investigação de IPs',ampli:'Ampli'};
 let _permsEditUser='';
 function setUserPerms(username,perms){
   if(!canEdit())return;
@@ -24765,6 +24776,57 @@ function _pbiAvisoMfa(st,nome){
   const ate=Date.parse(st.mfaAte||'')||(Date.now()+240000);
   const conta=()=>{const el=document.getElementById('pbi-mfa-prazo');if(!el)return;const s=Math.max(0,Math.round((ate-Date.now())/1000));el.textContent=s?'Válido por '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0'):'Prazo esgotado — aguardando o agente…';};
   conta();_pbiMfaTm=setInterval(conta,1000);
+}
+/* ═══ Painel Autenticador (2026-12-23): mostra, em qualquer aparelho, o número que a Microsoft pede no Authenticator
+   para liberar o login dos agentes do Power BI (BI, BI ENC, BI REDE). Lê o status ao vivo pelo Worker (só leitura). ═══ */
+const AUT_AGENTES=[
+  {alvo:'',nome:'BI (B2B Abertos / SWAP / EVE)',acao:'biAtualizarAb(null)',pode:()=>typeof canBiAb==='function'&&canBiAb()},
+  {alvo:'enc',nome:'BI ENC (B2B Encerrados)',acao:'biEncAtualizar()',pode:()=>typeof canBiEnc==='function'&&canBiEnc()},
+  {alvo:'rede',nome:'BI REDE (Painel Rede)',acao:'biRedeAtualizar()',pode:()=>typeof canBiRede==='function'&&canBiRede()}
+];
+let _autTm=null,_autSt={};
+async function _autLer(alvo){
+  try{
+    const r=await fetch(ATRIX_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(alvo?{action:'pbi_status',alvo}:{action:'pbi_status'})});
+    const j=await r.json();if(r.ok&&j&&j.ok)return j.status||null;
+  }catch(_){}
+  return undefined;
+}
+const _autPendente=st=>!!(st&&st.state==='running'&&st.errorCode==='mfa');
+function autCopiar(n){try{navigator.clipboard.writeText(String(n));_ghToast('Número '+n+' copiado.','var(--green-dk)',2500);}catch(_){}}
+function autRender(){
+  const box=document.getElementById('aut-cards');if(!box)return;
+  let algum=false;
+  box.innerHTML=AUT_AGENTES.map((a,i)=>{
+    const st=_autSt[a.alvo];
+    const pend=_autPendente(st),num=pend?String(st.mfaNumero||'').replace(/\D/g,''):'';
+    if(pend)algum=true;
+    const ate=pend?(Date.parse(st.mfaAte||'')||0):0,seg=ate?Math.max(0,Math.round((ate-Date.now())/1000)):0;
+    let corpo;
+    if(st===undefined)corpo='<div style="color:var(--tx3);font-size:12.5px">Não foi possível ler o status agora. Tentando de novo…</div>';
+    else if(pend){
+      corpo=(num?'<div style="font-size:12.5px;margin-bottom:2px">Digite este número no Authenticator:</div><div style="font-size:72px;font-weight:800;letter-spacing:6px;line-height:1.1;color:#2563eb">'+eh(num)+'</div>':'<div style="font-size:14px;font-weight:600;margin:6px 0">Aprove a notificação no Authenticator.</div>')
+        +'<div style="font-size:12px;opacity:.8;margin:6px 0">'+(ate?(seg?'Válido por '+Math.floor(seg/60)+':'+String(seg%60).padStart(2,'0'):'Prazo esgotado — aguardando o agente…'):'')+'</div>'
+        +(num?'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="mini-btn" onclick="autCopiar(\''+eh(num)+'\')"><i class="ti ti-copy"></i> Copiar número</button><a class="mini-btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text='+encodeURIComponent('Jarvis '+a.nome+': abra o Microsoft Authenticator e digite o número '+num+' para liberar. Aprove somente se você reconhece este pedido.')+'"><i class="ti ti-brand-whatsapp"></i> Enviar por WhatsApp</a></div>':'');
+    }else if(st&&st.state==='running')corpo='<div style="font-size:13px">Em andamento: '+eh(st.stepTxt||'')+'</div>';
+    else if(st&&st.lastRunCompletedAt)corpo='<div style="font-size:12.5px;color:var(--tx2)">Última rodada: <b>'+eh(st.lastRunConclusion==='success'?'concluída':st.lastRunConclusion==='cancelled'?'cancelada':'com erro')+'</b> ('+eh(_pbiFmtHora(st.lastRunCompletedAt))+')'+(st.lastError&&st.lastRunConclusion!=='success'?'<br><span style="color:#ea580c">'+eh(st.lastError)+'</span>':'')+'</div><div style="font-size:12px;color:var(--tx3);margin-top:4px">Nenhuma aprovação pendente.</div>';
+    else corpo='<div style="font-size:12.5px;color:var(--tx3)">Nenhuma aprovação pendente.</div>';
+    const btn=a.pode()&&!(st&&st.state==='running')?'<div style="margin-top:10px"><button class="mini-btn" onclick="autSolicitar('+i+')"><i class="ti ti-shield-lock"></i> Solicitar autenticação</button></div>':'';
+    return'<div style="border:1.5px solid '+(pend?'#2563eb':'var(--border,#e2e8f0)')+';border-radius:12px;padding:14px;background:var(--surface,#fff)'+(pend?';box-shadow:0 0 0 3px rgba(37,99,235,.15)':'')+'"><div style="font-weight:700;font-size:14px;margin-bottom:6px">'+(pend?'🔐 ':'')+eh(a.nome)+'</div>'+corpo+btn+'</div>';
+  }).join('');
+  const nb=document.getElementById('nb-autenticador');if(nb)nb.style.display=algum?'':'none';
+  const rp=document.getElementById('aut-rodape');if(rp)rp.textContent='Atualiza sozinho a cada 4 segundos. Se nenhuma notificação chegar ao celular, abra o aplicativo e puxe a tela para baixo.';
+}
+async function autAtualizar(){
+  const res=await Promise.all(AUT_AGENTES.map(a=>_autLer(a.alvo)));
+  AUT_AGENTES.forEach((a,i)=>{_autSt[a.alvo]=res[i];});
+  autRender();
+}
+function autSolicitar(i){const a=AUT_AGENTES[i];if(!a)return;try{(new Function(a.acao))();}catch(e){_ghToast('Não foi possível solicitar: '+e.message,'#ea580c',5000);}setTimeout(autAtualizar,4000);}
+function autPainel(ativo){
+  clearInterval(_autTm);_autTm=null;
+  if(!ativo)return;
+  autRender();autAtualizar();_autTm=setInterval(()=>{if(document.visibilityState!=='hidden')autAtualizar();},4000);
 }
 const PBI_ESPERA_LOGIN_MIN=15;
 const _pbiParada=st=>{const t=Date.parse((st&&(st.updatedAt||st.lastRunStartedAt))||'');return!!t&&Date.now()-t>15*60000;}; /* janela de login fica aberta 10 min + o BI de novo */
@@ -33625,9 +33687,9 @@ function switchTab(tab,persist=true,skipRenderTabs=null){
   if(typeof _srEditSync==='function')_srEditSync();
   if(tab==='executivo'&&typeof mtsimInit==='function')setTimeout(()=>{const d=document.getElementById('mtsim');if(d&&d.open)mtsimInit();},0);
   if(persist)localStorage.setItem(ACTIVE_TAB_KEY,tab);
-  const isFtth=tab==='ftth',isAof=tab==='abertosOfs',isWarmap=tab==='warmap',isFap=tab==='aportes',isCc=tab==='consumoColab',isDash=tab==='dashboard',isExec=tab==='executivo',isAb=tab==='abertos',isAir=tab==='air'||tab==='airc',isB2c=tab==='b2c',isSwap=tab==='swap',isEve=tab==='eve',isEnc=tab==='encerrados',isSi=tab==='semIntervencao',isPref=tab==='prefeitura',isRede=tab==='rede',isFuel=tab==='combustivel',isRep=tab==='repetidos',isMon=tab==='monitor',isWpp=tab==='whatsapp',isOfs=tab==='ofs',isAtiv=tab==='ativacoes',isPrevent=tab==='preventivas',isPop=tab==='pop',isAuditMaterial=tab==='auditMaterial',isSaldoSap=tab==='saldoSap',isMax=tab==='max',isRs=tab==='redirSemanal',isAcd=tab==='academico',isFca=tab==='fca';
+  const isAut=tab==='autenticador',isFtth=tab==='ftth',isAof=tab==='abertosOfs',isWarmap=tab==='warmap',isFap=tab==='aportes',isCc=tab==='consumoColab',isDash=tab==='dashboard',isExec=tab==='executivo',isAb=tab==='abertos',isAir=tab==='air'||tab==='airc',isB2c=tab==='b2c',isSwap=tab==='swap',isEve=tab==='eve',isEnc=tab==='encerrados',isSi=tab==='semIntervencao',isPref=tab==='prefeitura',isRede=tab==='rede',isFuel=tab==='combustivel',isRep=tab==='repetidos',isMon=tab==='monitor',isWpp=tab==='whatsapp',isOfs=tab==='ofs',isAtiv=tab==='ativacoes',isPrevent=tab==='preventivas',isPop=tab==='pop',isAuditMaterial=tab==='auditMaterial',isSaldoSap=tab==='saldoSap',isMax=tab==='max',isRs=tab==='redirSemanal',isAcd=tab==='academico',isFca=tab==='fca';
   document.querySelectorAll('.ntab').forEach(t=>t.classList.remove('active'));
-  const tabId='ntab-'+(isFtth?'ftth':isAof?'abertos-ofs':isWarmap?'warmap':isCc?'consumo-colab':isFap?'aportes':isDash?'dash':isExec?'exec':isAir?(tab==='airc'?'airc':'air'):isAb?'ab':isB2c?'b2c':isSwap?'swap':isEve?'eve':isEnc?'enc':isSi?'si':isPref?'pref':isRede?'rede':isFuel?'fuel':isMon?'monitor':isWpp?'wpp':isOfs?'ofs':isAtiv?'ativacoes':isPrevent?'preventivas':isPop?'pop':isMax?'max':isRs?'redir-sem':isAcd?'academico':isAuditMaterial?'audit-material':isSaldoSap?'saldo-sap':isFca?'fca':'rep');
+  const tabId='ntab-'+(isAut?'autenticador':isFtth?'ftth':isAof?'abertos-ofs':isWarmap?'warmap':isCc?'consumo-colab':isFap?'aportes':isDash?'dash':isExec?'exec':isAir?(tab==='airc'?'airc':'air'):isAb?'ab':isB2c?'b2c':isSwap?'swap':isEve?'eve':isEnc?'enc':isSi?'si':isPref?'pref':isRede?'rede':isFuel?'fuel':isMon?'monitor':isWpp?'wpp':isOfs?'ofs':isAtiv?'ativacoes':isPrevent?'preventivas':isPop?'pop':isMax?'max':isRs?'redir-sem':isAcd?'academico':isAuditMaterial?'audit-material':isSaldoSap?'saldo-sap':isFca?'fca':'rep');
   const tabEl=document.getElementById(tabId);if(tabEl)tabEl.classList.add('active');
   document.getElementById('panel-abertos-ofs').classList.toggle('active',isAof);
   document.getElementById('panel-warmap').classList.toggle('active',isWarmap);
@@ -33647,6 +33709,8 @@ function switchTab(tab,persist=true,skipRenderTabs=null){
   document.getElementById('panel-combustivel').classList.toggle('active',isFuel);
   document.getElementById('panel-pop').classList.toggle('active',isPop);
   document.getElementById('panel-ftth').classList.toggle('active',isFtth);
+  document.getElementById('panel-autenticador').classList.toggle('active',isAut);
+  autPainel(isAut);
   document.getElementById('panel-fca').classList.toggle('active',isFca);
   if(isFca){const f=document.getElementById('fca-frame');if(f&&!f.src)f.src=f.dataset.src;fcaEnviarTema();}
   if(isFtth)setTimeout(()=>{if(typeof ftthRender==='function')ftthRender();},0);
