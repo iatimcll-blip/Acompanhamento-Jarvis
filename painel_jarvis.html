@@ -8,7 +8,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-23T21:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-23T21:30:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -16213,7 +16213,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
       <div class="pon-det"><strong id="pon-nm"></strong><dl id="pon-dd"></dl><button type="button" id="pon-cp">Copiar resultado</button></div>
     </div>
     <p class="pon-w" id="pon-wn"></p>
-    <div class="tsec" id="pon-lc" hidden style="padding:10px 14px;margin-top:10px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><div class="tsec-title">Localização no mapa</div><span id="pon-lt" class="pon-mut"></span><a id="pon-lg" target="_blank" rel="noopener" style="color:#1476C9;font-weight:700">Abrir no Google Maps</a></div><div id="pon-lm" style="height:240px;border-radius:8px;margin-top:6px"></div></div>
+    <div class="tsec" id="pon-lc" hidden style="padding:10px 14px;margin-top:10px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><div class="tsec-title">Localização no mapa</div><span id="pon-lt" class="pon-mut" style="user-select:text"></span><button type="button" id="pon-lcp" class="pon-go" style="padding:3px 12px">Copiar coordenadas</button><a id="pon-lg" target="_blank" rel="noopener" style="color:#1476C9;font-weight:700">Abrir no Google Maps</a></div><div id="pon-lm" style="height:240px;border-radius:8px;margin-top:6px"></div></div>
 
     <div class="tsec" id="pon-im" hidden style="padding:14px;margin-top:12px">
       <div class="tsec-title" style="margin-bottom:6px">Adicionar localidade</div>
@@ -50344,7 +50344,7 @@ $('de').onclick=e=>{const b=e.currentTarget;
 
 // ---- localizacao da CTO no mapa (posicoes vindas do KMZ) ----
 function posDe(g){const o={};((g&&g.p)||[]).forEach(p=>{const q=parse1(String(p[1]).trim().replace(/^POP\d+-/,''));if(q)o[q.c]=[p[2],p[3]]});return o}
-let mp2=null,mc2=null,leaf=null;
+let mp2=null,mc2=null,leaf=null,ctxt='';const fc=q=>`${q[1].toFixed(6)}, ${q[0].toFixed(6)}`;$('lcp').onclick=e=>copy(e.currentTarget,ctxt);
 function libLeaf(){return leaf||(leaf=new Promise((ok,no)=>{if(window.L&&window.L.map)return ok();const c=document.createElement('link');c.rel='stylesheet';c.href='assets/vendor/leaflet/leaflet.css';document.head.append(c);const s=document.createElement('script');s.src='assets/vendor/leaflet/leaflet.js';s.onload=ok;s.onerror=()=>{leaf=null;no(Error('leaflet'))};document.head.append(s)}))}
 async function mapa(){
  const sec=$('lc'),pos=K&&K.pos;
@@ -50352,13 +50352,14 @@ async function mapa(){
  sec.hidden=false;
  const sel=S.c&&pos[S.c],viz=(by[S.f]||[]).filter(x=>pos[x.c]);
  $('lt').textContent=S.c?(sel?`${S.c} · ${sel[1].toFixed(6)}, ${sel[0].toFixed(6)}`:`${S.c}: esta CTO não tem ponto no KMZ.`):`${S.f}: ${viz.length} de ${(by[S.f]||[]).length} CTOs com ponto no KMZ. Toque numa CTO da lista para destacar.`;
+ ctxt=sel?fc(sel):viz.map(x=>`${x.c}\t${fc(pos[x.c])}`).join('\n');$('lcp').hidden=!ctxt;$('lcp').textContent=sel?'Copiar coordenadas':'Copiar coordenadas das CTOs';
  const lk=$('lg'),ref=sel||(viz[0]&&pos[viz[0].c]);lk.hidden=!ref;if(ref)lk.href=`https://www.google.com/maps?q=${ref[1]},${ref[0]}`;
  try{await libLeaf()}catch{$('lt').textContent+=' (não consegui carregar o mapa)';return}
  const Lf=window.L,box=$('lm');
  if(!mp2||mp2._container!==box){if(mp2)mp2.remove();mp2=Lf.map(box,{zoomControl:true});Lf.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(mp2);mc2=Lf.layerGroup().addTo(mp2)}
  mc2.clearLayers();const pts=[];
- viz.forEach(x=>{if(x.c==S.c)return;const q=pos[x.c];pts.push([q[1],q[0]]);Lf.circleMarker([q[1],q[0]],{radius:6,color:'#1476C9',fillColor:'#1476C9',fillOpacity:.75,weight:1}).bindTooltip(x.lo+'-'+x.ra+'-'+x.ct).addTo(mc2)});
- if(sel){Lf.circleMarker([sel[1],sel[0]],{radius:10,color:'#fff',weight:3,fillColor:'#e03131',fillOpacity:1}).bindTooltip(S.c,{permanent:true,direction:'top',offset:[0,-8]}).addTo(mc2);pts.push([sel[1],sel[0]])}
+ viz.forEach(x=>{if(x.c==S.c)return;const q=pos[x.c];pts.push([q[1],q[0]]);Lf.circleMarker([q[1],q[0]],{radius:6,color:'#1476C9',fillColor:'#1476C9',fillOpacity:.75,weight:1}).bindTooltip(x.lo+'-'+x.ra+'-'+x.ct).bindPopup(`<b>${esc(x.c)}</b><br><span style="user-select:all">${fc(q)}</span>`).addTo(mc2)});
+ if(sel){Lf.circleMarker([sel[1],sel[0]],{radius:10,color:'#fff',weight:3,fillColor:'#e03131',fillOpacity:1}).bindTooltip(S.c,{permanent:true,direction:'top',offset:[0,-8]}).bindPopup(`<b>${esc(S.c)}</b><br><span style="user-select:all">${fc(sel)}</span>`).addTo(mc2);pts.push([sel[1],sel[0]])}
  mp2.invalidateSize();
  if(sel&&viz.length<2)mp2.setView([sel[1],sel[0]],18);else if(pts.length)mp2.fitBounds(pts,{padding:[30,30],maxZoom:18});else mp2.setView([0,0],2)}
 $('kv').onclick=()=>{
