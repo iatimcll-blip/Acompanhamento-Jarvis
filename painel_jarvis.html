@@ -8,7 +8,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID = '2026-12-23T16:30:00-03:00';</script>
+window.APP_BUILD_ID = '2026-12-23T18:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -7945,6 +7945,13 @@ html body .ofs-filter-bar,html body .rede-ctrlbar{background:var(--surface)}
 html body .rde-blk{border-radius:12px;border-left-width:4px}
 @media (prefers-reduced-motion:reduce){html body *{transition:none!important}}
 </style>
+<style id="pon-css">
+#panel-pon{font-family:Calibri,'Segoe UI',Arial,sans-serif}
+#panel-pon .tsec-title{color:#182238}[data-theme=dark] #panel-pon .tsec-title{color:#e5e7eb}
+#panel-pon #pon-q{border-color:#1476C9}
+#panel-pon .mop-ref-btn{background:#1476C9;color:#fff;border-color:#1476C9}
+@media(max-width:760px){#panel-pon #pon-res .tsec{grid-template-columns:1fr!important}#panel-pon #pon-q{min-width:0!important}}
+</style>
 <style id="jmenu-css">
 /* Barra de painéis em 6 menus suspensos (pedido do usuário, 2026-12-08). Uma linha, sem rolagem. */
 body .top-tabbar-wrap.jmenu{height:40px!important;min-height:40px!important;overflow:visible!important;padding:0 12px!important;gap:4px;z-index:300!important}
@@ -8444,6 +8451,9 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
       </button>
       <button class="ntab ntab-main" id="ntab-redir-sem" onclick="switchTab('redirSemanal')">
         <i class="ti ti-calendar-stats"></i><span class="ntab-label" data-curto="Redir"> Redir (Semanal)</span>
+      </button>
+      <button class="ntab ntab-main" id="ntab-pon" onclick="switchTab('pon')">
+        <i class="ti ti-calculator"></i><span class="ntab-label" data-curto="PON"> Calculadora PON</span>
       </button>
       <button class="ntab ntab-main" id="ntab-wpp" onclick="switchTab('whatsapp')" style="display:none" title="WhatsApp — conexão e grupos de notificação (só Admin)">
         <i class="ti ti-brand-whatsapp"></i><span class="ntab-label" data-curto=""> WhatsApp</span><span class="nbadge" id="nb-wpp" style="display:none"></span>
@@ -16148,6 +16158,35 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
       </div>
     </div>
   </div>
+  <div class="panel" id="panel-pon">
+    <input type="file" id="pon-file" accept=".pdf,.kmz,.kml,application/pdf" multiple hidden onchange="ponOnFiles(this)">
+    <div class="tsec-hd" style="margin-bottom:10px"><span class="tsec-title">Calculadora PON</span><div class="tsec-meta"><span class="rs-note" id="pon-msg"></span></div></div>
+    <div class="fbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+      <label>Localidade <select class="fsel" id="pon-loc" onchange="ponTrocaLoc(this.value)"></select></label>
+      <input class="finput" id="pon-q" placeholder="Código da CTO ou fibra (ex.: POP01-FH01-P33-L3.2-R04-C01 ou FH01-P33)" oninput="ponConsultar()" style="min-width:340px;flex:1">
+      <button type="button" class="mop-ref-btn pon-edit" onclick="ponAnexar()" style="margin:0"><i class="ti ti-file-upload"></i> Adicionar localidade</button>
+      <button type="button" class="mop-ref-btn pon-edit" onclick="ponExcluir()" style="margin:0"><i class="ti ti-trash"></i> Excluir</button>
+    </div>
+    <div id="pon-drop" class="tsec pon-edit" style="padding:14px;border:2px dashed var(--bd2);text-align:center;color:var(--tx3);margin-bottom:12px">Arraste aqui a planta FTTH (PDF), o diagrama (PDF) e, se houver, o KMZ/KML — a leitura é automática.</div>
+    <div id="pon-previa"></div>
+    <div id="pon-vazio" class="tsec" style="padding:16px;color:var(--tx3)">Nenhuma localidade salva ainda. Quem tem permissão de edição pode adicionar com planta + diagrama.</div>
+    <div id="pon-corpo" style="display:none">
+      <div class="rs-note" id="pon-info" style="margin-bottom:8px"></div>
+      <div class="rs-note" style="margin-bottom:8px;color:#b45309">Resultado = ligação de projeto (planta + diagrama). Mudanças feitas no POP depois não aparecem aqui. Confira em campo.</div>
+      <div id="pon-res" style="margin-bottom:12px"></div>
+      <div class="fbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+        <select class="fsel" id="pon-l-cabo" onchange="ponListas()"></select><select class="fsel" id="pon-l-lote" onchange="ponListas()"></select><select class="fsel" id="pon-l-ramal" onchange="ponListas()"></select><select class="fsel" id="pon-l-cto" onchange="ponEscolheuCto()"></select>
+        <span style="margin-left:auto"></span>
+        <label>Shelf <input class="finput" id="pon-shelf" type="number" min="0" style="width:70px"></label>
+        <label>Slot da placa 1 <input class="finput" id="pon-slot" type="number" min="0" style="width:90px" placeholder="informar"></label>
+        <button type="button" class="mop-ref-btn pon-edit" onclick="ponSalvarSlot()" style="margin:0">Salvar slot</button>
+      </div>
+      <div class="tsec"><div class="tsec-hd"><span class="tsec-title">OLT — vista frontal (toque em uma porta)</span><div class="tsec-meta"><button type="button" class="mop-ref-btn" id="pon-kmz-btn" onclick="ponBaixarMapa()" style="margin:0;display:none"><i class="ti ti-map-2"></i> Baixar mapa (PDF)</button></div></div><div style="padding:12px"><div id="pon-olt"></div><div id="pon-porta" style="margin-top:8px"></div></div></div>
+      <div class="tsec"><div class="tsec-hd"><span class="tsec-title">Consulta em lote</span></div><div style="padding:12px"><textarea class="finput" id="pon-lote" rows="4" placeholder="Cole vários códigos, um por linha" style="width:100%;max-width:none"></textarea><button type="button" class="mop-ref-btn" onclick="ponLote()" style="margin-top:6px">Consultar</button><div id="pon-lote-res"></div></div></div>
+      <div class="tsec"><div class="tsec-hd"><span class="tsec-title">Etiquetas para conferir em campo</span><div class="tsec-meta" id="pon-conf-n"></div></div><div style="padding:12px" id="pon-conf"></div></div>
+    </div>
+    <div class="rs-note" style="text-align:center;margin-top:14px">Jarvis MCLL · alloha FIBRA</div>
+  </div>
   <div class="panel" id="panel-ftth">
     <input type="file" id="ftth-file" accept=".kmz,.kml" multiple hidden onchange="ftthOnFiles(this)">
     <input type="file" id="ftth-diag-file" accept=".pdf,application/pdf" multiple hidden onchange="ftthOnDiag(this)">
@@ -17577,6 +17616,8 @@ var rsBaseSync=null,rsIndSync=null,rsDraftsSync=null,mxSync=null;
 var ampliSync=null;
 /* wppTunelSync: endereço do túnel do WhatsApp, CRIPTOGRAFADO com a chave de acesso (ver wppTunelPublicar) */
 var wppTunelSync=null;
+/* ponSync: localidades da Calculadora PON (planta+diagrama lidos). Compartilhado com todos; so quem tem permissao de edicao altera. */
+var ponSync=null;
 async function _syncZip(obj){
   const gz=await new Response(new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
   return await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>{const u=String(fr.result);res(u.slice(u.indexOf(',')+1));};fr.onerror=()=>rej(fr.error);fr.readAsDataURL(gz);});
@@ -17589,7 +17630,7 @@ async function _syncUnzip(z){
 var _syncEnviado={};
 function _syncMarcarEnviado(st){
   if(!st||typeof st!=='object')return;let mud=false;
-  for(const k of['rsBaseSync','rsIndSync','mxSync','ampliSync','wppTunelSync']){const p=st[k];if(p&&p.at&&String(p.at)>String(_syncEnviado[k]||'')){_syncEnviado[k]=p.at;mud=true;}}
+  for(const k of['rsBaseSync','rsIndSync','mxSync','ampliSync','wppTunelSync','ponSync']){const p=st[k];if(p&&p.at&&String(p.at)>String(_syncEnviado[k]||'')){_syncEnviado[k]=p.at;mud=true;}}
   if(st.rsDraftsSync&&typeof st.rsDraftsSync==='object'){const m=_syncEnviado.drafts||(_syncEnviado.drafts={});
     for(const[id,d]of Object.entries(st.rsDraftsSync))if(d&&d.at&&String(d.at)>String(m[id]||'')){m[id]=d.at;mud=true;}}
   if(mud)_syncAvisa('status');
@@ -17602,6 +17643,7 @@ function _syncAdotar(st){
   if(_syncMaisNovo(st.rsIndSync,rsIndSync)){rsIndSync=st.rsIndSync;_syncAvisa('rsIndSync');}
   if(_syncMaisNovo(st.mxSync,mxSync)){mxSync=st.mxSync;_syncAvisa('mxSync');}
   if(_syncMaisNovo(st.ampliSync,ampliSync)){ampliSync=st.ampliSync;}
+  if(_syncMaisNovo(st.ponSync,ponSync)){ponSync=st.ponSync;_syncAvisa('ponSync');}
   if(_syncMaisNovo(st.wppTunelSync,wppTunelSync)){wppTunelSync=st.wppTunelSync;_syncAvisa('wppTunelSync');}
   if(st.rsDraftsSync&&typeof st.rsDraftsSync==='object'&&st.rsDraftsSync!==rsDraftsSync){
     const m=rsDraftsSync||(rsDraftsSync={});let mud=false;
@@ -17951,11 +17993,11 @@ function _srEditSync(){
    desses painéis ficaram intactos (inacessíveis), pra permitir reativar sem perda. */
 /* REGRA DO USUÁRIO (2026-12-09): todo painel novo entra aqui e em PANEL_LABELS/PANEL_NAV_MAP, para o Admin poder
    liberar por usuário em "Configurar visualização". Fica fora desta lista só o que é fixo de Admin (dashboard, academico, whatsapp). */
-const ALL_PANEL_KEYS=['abertosOfs','warmap','aportes','consumoColab','executivo','air','airc','max','redirSemanal','swap','encerrados','semIntervencao','prefeitura','repetidos','rede','ofs','pop','ampli','ftth'];
+const ALL_PANEL_KEYS=['abertosOfs','warmap','aportes','consumoColab','executivo','air','airc','max','redirSemanal','swap','encerrados','semIntervencao','prefeitura','repetidos','rede','ofs','pop','ampli','ftth','pon'];
 /* RETIRADOS da navegação, do Dashboard e das permissões (2026-12-09): abertos (oculto em 12-08), b2c, eve, ativacoes.
    Painéis, código e dados continuam no arquivo. Para reativar: devolver a chave a ALL_PANEL_KEYS e TAB_SWITCHABLE_KEYS
    e apagar o bloco CSS "painéis retirados". */
-const DEFAULT_VIEWER_PANELS=['executivo','abertos','b2c','swap','eve','encerrados','semIntervencao','prefeitura','repetidos','rede','ofs'];
+const DEFAULT_VIEWER_PANELS=['pon','executivo','abertos','b2c','swap','eve','encerrados','semIntervencao','prefeitura','repetidos','rede','ofs'];
 /* Tabs que switchTab() sabe renderizar (subconjunto de ALL_PANEL_KEYS + 'dashboard' —
    dsrVolante/sobreaviso/bancoHoras/investigacaoIp/ampli são páginas standalone, link
    direto, não trocam de aba aqui). Usado tanto pra normalizar um tab desconhecido
@@ -17963,7 +18005,7 @@ const DEFAULT_VIEWER_PANELS=['executivo','abertos','b2c','swap','eve','encerrado
    exibir. */
 /* B2B Abertos oculto a pedido do usuário (2026-12-08): fora desta lista e escondido por CSS. A base (dAb)
    continua, porque SWAP e EVE usam a mesma. Para reativar: devolver 'abertos' aqui e tirar o CSS #ntab-ab. */
-const TAB_SWITCHABLE_KEYS=['abertosOfs','warmap','aportes','consumoColab','dashboard','academico','whatsapp','executivo','air','airc','max','redirSemanal','swap','encerrados','semIntervencao','prefeitura','rede','repetidos','ofs','pop','ftth'];
+const TAB_SWITCHABLE_KEYS=['abertosOfs','warmap','aportes','consumoColab','dashboard','academico','whatsapp','executivo','air','airc','max','redirSemanal','swap','encerrados','semIntervencao','prefeitura','rede','repetidos','ofs','pop','ftth','pon'];
 const RDE_CLUSTER_KEYS=['C','I','P','N'];
 const RDE_CLUSTER_LABELS={C:'MA CAP',I:'MA INT',P:'PI',N:'NORTE'};
 function userPerms(){
@@ -18070,6 +18112,7 @@ const PANEL_NAV_MAP={
   ativacoes:['ntab-ativacoes','dash-mod-ativacoes'],
   pop:['ntab-pop','dash-mod-pop'],
   ftth:['ntab-ftth'],
+  pon:['ntab-pon'],
   ampli:['ntab-ampli','dash-mod-ampli'],
 };
 function applyPanelVisibility(){
@@ -19056,7 +19099,7 @@ function deleteUser(username){
    já que `${PANEL_LABELS[k]}` não tinha entrada pra essas 3 chaves. Bug real, não só
    falta de nome bonito — o admin não conseguia nem saber qual painel aquele checkbox
    controlava. */
-const PANEL_LABELS={abertosOfs:'Abertos OFS',warmap:'Warmup',aportes:'Aportes Combustível',consumoColab:'Consumo por Colaborador',executivo:'Painel Executivo',abertos:'B2B Abertos',air:'B2B Open (AIR)',airc:'B2C Open (AIR)',b2c:'B2C',max:'MAX',redirSemanal:'Redir (Semanal)',swap:'SWAP',eve:'EVE',encerrados:'B2B Encerrados',semIntervencao:'B2B S/Intervenção',prefeitura:'B2B Prefeitura',repetidos:'B2B Repetidos',rede:'Rede',ofs:'Produtividade OFS',combustivel:'Combustíveis',monitor:'Monitor',whatsapp:'WhatsApp',dsrVolante:'DSR Volante',sobreaviso:'Sobreaviso',ativacoes:'Ativações B2B',preventivas:'Agendamento de Preventivas',pop:'POP',auditMaterial:'Audit Material',saldoSap:'Saldo SAP',bancoHoras:'Banco de Horas',investigacaoIp:'Investigação de IPs',ampli:'Ampli'};
+const PANEL_LABELS={abertosOfs:'Abertos OFS',warmap:'Warmup',aportes:'Aportes Combustível',consumoColab:'Consumo por Colaborador',executivo:'Painel Executivo',abertos:'B2B Abertos',air:'B2B Open (AIR)',airc:'B2C Open (AIR)',b2c:'B2C',max:'MAX',redirSemanal:'Redir (Semanal)',swap:'SWAP',eve:'EVE',encerrados:'B2B Encerrados',semIntervencao:'B2B S/Intervenção',prefeitura:'B2B Prefeitura',repetidos:'B2B Repetidos',rede:'Rede',ofs:'Produtividade OFS',combustivel:'Combustíveis',monitor:'Monitor',whatsapp:'WhatsApp',dsrVolante:'DSR Volante',sobreaviso:'Sobreaviso',ativacoes:'Ativações B2B',preventivas:'Agendamento de Preventivas',pop:'POP',auditMaterial:'Audit Material',saldoSap:'Saldo SAP',bancoHoras:'Banco de Horas',investigacaoIp:'Investigação de IPs',ampli:'Ampli',pon:'Calculadora PON'};
 let _permsEditUser='';
 function setUserPerms(username,perms){
   if(!canEdit())return;
@@ -20431,6 +20474,7 @@ const REMOTE_MERGE_SECTIONS=[
   {at:'rsIndSync.at',keys:['rsIndSync']},
   {at:'mxSync.at',keys:['mxSync']},
   {at:'ampliSync.at',keys:['ampliSync']},
+  {at:'ponSync.at',keys:['ponSync']},
   {at:'wppTunelSync.at',keys:['wppTunelSync']},
   {at:'airFilasSync.at',keys:['airFilasSync']},
   {at:'airc.lastAirBaseAt',keys:['airc']},
@@ -20472,7 +20516,7 @@ function buildRedeState(){return{version:3,BD:rdeBD||[],AD:rdeAD||[],fileName:rd
 function buildState(){
   return airCtxComo('b2b',()=>{const st=_buildStateBase();st.airc=airCtxComo('b2c',airPacoteSync);st.aircFilas=AIR_OUT.filas;st.aircReg=AIR_OUT.reg;return st;});
 }
-function _buildStateBase(){return{version:8,airFilasSync,airRegSync,atrixLastTrigger,atrixTriggerLog,atrixLeituraSync,abBiLink,abPbiAplicadoAt,abPbiTicket,encPbiTicket,redePbiTicket,redePbiAplicadoAt:(redePbiTicket&&redePbiTicket.at)||'',encContest,rsBaseSync,rsIndSync,rsDraftsSync,mxSync,ampliSync,wppTunelSync,dAb:serializeAb(),dAbCleared,dAbClearedAt,dAir:serializeAir(),lastAirAt,lastAirBaseAt,lastAirFile,airLastUpd,airErrosQtd,airErrosAt,selAirMop:AB_SEL.air.mop,selAirFaixa:AB_SEL.air.faixa,selAirSub:AB_SEL.air.sub,selAirUf:AB_SEL.air.uf,airCsv:airCsvSrc,airCsvAt:airCsvAtSrc,dEnc,dFuelVehicles,dFuelRequests,dFuelWithdrawals,dFuelAportes,fuelBalanceTotal,fuelCardBalance,fuelCardBalanceAt,fuelCycleStartDay,fuelCycleEndDay,fuelCycleStartDate,fuelCycleEndDate,monitorAudio:monAudioState||null,users:getUsers(),usersAt,selWeek,selCluster,selMes,selYear,selRepMes,selRepSemana,selRepCluster,selRepCausa,selRepSeg,selAbMop:AB_SEL.ab.mop,selAbFaixa:AB_SEL.ab.faixa,selAbSub:AB_SEL.ab.sub,selAbUf:AB_SEL.ab.uf,selSwapMop,selSwapFaixa,selSwapSub,selSwapUf,selEveMop,selEveFaixa,selEveSub,selEveUf,selEncCluster,selEncAging,selEncCausa,selEncUf,selEncSemana,selEncSeg,selEncOut,redirSelAno,rdeRedirSelAno,selSiCluster,selSiAging,selSiCausa,selSiUf,selSiSemana,selSiSeg,selSiOut,selPrefCluster,selPrefAging,selPrefCausa,selPrefUf,selPrefSemana,selPrefSeg,selPrefOut,fuelRFilter:{...fuelRFilter,q:''},fuelVFilter:{...fuelVFilter,placa:'',condutor:''},activeTab,lastAbAt,lastAbBaseAt,lastEncAt,lastEncBaseAt,lastAbFile,lastEncFile,abLastUpd,fuelBaseAt,fuelBaseAtIso,fuelBaseFile,fuelVeiculosBaseAt,fuelVeiculosBaseAtIso,fuelVeiculosBaseFile,fuelVeiculosCleared,fuelVeiculosClearedAt,ofsTecs:ofsTecTodos(),ofsRows:ofsRowsParaSync(),ofsMeta,rdeState:buildRedeState(),dAtiv,lastAtivAt,lastAtivBaseAt,lastAtivFile,selAtivUf,selAtivCidade,selAtivDep,selAtivStatusAtual,selAtivAging,selAtivSeg,selAtivFc,selAtivSubstatus,selAtivProd,selAtivTec,selAtivCluster,selAtivYear,ativGran,ativPeriod,dPrevent,dPrevTecnicos,lastPreventAt,dPop,lastPopAt,lastPopBaseAt,lastPopFile,amTickets:AM_TICKETS,amTicketsClearedAt,amLastEditAt,SB_STOCK,sbStockAt,FAP_PLACAS,FAP_APORTES,FAP_PLACAS_DEL,FAP_APORTES_DEL,fapCleared,fapClearedAt,fapAt,fapSaldoMes,fapCartao,fapCotaOverrides:{...FAP_COTA_CATEGORIA},fapCotaCondutorOverrides:{...FAP_COTA_CONDUTOR_OVERRIDES},FAP_CONSUMO_CONDUTOR,fapConsumoAt,fapConsumoCleared,fapConsumoClearedAt,FAP_CONSUMO_MC,fapConsumoMcAt,fapConsumoMcCleared,fapConsumoMcClearedAt,FAP_AUDIT,fapAuditAt,FAP_AUDIT_JUST,FAP_SALDO_CICLOS,FAP_HIER,fapHierAt,FAP_HIER_EDIT,fapBaseAlelo,fapBaseAleloAt,b2cSummary:B2C_SUMMARY,b2cSummaryAt,selB2cCluster,selB2cAno,selB2cMes,selB2cSemana,b2cMetaOverrides:b2cMetaOverrides(),selExecAno,selExecMes,selExecSemana,selExecRedeCluster,selExecEncCluster,selExecB2cCluster,execTab,AOF_SYNC_TABLE,AOF_SYNC_FILENAME,AOF_SYNC_AT,AOF_SYNC_CFG,WM_SYNC_RECORDS,WM_SYNC_FILENAME,WM_SYNC_AT,WM_SYNC_CFG,savedAt:new Date().toISOString(),savedBy:currentUser&&currentUser.username||''}}
+function _buildStateBase(){return{version:8,airFilasSync,airRegSync,atrixLastTrigger,atrixTriggerLog,atrixLeituraSync,abBiLink,abPbiAplicadoAt,abPbiTicket,encPbiTicket,redePbiTicket,redePbiAplicadoAt:(redePbiTicket&&redePbiTicket.at)||'',encContest,rsBaseSync,rsIndSync,rsDraftsSync,mxSync,ampliSync,wppTunelSync,ponSync,dAb:serializeAb(),dAbCleared,dAbClearedAt,dAir:serializeAir(),lastAirAt,lastAirBaseAt,lastAirFile,airLastUpd,airErrosQtd,airErrosAt,selAirMop:AB_SEL.air.mop,selAirFaixa:AB_SEL.air.faixa,selAirSub:AB_SEL.air.sub,selAirUf:AB_SEL.air.uf,airCsv:airCsvSrc,airCsvAt:airCsvAtSrc,dEnc,dFuelVehicles,dFuelRequests,dFuelWithdrawals,dFuelAportes,fuelBalanceTotal,fuelCardBalance,fuelCardBalanceAt,fuelCycleStartDay,fuelCycleEndDay,fuelCycleStartDate,fuelCycleEndDate,monitorAudio:monAudioState||null,users:getUsers(),usersAt,selWeek,selCluster,selMes,selYear,selRepMes,selRepSemana,selRepCluster,selRepCausa,selRepSeg,selAbMop:AB_SEL.ab.mop,selAbFaixa:AB_SEL.ab.faixa,selAbSub:AB_SEL.ab.sub,selAbUf:AB_SEL.ab.uf,selSwapMop,selSwapFaixa,selSwapSub,selSwapUf,selEveMop,selEveFaixa,selEveSub,selEveUf,selEncCluster,selEncAging,selEncCausa,selEncUf,selEncSemana,selEncSeg,selEncOut,redirSelAno,rdeRedirSelAno,selSiCluster,selSiAging,selSiCausa,selSiUf,selSiSemana,selSiSeg,selSiOut,selPrefCluster,selPrefAging,selPrefCausa,selPrefUf,selPrefSemana,selPrefSeg,selPrefOut,fuelRFilter:{...fuelRFilter,q:''},fuelVFilter:{...fuelVFilter,placa:'',condutor:''},activeTab,lastAbAt,lastAbBaseAt,lastEncAt,lastEncBaseAt,lastAbFile,lastEncFile,abLastUpd,fuelBaseAt,fuelBaseAtIso,fuelBaseFile,fuelVeiculosBaseAt,fuelVeiculosBaseAtIso,fuelVeiculosBaseFile,fuelVeiculosCleared,fuelVeiculosClearedAt,ofsTecs:ofsTecTodos(),ofsRows:ofsRowsParaSync(),ofsMeta,rdeState:buildRedeState(),dAtiv,lastAtivAt,lastAtivBaseAt,lastAtivFile,selAtivUf,selAtivCidade,selAtivDep,selAtivStatusAtual,selAtivAging,selAtivSeg,selAtivFc,selAtivSubstatus,selAtivProd,selAtivTec,selAtivCluster,selAtivYear,ativGran,ativPeriod,dPrevent,dPrevTecnicos,lastPreventAt,dPop,lastPopAt,lastPopBaseAt,lastPopFile,amTickets:AM_TICKETS,amTicketsClearedAt,amLastEditAt,SB_STOCK,sbStockAt,FAP_PLACAS,FAP_APORTES,FAP_PLACAS_DEL,FAP_APORTES_DEL,fapCleared,fapClearedAt,fapAt,fapSaldoMes,fapCartao,fapCotaOverrides:{...FAP_COTA_CATEGORIA},fapCotaCondutorOverrides:{...FAP_COTA_CONDUTOR_OVERRIDES},FAP_CONSUMO_CONDUTOR,fapConsumoAt,fapConsumoCleared,fapConsumoClearedAt,FAP_CONSUMO_MC,fapConsumoMcAt,fapConsumoMcCleared,fapConsumoMcClearedAt,FAP_AUDIT,fapAuditAt,FAP_AUDIT_JUST,FAP_SALDO_CICLOS,FAP_HIER,fapHierAt,FAP_HIER_EDIT,fapBaseAlelo,fapBaseAleloAt,b2cSummary:B2C_SUMMARY,b2cSummaryAt,selB2cCluster,selB2cAno,selB2cMes,selB2cSemana,b2cMetaOverrides:b2cMetaOverrides(),selExecAno,selExecMes,selExecSemana,selExecRedeCluster,selExecEncCluster,selExecB2cCluster,execTab,AOF_SYNC_TABLE,AOF_SYNC_FILENAME,AOF_SYNC_AT,AOF_SYNC_CFG,WM_SYNC_RECORDS,WM_SYNC_FILENAME,WM_SYNC_AT,WM_SYNC_CFG,savedAt:new Date().toISOString(),savedBy:currentUser&&currentUser.username||''}}
 /* Bases carregadas com a aba "Chamados UF" antes do fix do commit 8214a4a podem ter
    ficado com "cliente" salvo como o texto de auditoria interno da coluna "Origem
    UF/Cidade" (ex.: "Coluna V (ufservico)", "Inferido do Título (Col C)") — esse dado
@@ -33451,6 +33495,7 @@ const TAB_META={
   whatsapp:['WhatsApp','Espelho interno do WhatsApp Web no Jarvis MCLL'],
   pop:['POP','Catálogo de POPs e endereços — base oficial'],
   ftth:['FTTH','Mapas KMZ das cidades — rede FTTH'],
+  pon:['Calculadora PON','Placa e porta PON da OLT a partir da CTO ou da fibra'],
   max:['MAX','Diagnóstico MAX — reabertura de reparo em até 30 dias'],
   redirSemanal:['Redir (Semanal)','Cluster com Desvio — entrega de FCA, justificativas e indicadores do mês'],
   academico:['Acadêmico','Engenharia Civil — média, carga horária, semestres e previsão de conclusão']
@@ -33633,7 +33678,7 @@ function switchTab(tab,persist=true,skipRenderTabs=null){
   if(persist)localStorage.setItem(ACTIVE_TAB_KEY,tab);
   const isFtth=tab==='ftth',isAof=tab==='abertosOfs',isWarmap=tab==='warmap',isFap=tab==='aportes',isCc=tab==='consumoColab',isDash=tab==='dashboard',isExec=tab==='executivo',isAb=tab==='abertos',isAir=tab==='air'||tab==='airc',isB2c=tab==='b2c',isSwap=tab==='swap',isEve=tab==='eve',isEnc=tab==='encerrados',isSi=tab==='semIntervencao',isPref=tab==='prefeitura',isRede=tab==='rede',isFuel=tab==='combustivel',isRep=tab==='repetidos',isMon=tab==='monitor',isWpp=tab==='whatsapp',isOfs=tab==='ofs',isAtiv=tab==='ativacoes',isPrevent=tab==='preventivas',isPop=tab==='pop',isAuditMaterial=tab==='auditMaterial',isSaldoSap=tab==='saldoSap',isMax=tab==='max',isRs=tab==='redirSemanal',isAcd=tab==='academico';
   document.querySelectorAll('.ntab').forEach(t=>t.classList.remove('active'));
-  const tabId='ntab-'+(isFtth?'ftth':isAof?'abertos-ofs':isWarmap?'warmap':isCc?'consumo-colab':isFap?'aportes':isDash?'dash':isExec?'exec':isAir?(tab==='airc'?'airc':'air'):isAb?'ab':isB2c?'b2c':isSwap?'swap':isEve?'eve':isEnc?'enc':isSi?'si':isPref?'pref':isRede?'rede':isFuel?'fuel':isMon?'monitor':isWpp?'wpp':isOfs?'ofs':isAtiv?'ativacoes':isPrevent?'preventivas':isPop?'pop':isMax?'max':isRs?'redir-sem':isAcd?'academico':isAuditMaterial?'audit-material':isSaldoSap?'saldo-sap':'rep');
+  const tabId='ntab-'+(tab==='pon'?'pon':isFtth?'ftth':isAof?'abertos-ofs':isWarmap?'warmap':isCc?'consumo-colab':isFap?'aportes':isDash?'dash':isExec?'exec':isAir?(tab==='airc'?'airc':'air'):isAb?'ab':isB2c?'b2c':isSwap?'swap':isEve?'eve':isEnc?'enc':isSi?'si':isPref?'pref':isRede?'rede':isFuel?'fuel':isMon?'monitor':isWpp?'wpp':isOfs?'ofs':isAtiv?'ativacoes':isPrevent?'preventivas':isPop?'pop':isMax?'max':isRs?'redir-sem':isAcd?'academico':isAuditMaterial?'audit-material':isSaldoSap?'saldo-sap':'rep');
   const tabEl=document.getElementById(tabId);if(tabEl)tabEl.classList.add('active');
   document.getElementById('panel-abertos-ofs').classList.toggle('active',isAof);
   document.getElementById('panel-warmap').classList.toggle('active',isWarmap);
@@ -33653,6 +33698,8 @@ function switchTab(tab,persist=true,skipRenderTabs=null){
   document.getElementById('panel-combustivel').classList.toggle('active',isFuel);
   document.getElementById('panel-pop').classList.toggle('active',isPop);
   document.getElementById('panel-ftth').classList.toggle('active',isFtth);
+  document.getElementById('panel-pon').classList.toggle('active',tab==='pon');
+  if(tab==='pon')setTimeout(()=>{if(typeof ponInit==='function')ponInit();},0);
   if(isFtth)setTimeout(()=>{if(typeof ftthRender==='function')ftthRender();},0);
   document.getElementById('panel-max').classList.toggle('active',isMax);
   document.getElementById('panel-redir-sem').classList.toggle('active',isRs);
@@ -49984,6 +50031,293 @@ function rsEnviarParaJust(ind,focoId){
 function rsSyncTheme(){if(activeTab==='redirSemanal'&&rsDados())rsDraw();}
 /* aba restaurada no boot antes deste script carregar */
 if(typeof activeTab!=='undefined'&&activeTab==='redirSemanal')rsRender();
+</script>
+<script id="pon-js">
+/* ===== Calculadora PON (FTTH) — placa e porta PON da OLT a partir do código da CTO/fibra =====
+   Resultado = ligação de PROJETO (planta + diagrama). Mudanças feitas no POP depois não aparecem.
+   Dados: ponSync = {at, locais:{id:{...}}} no sync (todos veem; só quem tem permissão de edição altera). */
+const PON_CORES=['Verde','Amarelo','Branco','Azul','Vermelho','Violeta','Marrom','Rosa','Preto','Cinza','Laranja','Aqua'];
+const PON_CORES_HEX=['#22a447','#f2c200','#f4f4f4','#1476c9','#e03131','#8e44ad','#8b5a2b','#f783ac','#222','#868e96','#fd7e14','#22b8cf'];
+const PON_PALETA=['#1476C9','#42C34B','#fd7e14','#8e44ad','#e03131','#22b8cf','#f2c200','#8b5a2b','#f783ac','#495057'];
+let ponSel=null,ponPend=null,ponUltimo=null,ponLoc='';
+function ponLocais(){return(ponSync&&ponSync.locais)||{};}
+function ponPode(){return typeof canEdit==='function'&&canEdit('pon');}
+function ponMsg(t,erro){const e=document.getElementById('pon-msg');if(e){e.textContent=t||'';e.style.color=erro?'var(--red)':'var(--tx3)';}}
+function ponFibraDe(cod){const m=String(cod||'').toUpperCase().replace(/\s+/g,'').match(/([A-Z]{2}\d{2})-?P(\d{1,3})/);return m?m[1]+'-P'+m[2].padStart(2,'0'):'';}
+function ponCorFibra(n){n=parseInt(n,10);return PON_CORES[(n-1)%12];}
+function ponTubo(n){return Math.ceil(parseInt(n,10)/12);}
+/* ---------- leitura de PDF ---------- */
+async function ponItensPdf(buf){
+  if(typeof pdfjsLib==='undefined')throw new Error('pdf.js não carregado');
+  if(!pdfjsLib.GlobalWorkerOptions.workerSrc)pdfjsLib.GlobalWorkerOptions.workerSrc='assets/vendor/pdfjs/pdf.worker.min.js';
+  const doc=await pdfjsLib.getDocument({data:buf.slice(0)}).promise,out=[];
+  for(let i=1;i<=doc.numPages;i++){const pg=await doc.getPage(i),tc=await pg.getTextContent();
+    for(const it of tc.items){const s=(it.str||'').trim();if(s)out.push({s,x:it.transform[4],y:it.transform[5],p:i});}}
+  if(!out.length)throw new Error('o PDF não tem texto selecionável (parece imagem/escaneado). Exporte do AutoCAD com texto.');
+  return out;
+}
+const PON_RE=/([A-Z]{3,4}\d{1,2})-([A-Z]{2}\d{2})-P(\d{1,3})-L(\d+(?:\.\d+)?)-R(\d{1,3})-(C?)(\d{1,3})/g;
+function ponCodigosDe(itens){
+  const txt=itens.map(i=>i.s).join(' ').replace(/\s*-\s*/g,'-').replace(/\s+/g,' ').toUpperCase(),res=[];let m;PON_RE.lastIndex=0;
+  while((m=PON_RE.exec(txt))){res.push({cod:m[1]+'-'+m[2]+'-P'+m[3].padStart(2,'0')+'-L'+m[4]+'-R'+m[5].padStart(2,'0')+'-C'+m[7].padStart(2,'0'),pop:m[1],cabo:m[2],fibra:+m[3],lote:m[4],ramal:+m[5],cto:+m[7],semC:!m[6]});}
+  return res;
+}
+/* diagrama: heurística por posição. Placas = faixas de Y (cima→baixo); portas = X (direita→esquerda). Sempre conferir. */
+function ponLerDiagrama(itens){
+  const olts=itens.filter(i=>/OLT[-\s]?[A-Z0-9]/i.test(i.s)&&i.s.length<40).map(i=>({nome:i.s.toUpperCase().replace(/\s+/g,'-'),x:i.x,y:i.y,p:i.p}));
+  const fib=[];
+  for(const i of itens){const s=i.s.toUpperCase().replace(/\s+/g,'');const m=s.match(/^([A-Z]{2}\d{2})-?P(\d{1,3})(.*)$/);
+    if(m&&!/-L\d/.test(s))fib.push({fibra:m[1]+'-P'+m[2].padStart(2,'0'),cabo:m[1],n:+m[2],rt:/RT/.test(m[3]),x:i.x,y:i.y,p:i.p});}
+  const por=(re)=>itens.filter(i=>re.test(i.s)).map(i=>({s:i.s.toUpperCase(),x:i.x,y:i.y,p:i.p}));
+  const dio=por(/\bDIO\b|^DIO/i),lr=por(/CEO\s*-?\s*LR/i),sp=por(/CEO\s*-?\s*SP/i),spl=por(/SPL(ITTER)?\s*-?\s*\d+/i);
+  const perto=(arr,f)=>{let b=null,bd=1e9;for(const a of arr){if(a.p!==f.p)continue;const d=Math.hypot(a.x-f.x,a.y-f.y);if(d<bd){bd=d;b=a;}}return b&&bd<160?b.s:'';};
+  const grupos=olts.length?olts:[{nome:'OLT-1',x:0,y:0,p:fib[0]?fib[0].p:1}];
+  const porOlt=new Map(grupos.map(o=>[o,[]]));
+  for(const f of fib){let b=grupos[0],bd=1e12;for(const o of grupos){if(o.p!==f.p&&grupos.length>1)continue;const d=Math.hypot(o.x-f.x,o.y-f.y);if(d<bd){bd=d;b=o;}}porOlt.get(b).push(f);}
+  const saida=[];
+  for(const[o,lst]of porOlt){if(!lst.length)continue;
+    const ys=[...new Set(lst.map(f=>Math.round(f.y/4)))].sort((a,b)=>b-a),faixas=[];
+    for(const y of ys){const u=faixas[faixas.length-1];if(u&&u.min-y<=6)u.min=y;else faixas.push({max:y,min:y});}
+    const placas=faixas.map((fx,ix)=>{const linha=lst.filter(f=>{const y=Math.round(f.y/4);return y<=fx.max&&y>=fx.min;}).sort((a,b)=>b.x-a.x);
+      const dx=[];for(let k=1;k<linha.length;k++)dx.push(linha[k-1].x-linha[k].x);dx.sort((a,b)=>a-b);const pitch=dx.length?dx[Math.floor(dx.length/2)]||1:1;
+      const portas=[];let ult=null;for(const f of linha){if(ult){const vazios=Math.round((ult.x-f.x)/pitch)-1;for(let v=0;v<vazios&&vazios<8;v++)portas.push({p:portas.length+1,fibra:null});}
+        portas.push({p:portas.length+1,fibra:f.rt?null:f.fibra,rt:f.rt,cabo:f.cabo,n:f.n,dio:perto(dio,f),ceoLR:perto(lr,f),ceoSP:perto(sp,f),splitter:perto(spl,f)});ult=f;}
+      return{n:ix+1,portas};});
+    saida.push({nome:o.nome,placas});}
+  return saida;
+}
+function ponAvisos(loc){
+  const av=[],ctos=loc.ctos||[],fibPorta=new Set(),cont={},vistos={};
+  for(const o of loc.olts||[])for(const pl of o.placas)for(const po of pl.portas)if(po.fibra)fibPorta.add(po.fibra);
+  for(const c of ctos){const f=c.cabo+'-P'+String(c.fibra).padStart(2,'0');cont[f]=(cont[f]||0)+1;vistos[c.cod]=(vistos[c.cod]||0)+1;}
+  for(const f of Object.keys(cont)){if(!fibPorta.has(f))av.push({t:'sem-porta',f,m:'Fibra '+f+' sem porta na OLT ('+cont[f]+' CTOs)'});if(cont[f]>8)av.push({t:'mais-8',f,m:'Fibra '+f+' com '+cont[f]+' CTOs (máx. 8)'});}
+  for(const c of ctos)if(vistos[c.cod]>1)av.push({t:'repetido',c:c.cod,m:'Código repetido: '+c.cod});
+  const porRamal={};for(const c of ctos)(porRamal[c.cabo+'-P'+c.fibra+'-R'+c.ramal]||(porRamal[c.cabo+'-P'+c.fibra+'-R'+c.ramal]=[])).push(c.cto);
+  for(const k of Object.keys(porRamal)){const a=[...new Set(porRamal[k])].sort((x,y)=>x-y);const falta=[];for(let i=1;i<=a[a.length-1];i++)if(!a.includes(i))falta.push(i);if(falta.length)av.push({t:'sequencia',f:k,m:'Ramal '+k+': faltam CTOs '+falta.map(n=>'C'+String(n).padStart(2,'0')).join(', ')});}
+  const lotePorFibra={};for(const c of ctos){const k=c.cabo+'-P'+c.fibra;(lotePorFibra[k]||(lotePorFibra[k]={}))[c.lote]=(lotePorFibra[k][c.lote]||0)+1;}
+  for(const k of Object.keys(lotePorFibra)){const l=Object.entries(lotePorFibra[k]);if(l.length>1){const maj=l.sort((a,b)=>b[1]-a[1])[0][0];for(const c of ctos)if(c.cabo+'-P'+c.fibra===k&&c.lote!==maj)av.push({t:'lote',c:c.cod,m:'Lote '+c.lote+' não combina com a fibra '+k+' (maioria: L'+maj+') — '+c.cod});}}
+  for(const c of ctos)if(c.semC)av.push({t:'sem-c',c:c.cod,m:'Código sem a letra C: '+c.cod});
+  return av;
+}
+async function ponLerArquivos(files){
+  const r={planta:null,diag:null,kmz:[],erros:[]};
+  for(const f of files){try{
+    if(/\.pdf$/i.test(f.name)){const itens=await ponItensPdf(await f.arrayBuffer()),cods=ponCodigosDe(itens),dg=ponLerDiagrama(itens);
+      const temDg=dg.some(o=>o.placas.length);
+      if(cods.length>=5&&(!r.planta||cods.length>r.planta.cods.length))r.planta={nome:f.name,cods};
+      if(temDg&&(!r.diag||dg.length>=r.diag.olts.length)&&(cods.length<5||/diagrama/i.test(f.name)))r.diag={nome:f.name,olts:dg};
+      if(cods.length<5&&!temDg)r.erros.push(f.name+': não encontrei códigos de CTO nem fibras da OLT neste PDF.');
+    }else if(/\.(kmz|kml)$/i.test(f.name)){r.kmz.push({nome:f.name,feats:ftthLerKml(await ftthTextoDe(f))});}
+    else r.erros.push(f.name+': tipo de arquivo não suportado (use PDF, KMZ ou KML).');
+  }catch(e){r.erros.push(f.name+': '+(e.message||e));}}
+  if(!r.planta){const cods=[];for(const k of r.kmz)for(const ft of k.feats){const itens=[{s:ft.nome,x:0,y:0,p:1}];cods.push(...ponCodigosDe(itens));}if(cods.length)r.planta={nome:'KMZ',cods};}
+  return r;
+}
+function ponNomeLocal(files){const f=[...files].find(x=>!/\.pdf$/i.test(x.name))||files[0];return f?f.name.replace(/\.(pdf|kmz|kml)$/i,'').replace(/\s*[-–—_]?\s*(planta|diagrama|projeto|ftth).*$/i,'').trim():'';}
+/* ---------- importação ---------- */
+function ponAnexar(){if(!ponPode()){alert('Seu usuário não pode adicionar localidades.');return;}document.getElementById('pon-file').click();}
+async function ponOnFiles(inp){const fs=[...(inp.files||[])];inp.value='';if(fs.length)ponImportar(fs);}
+async function ponImportar(fs){
+  ponMsg('Lendo '+fs.length+' arquivo(s)…');
+  const r=await ponLerArquivos(fs);r.nomeLocal=ponNomeLocal(fs);r.files=fs;ponPend=r;
+  if(!r.planta&&!r.diag&&!r.kmz.length){ponMsg('Nenhum arquivo pôde ser lido: '+r.erros.join(' | '),true);return;}
+  ponMsg(r.erros.length?r.erros.join(' | '):'',!!r.erros.length);ponRenderPrevia();
+}
+function ponRenderPrevia(){
+  const r=ponPend,box=document.getElementById('pon-previa');if(!r){box.innerHTML='';return;}
+  const olts=(r.diag?r.diag.olts:[]),portas=olts.reduce((a,o)=>a+o.placas.reduce((b,p)=>b+p.portas.filter(x=>x.fibra).length,0),0);
+  const fibrasDiag=new Set();olts.forEach(o=>o.placas.forEach(p=>p.portas.forEach(x=>{if(x.fibra)fibrasDiag.add(x.fibra);})));
+  const cods=r.planta?r.planta.cods:[],loc={ctos:cods,olts};const av=ponAvisos(loc);
+  r.av=av;
+  box.innerHTML='<div class="tsec" style="padding:12px"><div class="tsec-title" style="margin-bottom:8px">Prévia da leitura (confira antes de salvar)</div>'
+   +'<div class="fbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><label>Localidade <input class="finput" id="pon-nome" value="'+eh(r.nomeLocal)+'" style="width:220px"></label>'
+   +'<label>Slot da placa 1 <input class="finput" id="pon-slot1" type="number" min="0" style="width:90px" placeholder="opcional"></label></div>'
+   +'<div class="mrow" style="margin-top:10px">'
+   +ponKpi('CTOs lidas',cods.length,'planta: '+(r.planta?eh(r.planta.nome):'não encontrada'))
+   +ponKpi('Portas PON ligadas',portas,'fibras distintas: '+fibrasDiag.size)
+   +ponKpi('OLTs',olts.length,olts.map(o=>eh(o.nome)).join(', ')||'não encontrada')
+   +ponKpi('Etiquetas a conferir',av.length,'veja a lista abaixo')+'</div>'
+   +(!r.diag?'<div class="rs-note" style="color:var(--red)">Diagrama não identificado — ele é obrigatório para calcular placa e porta.</div>':'')
+   +'<div class="rs-note" style="color:var(--tx3);margin:6px 0">Leitura automática por posição no desenho. Compare as contagens com o total previsto no diagrama antes de salvar.</div>'
+   +(av.length?'<div class="tw" style="max-height:220px;overflow:auto"><table><thead><tr><th>Aviso</th></tr></thead><tbody>'+av.slice(0,200).map(a=>'<tr><td>'+eh(a.m)+'</td></tr>').join('')+'</tbody></table></div>':'')
+   +'<div style="margin-top:10px;display:flex;gap:8px"><button class="mop-ref-btn" onclick="ponSalvar()" style="margin:0"><i class="ti ti-device-floppy"></i> Salvar localidade</button><button class="mop-ref-btn" onclick="ponPend=null;ponRenderPrevia()" style="margin:0">Cancelar</button></div></div>';
+}
+function ponKpi(t,v,s){return'<div class="mc c-blue"><div class="mc-l">'+eh(t)+'</div><div class="mc-v" style="font-size:22px;font-weight:800">'+eh(String(v))+'</div><div class="rs-note" style="font-size:11px">'+s+'</div></div>';}
+async function ponSalvar(){
+  const r=ponPend;if(!r||!ponPode())return;
+  const nome=(document.getElementById('pon-nome').value||'').trim();if(!nome){ponMsg('Informe o nome da localidade.',true);return;}
+  if(!r.diag){ponMsg('Sem diagrama não dá para calcular placa e porta.',true);return;}
+  const id=nk(nome)||('loc'+Date.now()),antigo=ponLocais()[id],s1=document.getElementById('pon-slot1').value;
+  const loc={id,nome,at:new Date().toISOString(),slot1:s1!==''?+s1:(antigo?antigo.slot1:null),shelf:antigo&&antigo.shelf!=null?antigo.shelf:1,
+    sentido:{placas:'cima→baixo',portas:'direita→esquerda',porPlaca:16},ctos:r.planta?r.planta.cods:[],olts:r.diag.olts,
+    correcoes:antigo?(antigo.correcoes||{}):{},arq:{planta:r.planta&&r.planta.nome,diag:r.diag.nome}};
+  /* reenvio: reaplica as correções de etiqueta feitas antes */
+  for(const c of loc.ctos){const k=loc.correcoes[c.cod];if(k){Object.assign(c,ponParseCod(k)||{});}}
+  if(r.kmz.length){loc.kmz=r.kmz.map(k=>({nome:k.nome,pontos:k.feats.filter(f=>f.tipo==='Ponto').length,linhas:k.feats.filter(f=>f.tipo==='Linha').length}));try{await ponGuardarMapa(id,r.kmz);}catch(e){console.warn(e);}}
+  ponSync={at:loc.at,locais:Object.assign({},ponLocais(),{[id]:loc})};
+  ponPend=null;ponRenderPrevia();ponLoc=id;saveState();ponRender();ponMsg('Localidade "'+nome+'" salva'+(antigo?' (substituiu a anterior, mantendo as correções)':'')+'.');
+}
+function ponExcluir(){const l=ponLocais()[ponLoc];if(!l||!ponPode())return;if(!confirm('Excluir a localidade "'+l.nome+'"? Isso remove a leitura salva para todos.'))return;
+  const m=Object.assign({},ponLocais());delete m[ponLoc];ponSync={at:new Date().toISOString(),locais:m};ponLoc='';saveState();ponRender();}
+function ponParseCod(c){const r=ponCodigosDe([{s:c,x:0,y:0,p:1}])[0];return r||null;}
+/* ---------- consulta ---------- */
+function ponAcha(loc,fibra){for(const o of loc.olts)for(const pl of o.placas)for(const po of pl.portas)if(po.fibra===fibra)return{olt:o.nome,placa:pl.n,porta:po.p,po};return null;}
+function ponResolver(loc,texto){
+  const t=String(texto||'').toUpperCase().trim();const fibra=ponFibraDe(t);if(!fibra)return{erro:'Código não reconhecido: '+texto};
+  const cto=(loc.ctos||[]).find(c=>c.cod===t.replace(/\s+/g,''));const pos=ponAcha(loc,fibra);
+  const mesma=(loc.ctos||[]).filter(c=>c.cabo+'-P'+String(c.fibra).padStart(2,'0')===fibra);
+  const num=+fibra.split('-P')[1];
+  if(!pos)return{fibra,cto,erro:'A fibra '+fibra+' não tem porta na OLT (reserva técnica ou sem ligação no diagrama).'};
+  const p=pos.po,slot=loc.slot1!=null&&loc.slot1!==''?(+loc.slot1)+pos.placa-1:null;
+  return{fibra,cto,olt:pos.olt,placa:pos.placa,porta:pos.porta,cabo:fibra.split('-')[0],num,cor:ponCorFibra(num),tubo:ponTubo(num),dio:p.dio||'—',ceoLR:p.ceoLR||'—',ceoSP:p.ceoSP||'—',splitter:p.splitter||'—',nCtos:mesma.length,nAcessos:mesma.length*8,
+    shell:slot!=null?(loc.shelf!=null?loc.shelf:1)+'/'+slot+'/'+pos.porta:null,
+    avisos:ponAvisos(loc).filter(a=>(cto&&a.c===cto.cod)||a.f===fibra||(cto&&a.f&&a.f.indexOf(fibra)===0))};
+}
+function ponTextoResultado(r,loc){
+  if(r.erro)return r.erro;
+  return['Localidade: '+loc.nome,r.cto?'CTO: '+r.cto.cod:'Fibra: '+r.fibra,'OLT: '+r.olt,'Placa '+r.placa+' · Porta PON '+r.porta,r.shell?'Endereço no sistema (shelf/slot/porta): '+r.shell:'Slot não informado',
+   'Cabo '+r.cabo+' · fibra '+r.num+' · tubo '+r.tubo+' · cor '+r.cor,'DIO: '+r.dio,'CEO LR: '+r.ceoLR,'CEO SP: '+r.ceoSP+' · splitter '+r.splitter,r.nCtos+' CTOs · '+r.nAcessos+' acessos na mesma PON','Ligação de projeto — mudanças feitas no POP depois não aparecem.'].join('\n');
+}
+function ponConsultar(){
+  const loc=ponLocais()[ponLoc],el=document.getElementById('pon-res');if(!loc){el.innerHTML='';return;}
+  const v=document.getElementById('pon-q').value;if(!v.trim()){el.innerHTML='';return;}
+  ponMostra(ponResolver(loc,v),loc);
+}
+function ponMostra(r,loc){
+  ponUltimo={r,loc};const el=document.getElementById('pon-res');
+  if(r.erro){el.innerHTML='<div class="tsec" style="padding:14px;color:var(--red);font-weight:600">'+eh(r.erro)+'</div>';return;}
+  const cor=PON_CORES_HEX[(r.num-1)%12];
+  el.innerHTML='<div class="tsec" style="padding:14px;display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:16px;align-items:center">'
+   +'<div style="background:#182238;color:#fff;border-radius:14px;padding:16px;text-align:center"><div style="font-size:12px;letter-spacing:.08em;opacity:.8">'+eh(r.olt)+'</div>'
+   +'<div style="display:flex;justify-content:center;gap:22px;margin-top:8px"><div><div style="font-size:11px;opacity:.7">PLACA</div><div style="font-size:48px;font-weight:800;color:#42C34B;line-height:1">'+r.placa+'</div></div><div><div style="font-size:11px;opacity:.7">PORTA PON</div><div style="font-size:48px;font-weight:800;color:#42C34B;line-height:1">'+r.porta+'</div></div></div>'
+   +(r.shell?'<div style="margin-top:10px;font-size:13px">Sistema: <b>'+eh(r.shell)+'</b></div>':'<div style="margin-top:10px;font-size:11px;opacity:.7">Informe o slot da placa 1 para ver shelf/slot/porta</div>')+'</div>'
+   +'<div><div style="font-weight:700;margin-bottom:6px">'+eh(r.cto?r.cto.cod:r.fibra)+'</div><div class="rs-note" style="line-height:1.7;color:var(--tx2)">'
+   +'Cabo <b>'+eh(r.cabo)+'</b> · fibra <b>'+r.num+'</b> (tubo '+r.tubo+') · cor <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:'+cor+';border:1px solid #0003"></span> <b>'+r.cor+'</b><br>'
+   +'DIO: <b>'+eh(r.dio)+'</b> · CEO LR: <b>'+eh(r.ceoLR)+'</b> · CEO SP: <b>'+eh(r.ceoSP)+'</b> · splitter <b>'+eh(r.splitter)+'</b><br>'
+   +'Nesta PON: <b>'+r.nCtos+'</b> CTOs · <b>'+r.nAcessos+'</b> acessos</div>'
+   +(r.avisos&&r.avisos.length?'<div style="margin-top:8px;color:#b45309;font-size:12px">⚠ '+r.avisos.map(a=>eh(a.m)).join('<br>⚠ ')+'</div>':'')
+   +'<div style="margin-top:8px"><button class="mop-ref-btn" onclick="ponCopiar()" style="margin:0"><i class="ti ti-copy"></i> Copiar resultado</button></div></div></div>';
+}
+function ponCopiar(){if(!ponUltimo)return;const t=ponTextoResultado(ponUltimo.r,ponUltimo.loc);(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>ponMsg('Resultado copiado.')).catch(()=>{const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy');ponMsg('Resultado copiado.');}catch(e){}a.remove();});}
+function ponListas(){
+  const loc=ponLocais()[ponLoc];if(!loc)return;const g=id=>document.getElementById(id),c=loc.ctos||[];
+  const cabo=g('pon-l-cabo').value,lote=g('pon-l-lote').value,ramal=g('pon-l-ramal').value;
+  const opt=(arr,sel,ph)=>'<option value="">'+ph+'</option>'+arr.map(x=>'<option'+(String(x)===String(sel)?' selected':'')+'>'+eh(String(x))+'</option>').join('');
+  const u=a=>[...new Set(a)].sort((x,y)=>String(x).localeCompare(String(y),'pt',{numeric:true}));
+  const f1=c.filter(x=>!cabo||x.cabo===cabo),f2=f1.filter(x=>!lote||x.lote===lote),f3=f2.filter(x=>!ramal||String(x.cabo+'-P'+x.fibra+'-R'+x.ramal)===ramal);
+  g('pon-l-cabo').innerHTML=opt(u(c.map(x=>x.cabo)),cabo,'Cabo');g('pon-l-lote').innerHTML=opt(u(f1.map(x=>x.lote)),lote,'Lote');
+  g('pon-l-ramal').innerHTML=opt(u(f2.map(x=>x.cabo+'-P'+x.fibra+'-R'+x.ramal)),ramal,'Fibra/Ramal');
+  g('pon-l-cto').innerHTML=opt(f3.map(x=>x.cod),'','CTO ('+f3.length+')');
+}
+function ponEscolheuCto(){const v=document.getElementById('pon-l-cto').value;if(!v)return;document.getElementById('pon-q').value=v;ponConsultar();}
+function ponLote(){
+  const loc=ponLocais()[ponLoc];if(!loc)return;const linhas=document.getElementById('pon-lote').value.split(/\n+/).map(s=>s.trim()).filter(Boolean);
+  const rows=linhas.map(l=>{const r=ponResolver(loc,l);return[l,r.erro?'—':r.placa,r.erro?'—':r.porta,r.erro?'—':r.dio,r.erro?r.erro:(r.shell||'')];});
+  ponLoteRows=rows;document.getElementById('pon-lote-res').innerHTML=rows.length?'<div class="tw"><table><thead><tr><th>Código</th><th>Placa</th><th>Porta</th><th>DIO</th><th>Obs.</th></tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+eh(String(x))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div><button class="mop-ref-btn" onclick="ponCopiarLote()" style="margin-top:6px"><i class="ti ti-copy"></i> Copiar tabela</button>':'';
+}
+let ponLoteRows=[];
+function ponCopiarLote(){const t=['Código\tPlaca\tPorta\tDIO'].concat(ponLoteRows.map(r=>r.slice(0,4).join('\t'))).join('\n');navigator.clipboard.writeText(t).then(()=>ponMsg('Tabela copiada.')).catch(()=>ponMsg('Não foi possível copiar.',true));}
+/* ---------- desenho da OLT ---------- */
+function ponDesenho(loc){
+  const cabos=[...new Set((loc.ctos||[]).map(c=>c.cabo))],corDe=cb=>PON_PALETA[Math.max(0,cabos.indexOf(cb))%PON_PALETA.length];
+  return(loc.olts||[]).map(o=>{
+    const linhas=o.placas.map(pl=>{
+      const ordem=pl.portas.slice().sort((a,b)=>b.p-a.p);/* porta 1 à direita */
+      return'<div style="display:flex;align-items:center;gap:6px;margin-bottom:5px"><div style="width:58px;color:#9fb0cc;font-size:11px;text-align:right">Placa '+pl.n+'</div><div style="display:flex;gap:3px;background:#0e1626;padding:5px;border-radius:6px;flex-wrap:nowrap">'
+       +ordem.map(po=>{const cor=po.fibra?corDe(po.cabo):(po.rt?'#6c757d':'#2b3550');return'<button type="button" title="'+eh(po.fibra?po.fibra+' · porta '+po.p:(po.rt?'Reserva técnica':'Porta '+po.p+' vazia'))+'" onclick="ponClicaPorta(\''+eh(o.nome)+'\','+pl.n+','+po.p+')" style="width:30px;height:34px;border:1px solid #ffffff33;border-radius:4px;background:'+cor+';color:#fff;font-size:10px;font-weight:700;cursor:pointer;padding:0">'+po.p+'</button>';}).join('')+'</div></div>';}).join('');
+    return'<div style="margin-bottom:14px;overflow:auto"><div style="color:#fff;font-weight:700;margin-bottom:6px">'+eh(o.nome)+'</div><div style="background:#182238;border-radius:10px;padding:12px;min-width:max-content">'+linhas+'</div></div>';}).join('')
+   +'<div style="font-size:11px;color:var(--tx3)">'+cabos.map(cb=>'<span style="display:inline-block;width:10px;height:10px;background:'+corDe(cb)+';border-radius:2px;margin:0 4px 0 10px"></span>'+eh(cb)).join('')+'<span style="margin-left:10px">■ cinza = reserva técnica · escuro = vazia</span></div>';
+}
+function ponClicaPorta(olt,placa,porta){
+  const loc=ponLocais()[ponLoc],o=loc.olts.find(x=>x.nome===olt),po=o&&o.placas.find(p=>p.n===placa).portas.find(p=>p.p===porta);if(!po)return;
+  const box=document.getElementById('pon-porta');
+  if(!po.fibra){box.innerHTML='<div class="rs-note">Placa '+placa+' · porta '+porta+': '+(po.rt?'reserva técnica':'vazia')+'.</div>';return;}
+  const l=(loc.ctos||[]).filter(c=>c.cabo+'-P'+String(c.fibra).padStart(2,'0')===po.fibra);
+  box.innerHTML='<div class="tsec" style="padding:10px"><b>'+eh(olt)+' · placa '+placa+' · porta '+porta+'</b> — '+eh(po.fibra)+' · '+l.length+' CTOs<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px">'+l.map(c=>'<button class="mop-ref-btn" style="margin:0" onclick="document.getElementById(\'pon-q\').value=\''+eh(c.cod)+'\';ponConsultar()">'+eh(c.cod)+'</button>').join('')+'</div></div>';
+  document.getElementById('pon-q').value=po.fibra;ponConsultar();
+}
+/* ---------- conferência ---------- */
+function ponRenderConf(loc){
+  const av=ponAvisos(loc);document.getElementById('pon-conf-n').textContent=av.length?av.length+' a conferir':'sem pendências';
+  const pode=ponPode();
+  document.getElementById('pon-conf').innerHTML=av.length?'<div class="tw" style="max-height:300px;overflow:auto"><table><thead><tr><th>Etiqueta a conferir em campo</th>'+(pode?'<th>Corrigir</th>':'')+'</tr></thead><tbody>'+av.slice(0,400).map((a,i)=>'<tr><td>'+eh(a.m)+'</td>'+(pode&&a.c?'<td><input class="finput" id="pon-fix-'+i+'" value="'+eh(a.c)+'" style="width:230px"> <button class="mop-ref-btn" style="margin:0" onclick="ponCorrigir(\''+eh(a.c)+'\','+i+')">Aplicar</button></td>':(pode?'<td>—</td>':''))+'</tr>').join('')+'</tbody></table></div>':'<div class="rs-note">Nenhuma etiqueta com problema nesta localidade.</div>';
+}
+function ponCorrigir(velho,i){
+  const loc=ponLocais()[ponLoc];if(!loc||!ponPode())return;const novo=(document.getElementById('pon-fix-'+i).value||'').toUpperCase().replace(/\s+/g,''),p=ponParseCod(novo);
+  if(!p){ponMsg('Formato inválido. Ex.: POP01-FH01-P33-L3.2-R04-C01',true);return;}
+  const c=loc.ctos.find(x=>x.cod===velho);if(!c)return;const orig=Object.keys(loc.correcoes||{}).find(k=>loc.correcoes[k]===velho)||velho;
+  Object.assign(c,p);loc.correcoes=Object.assign({},loc.correcoes,{[orig]:novo});loc.at=new Date().toISOString();ponSync={at:loc.at,locais:Object.assign({},ponLocais(),{[loc.id]:loc})};saveState();ponRender();ponMsg('Etiqueta corrigida.');
+}
+function ponSalvarSlot(){const loc=ponLocais()[ponLoc];if(!loc||!ponPode())return;const v=document.getElementById('pon-slot').value,sh=document.getElementById('pon-shelf').value;
+  loc.slot1=v===''?null:+v;loc.shelf=sh===''?1:+sh;loc.at=new Date().toISOString();ponSync={at:loc.at,locais:Object.assign({},ponLocais(),{[loc.id]:loc})};saveState();ponConsultar();ponMsg('Slot salvo.');}
+/* ---------- KMZ → PDF (sem biblioteca: PDF mínimo com mapa em imagem + tabelas) ---------- */
+function ponDist(a,b){const R=6371000,t=Math.PI/180,dl=(b[0]-a[0])*t,dn=(b[1]-a[1])*t,x=Math.sin(dl/2)**2+Math.cos(a[0]*t)*Math.cos(b[0]*t)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(x));}
+function ponMapaCanvas(feats,titulo){
+  const W=1400,H=990,cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,W,H);
+  const pts=[];feats.forEach(f=>(f.tipo==='Ponto'?[f.coords]:f.coords).forEach(c=>pts.push(c)));if(!pts.length)return cv;
+  let la0=Math.min(...pts.map(p=>p[0])),la1=Math.max(...pts.map(p=>p[0])),lo0=Math.min(...pts.map(p=>p[1])),lo1=Math.max(...pts.map(p=>p[1]));
+  const k=Math.cos((la0+la1)/2*Math.PI/180),mx=60,top=80,w=W-2*mx,h=H-top-60;const esc=Math.min(w/((lo1-lo0)*k||1e-6),h/((la1-la0)||1e-6));
+  const X=p=>mx+(p[1]-lo0)*k*esc,Y=p=>top+h-(p[0]-la0)*esc;
+  g.fillStyle='#182238';g.font='bold 26px Calibri,Arial';g.fillText(titulo,mx,44);
+  const cores=['#1476C9','#42C34B','#fd7e14','#8e44ad','#e03131','#22b8cf'];let ci=0;const pastaCor={};
+  g.lineWidth=2;for(const f of feats){if(f.tipo!=='Linha')continue;const cor=pastaCor[f.pasta]||(pastaCor[f.pasta]=cores[ci++%cores.length]);g.strokeStyle=cor;g.beginPath();f.coords.forEach((c,i)=>i?g.lineTo(X(c),Y(c)):g.moveTo(X(c),Y(c)));g.stroke();
+    f.ext=0;for(let i=1;i<f.coords.length;i++)f.ext+=ponDist(f.coords[i-1],f.coords[i]);
+    if(f.ext>0&&f.coords.length>1){const m=f.coords[Math.floor(f.coords.length/2)];g.fillStyle='#333';g.font='11px Calibri,Arial';g.fillText((f.nome||'').slice(0,22)+' '+Math.round(f.ext)+' m',X(m)+3,Y(m)-3);}}
+  for(const f of feats){if(f.tipo!=='Ponto')continue;g.fillStyle='#e03131';g.beginPath();g.arc(X(f.coords),Y(f.coords),3.5,0,7);g.fill();g.fillStyle='#182238';g.font='10px Calibri,Arial';g.fillText((f.nome||'').slice(0,16),X(f.coords)+5,Y(f.coords)+3);}
+  const mPx=esc*(1/111320)*1;/* px por metro (lat) */const alvo=[10,20,50,100,200,500,1000,2000,5000].find(m=>m*mPx*111320/111320*1>0&&m*(esc/111320)>90)||1000;const len=alvo*(esc/111320);
+  g.strokeStyle='#000';g.lineWidth=3;g.beginPath();g.moveTo(mx,H-28);g.lineTo(mx+len,H-28);g.stroke();g.fillStyle='#000';g.font='13px Calibri,Arial';g.fillText(alvo+' m',mx,H-34);
+  g.font='bold 22px Calibri,Arial';g.fillText('N',W-50,top+20);g.beginPath();g.moveTo(W-44,top+26);g.lineTo(W-50,top+54);g.lineTo(W-38,top+54);g.closePath();g.fill();
+  return cv;
+}
+function ponPdfMini(paginas){/* paginas: {img:dataURL(jpeg),w,h} | {linhas:[...]} */
+  const enc=s=>{const a=new Uint8Array(s.length);for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i)&255;return a;},partes=[],off=[];let tam=0;
+  const add=s=>{const b=typeof s==='string'?enc(s):s;partes.push(b);tam+=b.length;};const obj=(n,c)=>{off[n]=tam;add(n+' 0 obj\n');add(c);add('\nendobj\n');};
+  const esc=t=>String(t).replace(/[\\()]/g,m=>'\\'+m).replace(/[^\x20-\x7e\xa0-\xff]/g,c=>{const m={'→':'->','–':'-','—':'-','·':'.','…':'...'};return m[c]||'?';});
+  add('%PDF-1.4\n');const kids=[];let n=3;const objs=[];
+  paginas.forEach(p=>{const pg=n++,ct=n++;kids.push(pg);
+    if(p.img){const im=n++,bin=atob(p.img.split(',')[1]),by=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)by[i]=bin.charCodeAt(i);
+      objs.push([im,[('<< /Type /XObject /Subtype /Image /Width '+p.w+' /Height '+p.h+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+by.length+' >>\nstream\n'),by,'\nendstream']]);
+      const cs='q 842 0 0 595 0 0 cm /Im0 Do Q';objs.push([ct,'<< /Length '+cs.length+' >>\nstream\n'+cs+'\nendstream']);objs.push([pg,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /XObject << /Im0 '+im+' 0 R >> >> /Contents '+ct+' 0 R >>']);}
+    else{let y=565,cs='BT /F1 9 Tf 12 TL 30 '+y+' Td ';p.linhas.forEach(l=>{cs+='('+esc(l)+') Tj T* ';});cs+='ET';objs.push([ct,'<< /Length '+cs.length+' >>\nstream\n'+cs+'\nendstream']);objs.push([pg,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /Contents '+ct+' 0 R >>']);}});
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');obj(2,'<< /Type /Pages /Kids ['+kids.map(k=>k+' 0 R').join(' ')+'] /Count '+kids.length+' >>');
+  objs.sort((a,b)=>a[0]-b[0]).forEach(([id,c])=>{off[id]=tam;add(id+' 0 obj\n');(Array.isArray(c)?c:[c]).forEach(x=>add(x));add('\nendobj\n');});
+  const xr=tam,max=n;add('xref\n0 '+max+'\n0000000000 65535 f \n');for(let i=1;i<max;i++)add(String(off[i]).padStart(10,'0')+' 00000 n \n');add('trailer\n<< /Size '+max+' /Root 1 0 R >>\nstartxref\n'+xr+'\n%%EOF');
+  return new Blob(partes,{type:'application/pdf'});
+}
+function ponKmzPdf(nome,feats){
+  const cv=ponMapaCanvas(feats,nome),pgs=[{img:cv.toDataURL('image/jpeg',.85),w:cv.width,h:cv.height}];
+  const L=feats.filter(f=>f.tipo==='Linha');L.forEach(f=>{if(f.ext==null){f.ext=0;for(let i=1;i<f.coords.length;i++)f.ext+=ponDist(f.coords[i-1],f.coords[i]);}});
+  let lin=['ROTAS (pasta | nome | extensao m | vertices)'],P=feats.filter(f=>f.tipo==='Ponto');L.forEach(f=>lin.push((f.pasta||'-')+' | '+f.nome+' | '+Math.round(f.ext)+' | '+f.coords.length));
+  lin.push('');lin.push('PONTOS (pasta | nome | latitude | longitude)');P.forEach(f=>lin.push((f.pasta||'-')+' | '+f.nome+' | '+f.coords[0].toFixed(6)+' | '+f.coords[1].toFixed(6)));
+  for(let i=0;i<lin.length;i+=44)pgs.push({linhas:lin.slice(i,i+44)});
+  return ponPdfMini(pgs);
+}
+function ponBaixar(blob,nome){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=nome;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);}
+async function ponGuardarMapa(id,kmzs){const f=[];kmzs.forEach(k=>f.push(...k.feats));const b=ponKmzPdf(id,f);const buf=await b.arrayBuffer();await idbSet('pon_mapa_'+id,buf);ponBaixar(b,'Mapa - '+id+'.pdf');}
+async function ponBaixarMapa(){const buf=await idbGet('pon_mapa_'+ponLoc);if(!buf){ponMsg('Mapa não salvo neste aparelho. Reenvie o KMZ.',true);return;}ponBaixar(new Blob([buf],{type:'application/pdf'}),'Mapa - '+ponLoc+'.pdf');}
+/* ---------- render ---------- */
+function ponRender(){
+  const sel=document.getElementById('pon-loc');if(!sel)return;const L=ponLocais(),ids=Object.keys(L);
+  if(!ponLoc||!L[ponLoc])ponLoc=ids[0]||'';
+  sel.innerHTML=ids.length?ids.map(i=>'<option value="'+eh(i)+'"'+(i===ponLoc?' selected':'')+'>'+eh(L[i].nome)+'</option>').join(''):'<option value="">(nenhuma localidade)</option>';
+  const pode=ponPode();document.querySelectorAll('#panel-pon .pon-edit').forEach(e=>e.style.display=pode?'':'none');
+  const loc=L[ponLoc],corpo=document.getElementById('pon-corpo');
+  if(!loc){corpo.style.display='none';document.getElementById('pon-vazio').style.display='';return;}
+  corpo.style.display='';document.getElementById('pon-vazio').style.display='none';
+  const portas=loc.olts.reduce((a,o)=>a+o.placas.reduce((b,p)=>b+p.portas.filter(x=>x.fibra).length,0),0);
+  document.getElementById('pon-slot').value=loc.slot1!=null?loc.slot1:'';document.getElementById('pon-shelf').value=loc.shelf!=null?loc.shelf:1;
+  document.getElementById('pon-info').textContent=(loc.ctos||[]).length+' CTOs · '+portas+' portas PON ativas · '+loc.olts.map(o=>o.nome).join(', ')+' · sentido: placas '+loc.sentido.placas+', portas '+loc.sentido.portas+', '+loc.sentido.porPlaca+' por placa';
+  document.getElementById('pon-olt').innerHTML=ponDesenho(loc);ponRenderConf(loc);ponListas();ponConsultar();
+  document.getElementById('pon-kmz-btn').style.display=loc.kmz?'':'none';
+}
+function ponTrocaLoc(v){ponLoc=v;document.getElementById('pon-porta').innerHTML='';ponRender();}
+function ponInit(){
+  const z=document.getElementById('pon-drop');if(z&&!z._ok){z._ok=1;['dragover','dragenter'].forEach(e=>z.addEventListener(e,ev=>{ev.preventDefault();z.style.borderColor='#42C34B';}));['dragleave','drop'].forEach(e=>z.addEventListener(e,ev=>{ev.preventDefault();z.style.borderColor='';}));
+    z.addEventListener('drop',ev=>{if(!ponPode()){alert('Seu usuário não pode adicionar localidades.');return;}const fs=[...ev.dataTransfer.files];if(fs.length)ponImportar(fs);});}
+  ponRender();
+}
+window.addEventListener('jarvis-sync-pacote',e=>{if(e.detail==='ponSync'&&activeTab==='pon')ponRender();});
+
 </script>
 </body>
 </html>
