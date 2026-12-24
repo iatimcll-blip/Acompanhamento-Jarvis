@@ -8,7 +8,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-24T01:10:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-24T02:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -12401,6 +12401,18 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
       </div>
       <div class="fap-field" style="max-width:260px;margin-bottom:12px"><label>GO (Gestor Operacional)</label>
         <select id="fap-fEmailGo" autocomplete="off"><option value="">Todos os GOs</option></select>
+      </div>
+      <div id="fap-emOpts" style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-bottom:12px">
+        <div class="fap-field" style="min-width:210px"><label>Transações no e-mail</label>
+          <select id="fap-fEmTrans" autocomplete="off" onchange="fapEmailOpcoes()"><option value="compras">Compras aprovadas (padrão)</option><option value="todas">Todas as transações da base</option><option value="nenhuma">Nenhuma (só aportes)</option></select>
+        </div>
+        <div class="fap-field" style="min-width:210px"><label>Período das transações</label>
+          <select id="fap-fEmPer" autocomplete="off" onchange="fapEmailOpcoes()"><option value="tela">Conforme os filtros da tela</option><option value="ciclo">Escolher um ciclo (15 a 14)</option><option value="manual">Escolher De / Até</option></select>
+        </div>
+        <div class="fap-field" id="fap-emCicloW" style="display:none;min-width:230px"><label>Ciclo</label><select id="fap-fEmCiclo" autocomplete="off" onchange="fapEmailOpcoes()"></select></div>
+        <div class="fap-field" id="fap-emDeW" style="display:none"><label>De</label><input type="date" id="fap-fEmDe" autocomplete="off" onchange="fapEmailOpcoes()"></div>
+        <div class="fap-field" id="fap-emAteW" style="display:none"><label>Até</label><input type="date" id="fap-fEmAte" autocomplete="off" onchange="fapEmailOpcoes()"></div>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;padding-bottom:6px" title="Acrescenta ao e-mail o histórico de aportes do bloco Lançamentos: data, hora, placa, UF, valor, observação e conciliação"><input type="checkbox" id="fap-fEmAp" onchange="fapEmailOpcoes()"> Incluir histórico de aportes (Lançamentos)</label>
       </div>
       <div class="fap-email-preview" id="fap-emailPreview"></div>
     </div>
@@ -38479,50 +38491,149 @@ function fapEmailGoSelecionado(){
   const el=document.getElementById('fap-fEmailGo');
   return el?el.value:'';
 }
-function fapEmailFiltroResumo(){
+/* Opções próprias do e-mail (pedido 2026-12-24): tipo de transação, período (filtros da tela, ciclo ou De/Até)
+   e inclusão do histórico de aportes do bloco Lançamentos. Não alteram os filtros do resto do painel. */
+function fapEmailOpt(){
+  const g=id=>document.getElementById(id);
+  return{trans:(g('fap-fEmTrans')||{}).value||'compras',per:(g('fap-fEmPer')||{}).value||'tela',ciclo:(g('fap-fEmCiclo')||{}).value||'',
+    de:(g('fap-fEmDe')||{}).value||'',ate:(g('fap-fEmAte')||{}).value||'',ap:!!(g('fap-fEmAp')&&g('fap-fEmAp').checked)};
+}
+function fapEmailPeriodo(){
+  const o=fapEmailOpt();
+  if(o.per==='ciclo'){
+    if(o.ciclo==='todos')return{de:'',ate:'',txt:'Todos os ciclos'};
+    if(o.ciclo){const c=fapCicloParaData(o.ciclo+'-15');return{de:c.start,ate:c.end,txt:'Ciclo '+fapCicloLabel(o.ciclo)};}
+  }
+  if(o.per==='manual'){
+    return{de:o.de,ate:o.ate,txt:(o.de||o.ate)?'Período: '+(o.de?fapFmtDate(o.de):'…')+' a '+(o.ate?fapFmtDate(o.ate):'…'):'Todo o período'};
+  }
   const f=fapGetFiltros();
+  return{de:f.de,ate:f.ate,txt:'',tela:true};
+}
+function fapEmailPreencheCiclos(){
+  const sel=document.getElementById('fap-fEmCiclo');if(!sel)return;
+  const kAt=fapCicloKey(fapCicloAtualIso().start),ks=new Set([kAt]);
+  FAP_APORTES.forEach(a=>ks.add(fapCicloKey(a.data)));
+  if(FAP_AUDIT&&FAP_AUDIT.de)ks.add(fapCicloKey(FAP_AUDIT.de));
+  if(FAP_AUDIT&&FAP_AUDIT.ate)ks.add(fapCicloKey(FAP_AUDIT.ate));
+  ks.delete('');
+  const lista=[...ks].filter(k=>k<=kAt).sort().reverse(),cur=sel.value;
+  sel.innerHTML=lista.map(k=>{const c=fapCicloParaData(k+'-15');return`<option value="${k}">${k===kAt?'Ciclo atual · ':''}${eh(fapFmtDate(c.start)+' a '+fapFmtDate(c.end))}</option>`;}).join('')+'<option value="todos">Todos os ciclos</option>';
+  sel.value=lista.includes(cur)||cur==='todos'?cur:kAt;
+}
+function fapEmailOpcoes(){
+  const per=(document.getElementById('fap-fEmPer')||{}).value;
+  const sh=(id,v)=>{const e=document.getElementById(id);if(e)e.style.display=v?'':'none';};
+  sh('fap-emCicloW',per==='ciclo');sh('fap-emDeW',per==='manual');sh('fap-emAteW',per==='manual');
+  fapRenderEmailBlock();
+}
+function fapEmailFiltroResumo(){
+  const f=fapGetFiltros(),o=fapEmailOpt(),per=fapEmailPeriodo();
   const partes=[];
   if(f.uf)partes.push('UF: '+f.uf);
   fapFiltroResumoTxt('aportes').forEach(t=>partes.push(t));
-  if(f.de)partes.push('De: '+fapFmtDate(f.de));
-  if(f.ate)partes.push('Até: '+fapFmtDate(f.ate));
+  if(per.tela){
+    if(f.de)partes.push('De: '+fapFmtDate(f.de));
+    if(f.ate)partes.push('Até: '+fapFmtDate(f.ate));
+  }else partes.push(per.txt);
   const go=fapEmailGoSelecionado();
   if(go)partes.push('GO: '+go);
-  return partes.length?partes.join(' · '):'Todo o período (sem filtro aplicado)';
+  partes.push('Transações: '+(o.trans==='todas'?'todas da base':o.trans==='nenhuma'?'nenhuma':'compras aprovadas'));
+  if(o.ap)partes.push('com histórico de aportes');
+  return partes.join(' · ');
 }
 const FAP_EM_H='\u0002';
 /* E-mail só com as compras realizadas (pedido 2026-10-22): a relação de aportes saiu —
    a mensagem traz apenas Compra · Aprovada da base de Auditoria/Conciliação, por placa,
    com o total utilizado por GO (fapEmailComprasTexto). */
 function fapEmailRaw(){
-  const go=fapEmailGoSelecionado();
-  const compras=fapEmailComprasTexto(go);
-  return`Assunto: Relatório de Compras de Combustível por Placa — Frota e Combustível
+  const go=fapEmailGoSelecionado(),o=fapEmailOpt(),per=fapEmailPeriodo();
+  const blocos=[];
+  if(o.trans==='compras')blocos.push(fapEmailComprasTexto(go,per));
+  else if(o.trans==='todas')blocos.push(fapEmailTodasTexto(go,per));
+  if(o.ap)blocos.push(fapEmailAportesTexto(go,per));
+  if(!blocos.length)blocos.push('Nenhum conteúdo selecionado: escolha o tipo de transação ou inclua o histórico de aportes.');
+  const titulo=o.trans==='compras'&&!o.ap?'Relatório de Compras de Combustível por Placa':o.trans==='nenhuma'?'Relatório de Aportes de Combustível por Placa':o.ap?'Relatório de Transações e Aportes de Combustível por Placa':'Relatório de Transações de Combustível por Placa';
+  const intro=o.trans==='compras'&&!o.ap?'o relatório das compras de combustível realizadas por placa no período de referência.':o.trans==='nenhuma'?'o relatório dos aportes de combustível lançados por placa no período de referência.':'o relatório das transações'+(o.ap?' e dos aportes':'')+' de combustível por placa no período de referência.';
+  const notas=[];
+  if(o.trans==='compras')notas.push('Os valores acima refletem as compras aprovadas (Tipo de transação: Compra · Status: Aprovada) do relatório de transações do Portal Alelo, por placa, com a data de cada transação e o total utilizado por Gestor Operacional (GO).');
+  if(o.trans==='todas')notas.push('As transações acima são todas as do relatório do Portal Alelo (compras, estornos e demais tipos e status), por placa, com data, tipo e status; o total de cada placa considera apenas as compras aprovadas.');
+  if(o.ap)notas.push('O histórico de aportes traz data, hora, placa, UF, valor, observação e a conciliação de cada lançamento com as compras aprovadas.');
+  return`Assunto: ${titulo} — Frota e Combustível
 
 Prezados(as),
 
-Segue, para conhecimento e registro, o relatório das compras de combustível realizadas por placa no período de referência.
+Segue, para conhecimento e registro, ${intro}
 
 Filtro aplicado: ${fapEmailFiltroResumo()}
 
-${compras}
+${blocos.join('\n\n')}
 
-Os valores acima refletem as compras aprovadas (Tipo de transação: Compra · Status: Aprovada) do relatório de transações do Portal Alelo, por placa, com a data de cada transação e o total utilizado por Gestor Operacional (GO).
-
-Ficamos à disposição para esclarecimentos adicionais.
+${notas.join('\n\n')}${notas.length?'\n\n':''}Ficamos à disposição para esclarecimentos adicionais.
 
 Atenciosamente,`;
+}
+
+/* Conciliação do aporte em texto simples (mesma regra do farol da tabela Histórico de aportes). */
+function fapConcTxt(id){
+  if(!FAP_AUDIT)return'sem base de transações';
+  const c=fapConciliarAportes().ap.get(id);if(!c)return'—';
+  if(c.st==='ok')return'OK (aporte todo utilizado)';
+  if(c.st==='parcial')return'saldo disponível '+fapFmtMoney(c.restante)+' (compras de '+fapFmtMoney(c.usado)+')';
+  if(c.st==='sem')return'sem compra depois do aporte · saldo '+fapFmtMoney(c.restante);
+  if(c.st==='aguardando')return'aguardando base';
+  return'fora da base anexada';
+}
+/* Histórico de aportes (bloco Lançamentos) no e-mail: mesmas colunas da tabela, no período e GO do e-mail. */
+function fapEmailAportesTexto(go,per){
+  const titulo='HISTÓRICO DE APORTES (Lançamentos)';
+  const mp=new Map(fapPlacasFiltradas().filter(p=>!go||fapGoEf(p)===go).map(p=>[p.id,p]));
+  const list=FAP_APORTES.filter(a=>mp.has(a.placaId)&&(!per.de||a.data>=per.de)&&(!per.ate||a.data<=per.ate))
+    .sort((x,y)=>(y.data+y.hora).localeCompare(x.data+x.hora));
+  if(!list.length)return titulo+'\n\nNenhum aporte no período/filtro selecionado.';
+  const tot=list.reduce((s,a)=>s+Math.round(a.valor*100),0);
+  const linhas=list.map(a=>{const p=mp.get(a.placaId);
+    return'  • '+fapFmtDate(a.data)+' '+(a.hora||'—')+' — '+p.placa+' ('+(p.uf||'—')+') — + '+fapFmtMoney(a.valor)+' — Obs.: '+(a.obs||'—')+' — Conciliação: '+fapConcTxt(a.id);});
+  return titulo+'\n\n'+linhas.join('\n')+'\n\nTotal aportado: '+fapFmtMoney(tot/100)+'\nTotal de lançamentos: '+list.length;
+}
+/* Todas as transações da base (qualquer tipo/status) por placa, no período e GO do e-mail. */
+function fapEmailTodasTexto(go,per){
+  const titulo='TRANSAÇÕES POR PLACA (todas da base)';
+  if(!FAP_AUDIT)return titulo+'\n\nSem base de transações anexada em Auditoria/Conciliação.';
+  const{dic,rows}=FAP_AUDIT;
+  const placas=fapPlacasFiltradas().filter(p=>!go||fapGoEf(p)===go).sort((a,b)=>a.placa.localeCompare(b.placa));
+  const mapa=new Map();placas.forEach(p=>mapa.set(p.placa,p));
+  const por=new Map();
+  const nT=new Set(),nS=new Set();
+  dic.tipo.forEach((t,i)=>{if(fapAudNorm(t)==='compra')nT.add(i);});dic.status.forEach((t,i)=>{if(fapAudNorm(t).startsWith('aprovad'))nS.add(i);});
+  for(const r of rows){
+    const pl=dic.placa[r[0]];if(!mapa.has(pl))continue;
+    const data=r[3]||'',d=data.slice(0,10);
+    if(per.de&&(!d||d<per.de))continue;if(per.ate&&(!d||d>per.ate))continue;
+    let l=por.get(pl);if(!l){l=[];por.set(pl,l);}
+    l.push({data,valor:r[2],tipo:dic.tipo[r[1]]||'—',status:dic.status[r[4]]||'—',mot:dic.motorista[r[5]]||'',cid:dic.cidade[r[6]]||'',comp:nT.has(r[1])&&nS.has(r[4])});
+  }
+  if(!por.size)return titulo+'\n\nNenhuma transação no período/filtro selecionado.';
+  let totC=0,n=0;const blocos=[];
+  [...por.keys()].sort().forEach(pl=>{
+    const p=mapa.get(pl),cl=por.get(pl).sort((a,b)=>a.data.localeCompare(b.data));
+    const sub=cl.filter(c=>c.comp).reduce((x,c)=>x+Math.round(c.valor*100),0);totC+=sub;n+=cl.length;
+    const cond=p.tecnico||[...new Set(cl.map(c=>c.mot).filter(Boolean))].join(', ')||'sem condutor cadastrado';
+    blocos.push(FAP_EM_H+pl+' ('+(p.uf||'—')+') - '+cond+' - '+cl.length+(cl.length===1?' transação':' transações')+' - Compras aprovadas '+fapFmtMoney(sub/100)+FAP_EM_H+'\n'+
+      cl.map(c=>'  • '+fapAudFmtDataHora(c.data)+' — '+c.tipo+' · '+c.status+' — '+(c.mot||'—')+' — '+(c.cid||'—')+' — '+fapFmtMoney(c.valor)).join('\n'));
+  });
+  return titulo+'\n\n'+blocos.join('\n\n')+'\n\nTotal de compras aprovadas no período: '+fapFmtMoney(totC/100)+'\nTotal de transações: '+n;
 }
 
 /* Compras por placa no e-mail (pedido 2026-10-22): todas as compras aprovadas (Tipo =
    Compra, Status = Aprovada) da base de Auditoria/Conciliação, agrupadas por placa com a
    data/hora de cada transação — mesmo recorte do Total por placa (placas do filtro +
    período) e do GO escolhido no e-mail. */
-function fapEmailComprasTexto(go){
+function fapEmailComprasTexto(go,per){
   const titulo='COMPRAS REALIZADAS POR PLACA (Compra · Aprovada)';
   if(!FAP_AUDIT)return titulo+'\n\nSem base de transações anexada em Auditoria/Conciliação.';
-  const f=fapGetFiltros();
-  const comp=fapComprasPorPlaca(f.de,f.ate);
+  per=per||fapEmailPeriodo();
+  const comp=fapComprasPorPlaca(per.de,per.ate);
   const placas=fapPlacasFiltradas().filter(p=>!go||fapGoEf(p)===go).sort((a,b)=>a.placa.localeCompare(b.placa));
   let totC=0,n=0;const blocos=[],porGo=new Map();
   placas.forEach(p=>{
@@ -38555,6 +38666,7 @@ function fapEmailHtml(sep){
 function fapRenderEmailBlock(){
   const box=document.getElementById('fap-emailPreview');
   if(!box)return;
+  fapEmailPreencheCiclos();
   box.innerHTML=fapEmailHtml('\n');
 }
 function fapCopyEmailText(){
