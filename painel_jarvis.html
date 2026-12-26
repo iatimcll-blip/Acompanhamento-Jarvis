@@ -18936,14 +18936,19 @@ async function saveGhState(manual=false){
          truthy, então esse primeiro envio pulava a mescla e sobrescrevia cegamente
          as bases que outros dispositivos já tinham anexado no GitHub. */
       let remoteSt=null,sha='';
-      try{
-        const r=await _syncGetViaWorker();
-        sha=r.sha||'';
-        if(r.content)remoteSt=await _ghB64ToState(r.content);
-      }catch(e){
-        if(attempt===1)throw new Error('Não foi possível verificar o estado remoto antes de sincronizar (rede instável). Tente novamente para evitar sobrescrever dados de outro dispositivo.');
-        throw e;
+      /* Erro "rede instável" (2026-12-26): a leitura do remoto falhava de primeira e o sync
+         desistia. Agora tenta de novo com pausas curtas. Sem ler o remoto, nada é enviado. */
+      let lido=null,ultimoErro=null;
+      for(let t=1;t<=4&&!lido;t++){
+        try{lido=await _syncGetViaWorker();}
+        catch(e){ultimoErro=e;if(t<4)await new Promise(r=>setTimeout(r,1000*t));}
       }
+      if(!lido){
+        if(attempt===1)throw new Error('Não foi possível verificar o estado remoto antes de sincronizar (rede instável). Tente novamente para evitar sobrescrever dados de outro dispositivo.');
+        throw ultimoErro;
+      }
+      sha=lido.sha||'';
+      if(lido.content)remoteSt=await _ghB64ToState(lido.content);
       _mergeGhRemoteIntoLocal(remoteSt);
       /* Performance (bug "travamento a cada informação salva", 2026-10-12): redesenhar
          TODOS os painéis aqui custava ~6,5 s de tela congelada a cada sincronização
