@@ -8,7 +8,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-26T12:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-26T13:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -13932,7 +13932,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
           <span class="card-title">Redir B2B</span>
           <div class="redir-ano-bar"><label for="redir-ano-sel">Ano</label><select id="redir-ano-sel" onchange="redirSetAno(this.value)"></select></div>
         </div>
-        <div class="redir-desc" id="redir-desc-meta">Regional R7.2 (MA, PA, PI e AP) — Prazo de Reparos B2B, mesma regra/meta já usada no painel (Prazo ≤8h: meta 85% · Outlier &gt;12h: máx. 4,9%). Jan..mês corrente (MTD) do ano selecionado + últimas 5 semanas fechadas + semana corrente (WTD). Chamados marcados como Contestar aparecem na linha "c/ contest." de cada célula (o % que seria atingido com eles dentro do prazo); o número grande é o resultado real. Único filtro que o bloco usa é o Ano acima — não reage aos demais filtros do painel; só muda ao anexar nova base ou trocar o ano.</div>
+        <div class="redir-desc" id="redir-desc-meta">Regional R7.2 (MA, PA, PI e AP) — Prazo de Reparos B2B, mesma regra/meta já usada no painel (Prazo <8h: meta 85% · Outlier &gt;12h: máx. 4,9%). Jan..mês corrente (MTD) do ano selecionado + últimas 5 semanas fechadas + semana corrente (WTD). Chamados marcados como Contestar aparecem na linha "c/ contest." de cada célula (o % que seria atingido com eles dentro do prazo); o número grande é o resultado real. Único filtro que o bloco usa é o Ano acima — não reage aos demais filtros do painel; só muda ao anexar nova base ou trocar o ano.</div>
         <div class="redir-sub-hd"><div class="redir-sub-title">Prazo &lt;8h</div><button type="button" class="redir-copy-btn" onclick="redirCopiarImagem('prazo',this)" title="Copia a tabela inteira como imagem, para colar no WhatsApp, e-mail ou apresentação"><i class="ti ti-copy"></i> Copiar imagem</button></div>
         <div style="overflow-x:auto;margin-bottom:18px" id="redir-table-prazo"></div>
         <div class="redir-sub-hd"><div class="redir-sub-title">Outlier &gt;12h</div><button type="button" class="redir-copy-btn" onclick="redirCopiarImagem('outlier',this)" title="Copia a tabela inteira como imagem, para colar no WhatsApp, e-mail ou apresentação"><i class="ti ti-copy"></i> Copiar imagem</button></div>
@@ -19308,10 +19308,10 @@ function renderUsers(){
 }
 
 /* ─── HELPERS ─── */
-function ph(v){if(v===null||v===undefined||v==='')return 0;if(typeof v==='number')return v;const s=String(v);const m=s.match(/(\d+)h\s*(\d+)m/);if(m)return+m[1]+(+m[2])/60;return parseFloat(s.replace(',','.'))||0}
+function ph(v){if(v===null||v===undefined||v==='')return 0;if(typeof v==='number')return v;const s=String(v);const m=s.match(/(\d+)h\s*(\d+)m(?:\s*(\d+)s)?/);if(m)return+m[1]+(+m[2])/60+(+(m[3]||0))/3600;const hms=s.trim().match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);if(hms)return+hms[1]+(+hms[2])/60+(+(hms[3]||0))/3600;return parseFloat(s.replace(',','.'))||0}
 function fh(h){const hh=Math.floor(h),mm=Math.round((h-hh)*60);return hh+'h '+(mm<10?'0':'')+mm+'m'}
 function fd(h){const total=Math.max(0,Math.floor((Number(h)||0)*3600));const hh=Math.floor(total/3600),mm=Math.floor(total%3600/60),ss=total%60;return String(hh).padStart(2,'0')+':'+String(mm).padStart(2,'0')+':'+String(ss).padStart(2,'0')}
-function cf(h){if(h>24)return SLA_ORDER[0];if(h>12)return SLA_ORDER[1];if(h>8)return SLA_ORDER[2];if(h>4)return SLA_ORDER[3];return SLA_ORDER[4]}
+function cf(h){if(h>24)return SLA_ORDER[0];if(h>12)return SLA_ORDER[1];if(h>=8)return SLA_ORDER[2];if(h>4)return SLA_ORDER[3];return SLA_ORDER[4]}
 /* Memo (performance, 2026-10-13): nk/repairPtBR/fmtCausaRaiz são funções puras de texto
    chamadas por linha (~7 mil chamados) em todo render de Encerrados/S-Intervenção/
    Prefeitura/Repetidos, e os textos se repetem muito. Só memoriza entrada string (mesmo
@@ -19447,7 +19447,8 @@ function normClusterByCity(uf,cidade){
    confirmado que vale pros 3 painéis que compartilham esse cálculo: B2B
    Encerrados, S/Intervenção e Prefeitura, mesma "regra/meta" já documentada em
    todo esse bloco). Prazo (8h) não mudou. */
-function encBucket(h){if(h>12)return'outlier';if(h>8)return'intermediario';return'prazo'}
+/* Dentro do prazo = até 7h59m59s (menos de 8h); 8h00m00s já conta como fora do prazo. Outlier = acima de 12h. */
+function encBucket(h){if(h>12)return'outlier';if(h>=8)return'intermediario';return'prazo'}
 function titleCasePT(s){if(!s)return s;const sm=new Set(['DE','DA','DO','DAS','DOS','E','A','O','AS','OS','EM','NO','NA','NOS','NAS']);return String(s).toLowerCase().split(' ').map((w,i)=>(!w?w:(i===0||!sm.has(w.toUpperCase()))?w.charAt(0).toUpperCase()+w.slice(1):w)).join(' ')}
 function fmtMesLabel(mes){if(!mes)return'';const[y,m]=mes.split('-');return new Date(Number(y),Number(m)-1,1).toLocaleDateString('pt-BR',{month:'long',year:'numeric'})}
 function pp(v){return v.toFixed(1).replace('.',',')}
@@ -19753,7 +19754,7 @@ function encStatsClusterAvg(d){
    fechados + mês corrente (MTD) e as últimas 5 semanas fechadas + semana corrente (WTD),
    sempre ancorado na data REAL de hoje — nunca no filtro de Mês/Semana/Cluster do painel
    (pedido explícito do usuário: "sem interação de filtros"). Usa a mesma regra/meta já
-   adotada em encRuleStats() (85% pra Prazo≤8h, 4,9% máx. pra Outlier>12h — limite
+   adotada em encRuleStats() (85% pra Prazo<8h, 4,9% máx. pra Outlier>12h — limite
    recalculado de 24h pra 12h, pedido do usuário, 2026-10-04). Como não lê
    nenhum estado de filtro, só muda quando dEnc muda (nova base anexada) — chamado sempre
    que renderAllEnc() roda é suficiente, sem wiring extra. */
@@ -19928,7 +19929,7 @@ function redirSeries(periods,periodKeyFn,metric,groups){
 }
 /* Pedido do usuário: vermelho fora da meta, verde dentro da meta, amarelo quando estiver
    fora da meta mas a até 5 p.p. de distância dela (near-miss). Mesma meta de sempre (85%
-   pra Prazo≤8h, 4,9% máx. pra Outlier>12h).
+   pra Prazo<8h, 4,9% máx. pra Outlier>12h).
    BUG REAL encontrado e corrigido aqui: esta função devolvia o valor pra um style="color:
    ..." inline no td, mas o app tem uma regra GLOBAL de "unificação de tabelas" (td com
    color:var(--tx2) !important, e tbody td também com color:var(--tx2) !important, perto
@@ -20070,7 +20071,7 @@ function redirFcaCidades(metric){
   const mtdTag=anoAtual?' (MTD)':'';
   const wtdTag=anoAtual?' (WTD)':'';
   const isBad=metric==='prazo'?x=>!x.dentro8h:x=>x.outlier24h;
-  const metricLabel=metric==='prazo'?'fora da meta de Prazo ≤8h':'em Outlier (>12h)';
+  const metricLabel=metric==='prazo'?'fora da meta de Prazo <8h':'em Outlier (>12h)';
   function resumo(rows){
     const total=rows.length;
     const bad=rows.filter(isBad);
@@ -20180,7 +20181,7 @@ function redirRenderAll(){
   if(!REDIR_RENDER_TARGETS.some(t=>document.getElementById(t.prazo)))return;
   redirFillAnoSelect();
   const descEl=document.getElementById('redir-desc-meta');
-  if(descEl)descEl.innerHTML=`Regional R7.2 (MA, PA, PI e AP) — Prazo de Reparos B2B, mesma regra/meta já usada no painel (Prazo ≤8h: meta ${pp(ENC_META_PRAZO)}% · Outlier &gt;12h: máx. ${pp(ENC_META_OUTLIER)}%). Jan..mês corrente (MTD) do ano selecionado + últimas 5 semanas fechadas + semana corrente (WTD). Chamados marcados como Contestar aparecem na linha "c/ contest." de cada célula (o % que seria atingido com eles dentro do prazo); o número grande é o resultado real. Único filtro que o bloco usa é o Ano acima — não reage aos demais filtros do painel; só muda ao anexar nova base, trocar o ano ou editar a meta.`;
+  if(descEl)descEl.innerHTML=`Regional R7.2 (MA, PA, PI e AP) — Prazo de Reparos B2B, mesma regra/meta já usada no painel (Prazo <8h: meta ${pp(ENC_META_PRAZO)}% · Outlier &gt;12h: máx. ${pp(ENC_META_OUTLIER)}%). Jan..mês corrente (MTD) do ano selecionado + últimas 5 semanas fechadas + semana corrente (WTD). Chamados marcados como Contestar aparecem na linha "c/ contest." de cada célula (o % que seria atingido com eles dentro do prazo); o número grande é o resultado real. Único filtro que o bloco usa é o Ano acima — não reage aos demais filtros do painel; só muda ao anexar nova base, trocar o ano ou editar a meta.`;
   REDIR_RENDER_TARGETS.forEach(t=>{
     if(!document.getElementById(t.prazo))return;
     const fcaPrazoTxt=execRedirComCtx(t.prazo,()=>redirFcaCidades('prazo')),fcaOutlierTxt=execRedirComCtx(t.prazo,()=>redirFcaCidades('outlier'));
@@ -20661,7 +20662,7 @@ function encDataBR(v){
   if(m){const d=new Date(+m[3],+m[2]-1,+m[1],+(m[4]||0),+(m[5]||0));return isNaN(d)?null:d;}
   return parseOpeningDate(v);
 }
-function normalizeEncState(list){return encContAplicar((Array.isArray(list)?list:[]).filter(d=>d&&!encLinhaRodape(d.protocolo)).map(d=>{let mes=d.mes||'';if(!mes&&d.dataFechamento){const m=String(d.dataFechamento).match(/^(\d{2})\/(\d{2})\/(\d{4})/);if(m)mes=`${m[3]}-${m[2]}`}const cidade=titleCasePT(repairPtBR(d.cidade||d.cidadeRaw||''));const mop=normMopByCity(d.uf,cidade)||d.mop||'';const cluster=d.cluster||normClusterByCity(d.uf,cidade)||'';const faixa=d.faixa&&SLA_ORDER.includes(d.faixa)?d.faixa:cf(d.tempoTotal||0);const semanaParsed=encDataBR(d.dataFechamento);const semana=normSemana(d.semana,semanaParsed)||calcSemana(semanaParsed)||'';const dentro8h=d.dentro8h!==undefined?d.dentro8h:encBucket(d.tempoTotal)==='prazo';const outlier24h=d.outlier24h!==undefined?d.outlier24h:encBucket(d.tempoTotal)==='outlier';return{...d,cidade,mes,mop,cluster,faixa,semana,dentro8h,outlier24h}}))}
+function normalizeEncState(list){return encContAplicar((Array.isArray(list)?list:[]).filter(d=>d&&!encLinhaRodape(d.protocolo)).map(d=>{let mes=d.mes||'';if(!mes&&d.dataFechamento){const m=String(d.dataFechamento).match(/^(\d{2})\/(\d{2})\/(\d{4})/);if(m)mes=`${m[3]}-${m[2]}`}const cidade=titleCasePT(repairPtBR(d.cidade||d.cidadeRaw||''));const mop=normMopByCity(d.uf,cidade)||d.mop||'';const cluster=d.cluster||normClusterByCity(d.uf,cidade)||'';const faixa=d.faixa&&SLA_ORDER.includes(d.faixa)?d.faixa:cf(d.tempoTotal||0);const semanaParsed=encDataBR(d.dataFechamento);const semana=normSemana(d.semana,semanaParsed)||calcSemana(semanaParsed)||'';const dentro8h=d.tempoTotal>0?encBucket(d.tempoTotal)==='prazo':(d.dentro8h!==undefined?d.dentro8h:true);const outlier24h=d.outlier24h!==undefined?d.outlier24h:encBucket(d.tempoTotal)==='outlier';return{...d,cidade,mes,mop,cluster,faixa,semana,dentro8h,outlier24h}}))}
 function repairPtBR(s){return typeof s==='string'&&s?_memoGet(_memoRepair||(_memoRepair=new Map()),s,_repairPtBRRaw):_repairPtBRRaw(s);}
 function _repairPtBRRaw(s){
   if(!s)return s;
@@ -22477,7 +22478,7 @@ function procEnc(raw,fname){
   const srchSi0=document.getElementById('f-srch-si');if(srchSi0)srchSi0.value='';
   const srchPref0=document.getElementById('f-srch-pref');if(srchPref0)srchPref0.value='';
   /* (2026-11-10, auditoria) a linha de rodapé "Filtros aplicados: ..." do export do Excel
-     entrava como 1 chamado (sem mês/cluster, tempo 0 = contado em Prazo ≤8h). */
+     entrava como 1 chamado (sem mês/cluster, tempo 0 = contado em Prazo <8h). */
   dEnc=encModeloNovo(raw)?encMapNovo(raw):raw.filter(r=>(r['ticket_id']||r['protocolo'])&&!encLinhaRodape(r['protocolo']||r['ticket_id'])).map(r=>{
     const protocolo=String(r['protocolo']||r['ticket_id']||'').trim();
     const ticketId=String(r['ticket_id']||'').trim();
@@ -22516,7 +22517,7 @@ function procEnc(raw,fname){
        base já traz essa coluna. */
     const _bl=v=>{if(v===''||v===null||v===undefined)return null;return v===1||v===true||['1','SIM','S','TRUE'].includes(String(v).toUpperCase().trim())};
     const _d8=_bl(gv(r,['dentro_8h','DENTRO_8H','dentro 8h','Dentro 8h','dentro8h','PRAZO_SEM_PARADA_RELOGIO','no prazo','dentro prazo']));
-    const dentro8h=_d8!==null?_d8:encBucket(tempoTotal)==='prazo';
+    const dentro8h=tempoTotal>0?encBucket(tempoTotal)==='prazo':(_d8!==null?_d8:true);
     const outlier24h=encBucket(tempoTotal)==='outlier';
     const mop=normMopByCity(uf,cidade);
     const mes=dataFechamentoParsed?`${dataFechamentoParsed.getFullYear()}-${String(dataFechamentoParsed.getMonth()+1).padStart(2,'0')}`:''
@@ -27136,7 +27137,7 @@ function rMetEnc(d){
   const tc=se(cnt(d,'cluster'))[0]||['-',0];
   document.getElementById('mrow-enc').innerHTML=`
     <div class="mc c-teal"><div class="mc-label">Total encerrados</div><div class="mc-val" style="color:var(--teal-dk)"><b>${s.total}</b></div><div class="mc-sub">chamados fechados</div></div>
-    <div class="mc c-green"><div class="mc-label">Prazo ≤8h</div><div class="mc-val" style="color:var(--green-dk)"><b>${s.prazo}</b> <span style="font-size:13px;color:var(--tx3)">de ${s.total}</span></div><div class="mc-sub"><span class="tag ${s.pPrazo>=ENC_META_PRAZO?'tag-green':'tag-red'}">${pp(encIndPrazo(s.pFora8))}%</span> ${s.gapPrazo?'faltam '+pp(s.gapPrazo)+' p.p. ('+encFaltaQtd(s)+') para a meta '+pp(ENC_META_PRAZO)+'%':'meta '+pp(ENC_META_PRAZO)+'% atingida'}</div><div class="mc-meta-edit" onclick="event.stopPropagation()">meta ≥<input type="number" step="0.5" min="1" max="100" class="mc-meta-input" value="${ENC_META_PRAZO}" onchange="encMetaInline('prazo',this.value)">%</div></div>
+    <div class="mc c-green"><div class="mc-label">Prazo <8h</div><div class="mc-val" style="color:var(--green-dk)"><b>${s.prazo}</b> <span style="font-size:13px;color:var(--tx3)">de ${s.total}</span></div><div class="mc-sub"><span class="tag ${s.pPrazo>=ENC_META_PRAZO?'tag-green':'tag-red'}">${pp(encIndPrazo(s.pFora8))}%</span> ${s.gapPrazo?'faltam '+pp(s.gapPrazo)+' p.p. ('+encFaltaQtd(s)+') para a meta '+pp(ENC_META_PRAZO)+'%':'meta '+pp(ENC_META_PRAZO)+'% atingida'}</div><div class="mc-meta-edit" onclick="event.stopPropagation()">meta ≥<input type="number" step="0.5" min="1" max="100" class="mc-meta-input" value="${ENC_META_PRAZO}" onchange="encMetaInline('prazo',this.value)">%</div></div>
     <div class="mc c-orange"><div class="mc-label">Acima de 8h (fora do prazo)</div><div class="mc-val" style="color:var(--orange)"><b>${s.fora8}</b> <span style="font-size:13px;color:var(--tx3)">de ${s.total}</span></div><div class="mc-sub"><span class="tag tag-orange">${pp(s.pFora8)}%</span> 8h a 12h: ${s.intermediario} · acima de 12h: ${s.outlier}</div></div>
     <div class="mc c-red"><div class="mc-label">Outlier &gt;12h</div><div class="mc-val" style="color:var(--red)"><b>${s.outlier}</b> <span style="font-size:13px;color:var(--tx3)">de ${s.total}</span></div><div class="mc-sub"><span class="tag ${s.pOut<=ENC_META_OUTLIER?'tag-green':'tag-red'}">${pp(s.pOut)}%</span> ${s.excessoOutlier?pp(s.excessoOutlier)+' p.p. acima do máx. '+pp(ENC_META_OUTLIER)+'%':'dentro do máx. '+pp(ENC_META_OUTLIER)+'%'}</div><div class="mc-meta-edit" onclick="event.stopPropagation()">meta ≤<input type="number" step="0.1" min="0.1" max="99" class="mc-meta-input" value="${ENC_META_OUTLIER}" onchange="encMetaInline('outlier',this.value)">%</div></div>
     <div class="mc c-orange"><div class="mc-label">Tempo médio</div><div class="mc-val" style="color:var(--orange)">${fh(avg)}</div><div class="mc-sub">tempo total médio</div></div>
@@ -27203,7 +27204,7 @@ function rMeta8(d){
           <i class="ti ti-${met?'check':'x'}" style="font-size:11px"></i>
           ${met?'Meta ≥'+pp(ENC_META_PRAZO)+'% atingida':'Faltam '+pp(s.gapPrazo)+' p.p. ('+encFaltaQtd(s)+') para a meta de prazo'}
         </div>
-        <div class="brow"><div class="blbl">Prazo ≤8h</div><div class="btrk"><div class="bfil" style="width:${Math.min(100,s.pPrazo)}%;background:var(--green)"></div></div><div class="bn">${s.prazo} · ${pp(s.pPrazo)}%</div></div>
+        <div class="brow"><div class="blbl">Prazo <8h</div><div class="btrk"><div class="bfil" style="width:${Math.min(100,s.pPrazo)}%;background:var(--green)"></div></div><div class="bn">${s.prazo} · ${pp(s.pPrazo)}%</div></div>
         <div class="brow"><div class="blbl">8h a 12h</div><div class="btrk"><div class="bfil" style="width:${Math.min(100,s.pInter)}%;background:var(--orange)"></div></div><div class="bn">${s.intermediario} · ${pp(s.pInter)}%</div></div>
         <div class="brow"><div class="blbl">Outlier &gt;12h</div><div class="btrk"><div class="bfil" style="width:${Math.min(100,s.pOut)}%;background:var(--red)"></div></div><div class="bn">${s.outlier} · ${pp(s.pOut)}%</div></div>
         <div style="font-size:9px;color:var(--tx3);margin-top:8px">Fora da meta 8h: ${s.fora8} chamados (${pp(s.pFora8)}%) · Outlier acima do limite ${pp(ENC_META_OUTLIER)}%: ${pp(s.excessoOutlier)} p.p.</div>
@@ -27221,7 +27222,7 @@ function rChEnc(d){
   const BASE=['#34c759','#ff9500','#ff3b30'];
   const BUCKETS=['prazo','inter','outlier'];
   const bgColors=encChartBucket?BASE.map((c,i)=>BUCKETS[i]===encChartBucket?c:'rgba(150,150,150,.22)'):BASE;
-  chEnc=new Chart(ctx,{type:'bar',plugins:DL?[DL]:[],data:{labels:['Prazo ≤8h','8h a 12h','Outlier >12h'],datasets:[{data:[s.prazo,s.intermediario,s.outlier],backgroundColor:bgColors,borderRadius:8,borderSkipped:false,cursor:'pointer'}]},options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:22}},plugins:{legend:{display:false},tooltip:{backgroundColor:'rgba(28,28,30,.92)',titleFont:{size:11},bodyFont:{size:11},padding:10,cornerRadius:8,callbacks:{label:c2=>c2.label+': '+c2.parsed.y+' chamados'}},datalabels:DL?{anchor:'end',align:'top',formatter:v=>v>0?v:'',font:{size:11,weight:'bold'},color:dk?'#ccc':'#444',clip:false}:{display:false}},onClick:(ev,els)=>{if(!els||!els.length)return;const b=BUCKETS[els[0].index];encChartBucket=(encChartBucket===b?'':b);renderAllEnc();},scales:{x:{grid:{display:false},ticks:{font:{size:9},color:dk?'#636366':'#8e8e93'}},y:{grid:{color:dk?'rgba(255,255,255,0.05)':'rgba(0,0,0,0.04)'},ticks:{font:{size:9},color:dk?'#636366':'#8e8e93',stepSize:1}}}}});
+  chEnc=new Chart(ctx,{type:'bar',plugins:DL?[DL]:[],data:{labels:['Prazo <8h','8h a 12h','Outlier >12h'],datasets:[{data:[s.prazo,s.intermediario,s.outlier],backgroundColor:bgColors,borderRadius:8,borderSkipped:false,cursor:'pointer'}]},options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:22}},plugins:{legend:{display:false},tooltip:{backgroundColor:'rgba(28,28,30,.92)',titleFont:{size:11},bodyFont:{size:11},padding:10,cornerRadius:8,callbacks:{label:c2=>c2.label+': '+c2.parsed.y+' chamados'}},datalabels:DL?{anchor:'end',align:'top',formatter:v=>v>0?v:'',font:{size:11,weight:'bold'},color:dk?'#ccc':'#444',clip:false}:{display:false}},onClick:(ev,els)=>{if(!els||!els.length)return;const b=BUCKETS[els[0].index];encChartBucket=(encChartBucket===b?'':b);renderAllEnc();},scales:{x:{grid:{display:false},ticks:{font:{size:9},color:dk?'#636366':'#8e8e93'}},y:{grid:{color:dk?'rgba(255,255,255,0.05)':'rgba(0,0,0,0.04)'},ticks:{font:{size:9},color:dk?'#636366':'#8e8e93',stepSize:1}}}}});
 }
 
 function rChSem(){
@@ -27238,7 +27239,7 @@ function rChSem(){
   chSem=new Chart(ctx,{type:'bar',plugins:DL?[DL]:[],data:{labels,datasets:[{data:vals,backgroundColor:bgColors,borderRadius:8,borderSkipped:false}]},options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:22}},plugins:{legend:{display:false},tooltip:{backgroundColor:'rgba(28,28,30,.92)',titleFont:{size:11},bodyFont:{size:11},padding:10,cornerRadius:8,callbacks:{label:c2=>'Semana '+c2.label+': '+c2.parsed.y+' chamados'}},datalabels:DL?{anchor:'end',align:'top',formatter:v=>v>0?v:'',font:{size:11,weight:'bold'},color:dk?'#ccc':'#444',clip:false}:{display:false}},onClick:(ev,els)=>{if(!els||!els.length)return;const week=labels[els[0].index];selWeek=[week];fillWeekSelector();renderAllEnc();saveState();},scales:{x:{grid:{display:false},ticks:{font:{size:8},color:dk?'#636366':'#8e8e93',maxRotation:45,autoSkip:false}},y:{grid:{color:dk?'rgba(255,255,255,0.05)':'rgba(0,0,0,0.04)'},ticks:{font:{size:9},color:dk?'#636366':'#8e8e93',stepSize:10}}}}});
 }
 
-/* Evolução da meta semanal — % dentro do prazo (≤8h) por semana, frente à meta fixa de 85%
+/* Evolução da meta semanal — % dentro do prazo (<8h) por semana, frente à meta fixa de 85%
    (mesmo cálculo/meta de encRuleStats(), já usado em "Análise de prazo e outlier"). Usa o
    mesmo "base" (escopado por selCluster) e o mesmo agrupamento por "semana" que Volume/Semana,
    então também respeita a seleção de Cluster automaticamente. */
@@ -27288,11 +27289,11 @@ function encRankHtml(d,fn,lim,min){
   const L=Object.entries(g).filter(([k,o])=>o.n>=(min||1)).sort((a,b)=>b[1].n-a[1].n).slice(0,lim||10);
   if(!L.length)return'<div style="color:var(--tx3);font-size:12px;padding:8px 2px">Sem dados neste recorte.</div>';
   const R='style="text-align:right"',cor=ok=>'color:'+(ok?'var(--green-dk)':'var(--red)')+';font-weight:600;text-align:right';
-  return'<div class="tw"><table><thead><tr><th>Nome</th><th '+R+'>Qtd</th><th '+R+'>Prazo ≤8h</th><th '+R+'>Outlier &gt;12h</th><th '+R+'>Tempo médio</th><th '+R+'>Reinc.</th></tr></thead><tbody>'
+  return'<div class="tw"><table><thead><tr><th>Nome</th><th '+R+'>Qtd</th><th '+R+'>Prazo <8h</th><th '+R+'>Outlier &gt;12h</th><th '+R+'>Tempo médio</th><th '+R+'>Reinc.</th></tr></thead><tbody>'
     +L.map(([k,o])=>{const a=o.p/o.n*100,b=o.o/o.n*100;return'<tr><td>'+eh(k)+'</td><td '+R+'>'+o.n+'</td><td style="'+cor(a>=ENC_META_PRAZO)+'">'+pp(encIndPrazo(100-a))+'%</td><td style="'+cor(b<=ENC_META_OUTLIER)+'">'+pp(b)+'%</td><td '+R+'>'+fh(o.t/o.n)+'</td><td '+R+'>'+Math.round(o.r/o.n*100)+'%</td></tr>';}).join('')
     +'</tbody></table></div>';
 }
-/* % de Prazo ≤8h e Outlier >12h recalculadas sobre o volume de cada semana (data de conclusão) ou mês; segue o filtro de Cluster */
+/* % de Prazo <8h e Outlier >12h recalculadas sobre o volume de cada semana (data de conclusão) ou mês; segue o filtro de Cluster */
 let encPerModo='semana';
 function encPerSet(m){encPerModo=m;rPerEnc();}
 function rPerEnc(){
@@ -27307,7 +27308,7 @@ function rPerEnc(){
   const R='style="text-align:right"',cor=ok=>'style="text-align:right;font-weight:600;color:'+(ok?'var(--green-dk)':'var(--red)')+'"';
   const tot=encRuleStats(base.filter(x=>x[k]));
   const lin=(nome,st,neg)=>'<tr'+(neg?' style="font-weight:700;background:var(--surface2)"':'')+'><td>'+nome+'</td><td '+R+'>'+st.total+'</td><td '+R+'>'+st.prazo+'</td><td '+cor(st.pPrazo>=ENC_META_PRAZO)+'>'+pp(encIndPrazo(st.pFora8))+'%</td><td '+R+'>'+st.fora8+' ('+pp(st.pFora8)+'%)</td><td '+R+'>'+st.intermediario+'</td><td '+R+'>'+st.outlier+'</td><td '+cor(st.pOut<=ENC_META_OUTLIER)+'>'+pp(st.pOut)+'%</td></tr>';
-  el.innerHTML='<div class="tw" style="max-height:320px;overflow:auto"><table><thead><tr><th>'+(k==='mes'?'Mês':'Semana')+'</th><th '+R+'>Chamados</th><th '+R+'>Até 8h</th><th '+R+'>Prazo ≤8h (meta ≥'+pp(ENC_META_PRAZO)+'%)</th><th '+R+'>Acima de 8h</th><th '+R+'>8h a 12h</th><th '+R+'>Acima de 12h</th><th '+R+'>Outlier (meta ≤'+pp(ENC_META_OUTLIER)+'%)</th></tr></thead><tbody>'
+  el.innerHTML='<div class="tw" style="max-height:320px;overflow:auto"><table><thead><tr><th>'+(k==='mes'?'Mês':'Semana')+'</th><th '+R+'>Chamados</th><th '+R+'>Até 8h</th><th '+R+'>Prazo <8h (meta ≥'+pp(ENC_META_PRAZO)+'%)</th><th '+R+'>Acima de 8h</th><th '+R+'>8h a 12h</th><th '+R+'>Acima de 12h</th><th '+R+'>Outlier (meta ≤'+pp(ENC_META_OUTLIER)+'%)</th></tr></thead><tbody>'
     +lin('Geral (volume total)',tot,true)+ks.map(p=>lin(eh(k==='mes'?fmtMesLabel(p):p),encRuleStats(g[p]))).join('')+'</tbody></table></div>';
 }
 function rUfEnc(d){document.getElementById('uf-enc').innerHTML=encRankHtml(d,x=>x.uf,10);}
@@ -27531,7 +27532,7 @@ function renderTEnc(){
   const CCLR={'MA CAP':'#007aff','MA INT':'#5ac8fa','PA CAP':'#af52de','PA INT':'#bf5af2','PI CAP':'#ff6b35','PI INT':'#ff9f0a','AM/AP':'#34c759'};
   document.getElementById('tb-enc').innerHTML=f.map(d=>{
     const bc=SLA_BADGE[d.faixa]||'b-blue';
-    const sc=d.tempoTotal>24?'color:var(--red);font-weight:600':d.tempoTotal>8?'color:var(--orange);font-weight:600':'color:var(--green-dk);font-weight:600';
+    const sc=d.tempoTotal>24?'color:var(--red);font-weight:600':d.tempoTotal>=8?'color:var(--orange);font-weight:600':'color:var(--green-dk);font-weight:600';
     const d8=d._sc&&d.dentro8h?'<span class="badge b-in" title="Contestado: conta como dentro do prazo (tempo real '+eh(fh(d.tempoTotal))+')">Sim ✱</span>':d.dentro8h?'<span class="badge b-in">Sim</span>':'<span class="badge b-out">Não</span>';
     const ol=d.outlier24h?'<span class="badge b-red">Sim</span>':'<span style="color:var(--tx3)">—</span>';
     const causa=fmtCausaRaiz(d.causaRaiz);
@@ -27555,14 +27556,14 @@ function encContCelulas(d,pode){
    e traz exatamente as linhas da tabela, na ordem da tela. */
 function _encXlPct(n,t){return t?Math.round(n/t*1000)/10:0;}
 function _encXlH(v){return Math.round((Number(v)||0)*100)/100;}
-function _encXlClass(x){return x.outlier24h?'Outlier >12h':x.dentro8h?'Prazo ≤8h':'8h a 12h';}
+function _encXlClass(x){return x.outlier24h?'Outlier >12h':x.dentro8h?'Prazo <8h':'8h a 12h';}
 function _encXlAgrupa(d,chaveFn){
   const g={};d.forEach(x=>{const k=chaveFn(x);const kk=(k===undefined||k===null||k==='')?'(sem informação)':String(k);(g[kk]=g[kk]||[]).push(x);});
   return g;
 }
 function _encXlLinhaStats(rows,total){
   const s=encRuleStats(rows);const vs=rows.map(x=>x.tempoTotal).filter(v=>v>0);
-  return{'Chamados':s.total,'% do total':_encXlPct(s.total,total),'Prazo ≤8h':s.prazo,'% Prazo':_encXlPct(s.prazo,s.total),
+  return{'Chamados':s.total,'% do total':_encXlPct(s.total,total),'Prazo <8h':s.prazo,'% Prazo':_encXlPct(s.prazo,s.total),
     '8h a 12h':s.intermediario,'% 8h a 12h':_encXlPct(s.intermediario,s.total),'Outlier >12h':s.outlier,'% Outlier':_encXlPct(s.outlier,s.total),
     'Tempo médio (h)':vs.length?_encXlH(vs.reduce((a,b)=>a+b,0)/vs.length):0};
 }
@@ -27612,7 +27613,7 @@ function exportEncExcel(){
   const vs=d.map(x=>x.tempoTotal).filter(v=>v>0),media=vs.length?vs.reduce((a,b)=>a+b,0)/vs.length:0;
   const lider=se(cnt(d,'cluster'))[0]||['—',0];
   const srch=(document.getElementById('f-srch-enc')||{}).value||'';
-  const filtrosTabela=[selEncCluster.length?'Cluster: '+selEncCluster.join(', '):'',selEncAging.length?'Faixa: '+selEncAging.join(', '):'',selEncCausa.length?'Causa: '+selEncCausa.join(', '):'',selEncUf.length?'UF: '+selEncUf.join(', '):'',selEncSemana.length?'Semana: '+selEncSemana.join(', '):'',selEncSeg.length?'Segmento: '+selEncSeg.join(', '):'',selEncOut.length?'Outlier: '+selEncOut.join(', '):'',srch?'Busca: "'+srch+'"':'',encChartBucket?'Gráfico: '+({prazo:'Prazo ≤8h',inter:'8h a 12h',outlier:'Outlier >12h'}[encChartBucket]||encChartBucket):''].filter(Boolean);
+  const filtrosTabela=[selEncCluster.length?'Cluster: '+selEncCluster.join(', '):'',selEncAging.length?'Faixa: '+selEncAging.join(', '):'',selEncCausa.length?'Causa: '+selEncCausa.join(', '):'',selEncUf.length?'UF: '+selEncUf.join(', '):'',selEncSemana.length?'Semana: '+selEncSemana.join(', '):'',selEncSeg.length?'Segmento: '+selEncSeg.join(', '):'',selEncOut.length?'Outlier: '+selEncOut.join(', '):'',srch?'Busca: "'+srch+'"':'',encChartBucket?'Gráfico: '+({prazo:'Prazo <8h',inter:'8h a 12h',outlier:'Outlier >12h'}[encChartBucket]||encChartBucket):''].filter(Boolean);
   /* 1) Resumo */
   const R=[
     ['B2B Encerrados — exportação com todas as análises'],
@@ -27628,7 +27629,7 @@ function exportEncExcel(){
     [],
     ['INDICADORES DO RECORTE','Quantidade','%'],
     ['Total encerrados',s.total,''],
-    ['Prazo ≤8h',s.prazo,_encXlPct(s.prazo,s.total)],
+    ['Prazo <8h',s.prazo,_encXlPct(s.prazo,s.total)],
     ['8h a 12h',s.intermediario,_encXlPct(s.intermediario,s.total)],
     ['Outlier >12h',s.outlier,_encXlPct(s.outlier,s.total)],
     ['Fora da meta 8h (8h a 12h + Outlier)',s.fora8,_encXlPct(s.fora8,s.total)],
@@ -27636,7 +27637,7 @@ function exportEncExcel(){
     ['Cluster líder (maior volume)',lider[0],lider[1]+' chamados'],
     [],
     ['ANÁLISE DE PRAZO E OUTLIER (média entre clusters, igual ao card da tela)','%'],
-    ['% Prazo ≤8h',Math.round(sm.pPrazo*10)/10],
+    ['% Prazo <8h',Math.round(sm.pPrazo*10)/10],
     ['% 8h a 12h',Math.round(sm.pInter*10)/10],
     ['% Outlier >12h',Math.round(sm.pOut*10)/10],
     ['Meta de prazo (≥)',ENC_META_PRAZO],
@@ -27672,7 +27673,7 @@ function exportEncExcel(){
   const gs=_encXlAgrupa(baseSem.filter(x=>x.semana),x=>x.semana);
   const sem=Object.keys(gs).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(k=>{
     const st=encRuleStats(gs[k]),p=Math.round(st.pPrazo*10)/10;
-    return{'Semana':k,'Selecionada no filtro':selWeek.includes(k)?'Sim':'','Chamados':st.total,'Prazo ≤8h':st.prazo,'% Prazo':p,'Meta (%)':85,'Atingiu a meta':p>=85?'Sim':'Não','8h a 12h':st.intermediario,'Outlier >12h':st.outlier,'% Outlier':Math.round(st.pOut*10)/10};});
+    return{'Semana':k,'Selecionada no filtro':selWeek.includes(k)?'Sim':'','Chamados':st.total,'Prazo <8h':st.prazo,'% Prazo':p,'Meta (%)':85,'Atingiu a meta':p>=85?'Sim':'Não','8h a 12h':st.intermediario,'Outlier >12h':st.outlier,'% Outlier':Math.round(st.pOut*10)/10};});
   _encXlFolha(wb,'Semana e Meta',sem);
   const wow=encWoWSeries().map(w=>({'Semana':w.semana,'Chamados':w.total,'Variação vs semana anterior (%)':w.varPct===null?'':Math.round(w.varPct*10)/10,'% Prazo':Math.round(w.pPrazo*10)/10,'% Outlier':Math.round(w.pOut*10)/10}));
   _encXlFolha(wb,'Semana x Semana',wow);
@@ -27690,7 +27691,7 @@ function exportEncExcel(){
     const meses=redirYearMonths(),semanas=redirLastWeeks(5);
     const linhasRedir=[];
     ['prazo','outlier'].forEach(metric=>{
-      const nomeM=metric==='prazo'?'% Prazo ≤8h':'% Outlier >12h';
+      const nomeM=metric==='prazo'?'% Prazo <8h':'% Outlier >12h';
       const grupos=[];
       redirGroupsVis().forEach(g=>{grupos.push({g:Object.assign({},g,{label:g.key+(g.code?' ('+g.code+')':'')}),nivel:'Regional'});g.clusters.forEach(c=>grupos.push({g:{key:c,label:c,clusters:[c]},nivel:'Cluster de '+(g.label||g.key)}));});
       const sMes=redirSeries(meses,x=>x.mes,metric,grupos.map(x=>x.g)),sSem=redirSeries(semanas,x=>x.semana,metric,grupos.map(x=>x.g));
@@ -27746,7 +27747,7 @@ function rMetSi(d){
   const avg=vs.length?vs.reduce((a,b)=>a+b,0)/vs.length:0;
   document.getElementById('mrow-si').innerHTML=`
     <div class="mc c-teal"><div class="mc-label">Total s/ intervenção</div><div class="mc-val" style="color:var(--teal-dk)"><b>${s.total}</b></div><div class="mc-sub">chamados fechados</div></div>
-    <div class="mc c-green"><div class="mc-label">Prazo ≤8h</div><div class="mc-val" style="color:var(--green-dk)"><b>${s.prazo}</b></div><div class="mc-sub"><span class="tag tag-green">${pp(s.pPrazo)}%</span> ${s.gapPrazo?pp(s.gapPrazo)+' p.p. fora da meta':'meta atingida'}</div><div class="mc-meta-edit" onclick="event.stopPropagation()">meta ≥<input type="number" step="0.5" min="1" max="100" class="mc-meta-input" value="${ENC_META_PRAZO}" onchange="encMetaInline('prazo',this.value)">%</div></div>
+    <div class="mc c-green"><div class="mc-label">Prazo <8h</div><div class="mc-val" style="color:var(--green-dk)"><b>${s.prazo}</b></div><div class="mc-sub"><span class="tag tag-green">${pp(s.pPrazo)}%</span> ${s.gapPrazo?pp(s.gapPrazo)+' p.p. fora da meta':'meta atingida'}</div><div class="mc-meta-edit" onclick="event.stopPropagation()">meta ≥<input type="number" step="0.5" min="1" max="100" class="mc-meta-input" value="${ENC_META_PRAZO}" onchange="encMetaInline('prazo',this.value)">%</div></div>
     <div class="mc c-orange"><div class="mc-label">8h a 12h</div><div class="mc-val" style="color:var(--orange)"><b>${s.intermediario}</b></div><div class="mc-sub"><span class="tag tag-orange">${pp(s.pInter)}%</span> fora da meta 8h</div></div>
     <div class="mc c-red"><div class="mc-label">Outlier &gt;12h</div><div class="mc-val" style="color:var(--red)"><b>${s.outlier}</b></div><div class="mc-sub"><span class="tag tag-red">${pp(s.pOut)}%</span> ${s.excessoOutlier?pp(s.excessoOutlier)+' p.p. acima do máx. '+pp(ENC_META_OUTLIER)+'%':'dentro do máx. '+pp(ENC_META_OUTLIER)+'%'}</div><div class="mc-meta-edit" onclick="event.stopPropagation()">meta ≤<input type="number" step="0.1" min="0.1" max="99" class="mc-meta-input" value="${ENC_META_OUTLIER}" onchange="encMetaInline('outlier',this.value)">%</div></div>
     <div class="mc c-orange"><div class="mc-label">Tempo médio</div><div class="mc-val" style="color:var(--orange)">${fh(avg)}</div><div class="mc-sub">tempo total médio</div></div>`;
@@ -27756,7 +27757,7 @@ function rPillSi(d){
   const s=encRuleStats(d);
   const tc=se(cnt(d,'cluster'))[0]||['-',0];
   document.getElementById('prow-si').innerHTML=`
-    <div class="pc"><div class="pico pi-g"><i class="ti ti-circle-check"></i></div><div><div class="pv">${s.prazo}</div><div class="ps">Prazo ≤8h <b>(${pp(s.pPrazo)}%)</b> · meta ≥${pp(ENC_META_PRAZO)}%</div></div></div>
+    <div class="pc"><div class="pico pi-g"><i class="ti ti-circle-check"></i></div><div><div class="pv">${s.prazo}</div><div class="ps">Prazo <8h <b>(${pp(s.pPrazo)}%)</b> · meta ≥${pp(ENC_META_PRAZO)}%</div></div></div>
     <div class="pc"><div class="pico pi-o"><i class="ti ti-clock-exclamation"></i></div><div><div class="pv">${s.intermediario}</div><div class="ps">8h a 12h <b>(${pp(s.pInter)}%)</b> fora da meta</div></div></div>
     <div class="pc"><div class="pico pi-r"><i class="ti ti-alert-triangle"></i></div><div><div class="pv">${s.outlier}</div><div class="ps">Outlier &gt;12h <b>(${pp(s.pOut)}%)</b> · máx. ${pp(ENC_META_OUTLIER)}%</div></div></div>
     <div class="pc"><div class="pico pi-b"><i class="ti ti-map-pin"></i></div><div><div class="pv" style="font-size:14px;letter-spacing:-.01em">${tc[0]}</div><div class="ps">${tc[1]} chamados · cluster maior</div></div></div>`;
@@ -27824,7 +27825,7 @@ function rMeta8Si(d){
           <i class="ti ti-${met?'check':'x'}" style="font-size:11px"></i>
           ${met?'Meta ≥'+pp(ENC_META_PRAZO)+'% atingida':'Faltam '+pp(s.gapPrazo)+' p.p. ('+encFaltaQtd(s)+') para a meta de prazo'}
         </div>
-        <div class="brow"><div class="blbl">Prazo ≤8h</div><div class="btrk"><div class="bfil" style="width:${Math.min(100,s.pPrazo)}%;background:var(--green)"></div></div><div class="bn">${s.prazo} · ${pp(s.pPrazo)}%</div></div>
+        <div class="brow"><div class="blbl">Prazo <8h</div><div class="btrk"><div class="bfil" style="width:${Math.min(100,s.pPrazo)}%;background:var(--green)"></div></div><div class="bn">${s.prazo} · ${pp(s.pPrazo)}%</div></div>
         <div class="brow"><div class="blbl">8h a 12h</div><div class="btrk"><div class="bfil" style="width:${Math.min(100,s.pInter)}%;background:var(--orange)"></div></div><div class="bn">${s.intermediario} · ${pp(s.pInter)}%</div></div>
         <div class="brow"><div class="blbl">Outlier &gt;12h</div><div class="btrk"><div class="bfil" style="width:${Math.min(100,s.pOut)}%;background:var(--red)"></div></div><div class="bn">${s.outlier} · ${pp(s.pOut)}%</div></div>
         <div style="font-size:9px;color:var(--tx3);margin-top:8px">Fora da meta 8h: ${s.fora8} chamados (${pp(s.pFora8)}%) · Outlier acima do limite ${pp(ENC_META_OUTLIER)}%: ${pp(s.excessoOutlier)} p.p.</div>
@@ -27841,7 +27842,7 @@ function rChSi(d){
   const BASE=['#34c759','#ff9500','#ff3b30'];
   const BUCKETS=['prazo','inter','outlier'];
   const bgColors=siChartBucket?BASE.map((c,i)=>BUCKETS[i]===siChartBucket?c:'rgba(150,150,150,.22)'):BASE;
-  chSi=new Chart(ctx,{type:'bar',plugins:DL?[DL]:[],data:{labels:['Prazo ≤8h','8h a 12h','Outlier >12h'],datasets:[{data:[s.prazo,s.intermediario,s.outlier],backgroundColor:bgColors,borderRadius:8,borderSkipped:false,cursor:'pointer'}]},options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:22}},plugins:{legend:{display:false},tooltip:{backgroundColor:'rgba(28,28,30,.92)',titleFont:{size:11},bodyFont:{size:11},padding:10,cornerRadius:8,callbacks:{label:c2=>c2.label+': '+c2.parsed.y+' chamados'}},datalabels:DL?{anchor:'end',align:'top',formatter:v=>v>0?v:'',font:{size:11,weight:'bold'},color:dk?'#ccc':'#444',clip:false}:{display:false}},onClick:(ev,els)=>{if(!els||!els.length)return;const b=BUCKETS[els[0].index];siChartBucket=(siChartBucket===b?'':b);renderAllSi();},scales:{x:{grid:{display:false},ticks:{font:{size:9},color:dk?'#636366':'#8e8e93'}},y:{grid:{color:dk?'rgba(255,255,255,0.05)':'rgba(0,0,0,0.04)'},ticks:{font:{size:9},color:dk?'#636366':'#8e8e93',stepSize:1}}}}});
+  chSi=new Chart(ctx,{type:'bar',plugins:DL?[DL]:[],data:{labels:['Prazo <8h','8h a 12h','Outlier >12h'],datasets:[{data:[s.prazo,s.intermediario,s.outlier],backgroundColor:bgColors,borderRadius:8,borderSkipped:false,cursor:'pointer'}]},options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:22}},plugins:{legend:{display:false},tooltip:{backgroundColor:'rgba(28,28,30,.92)',titleFont:{size:11},bodyFont:{size:11},padding:10,cornerRadius:8,callbacks:{label:c2=>c2.label+': '+c2.parsed.y+' chamados'}},datalabels:DL?{anchor:'end',align:'top',formatter:v=>v>0?v:'',font:{size:11,weight:'bold'},color:dk?'#ccc':'#444',clip:false}:{display:false}},onClick:(ev,els)=>{if(!els||!els.length)return;const b=BUCKETS[els[0].index];siChartBucket=(siChartBucket===b?'':b);renderAllSi();},scales:{x:{grid:{display:false},ticks:{font:{size:9},color:dk?'#636366':'#8e8e93'}},y:{grid:{color:dk?'rgba(255,255,255,0.05)':'rgba(0,0,0,0.04)'},ticks:{font:{size:9},color:dk?'#636366':'#8e8e93',stepSize:1}}}}});
 }
 
 function rChSemSi(){
@@ -27915,7 +27916,7 @@ function renderTSi(){
   const CCLR={'MA CAP':'#007aff','MA INT':'#5ac8fa','PA CAP':'#af52de','PA INT':'#bf5af2','PI CAP':'#ff6b35','PI INT':'#ff9f0a','AM/AP':'#34c759'};
   document.getElementById('tb-si').innerHTML=f.map(d=>{
     const bc=SLA_BADGE[d.faixa]||'b-blue';
-    const sc=d.tempoTotal>24?'color:var(--red);font-weight:600':d.tempoTotal>8?'color:var(--orange);font-weight:600':'color:var(--green-dk);font-weight:600';
+    const sc=d.tempoTotal>24?'color:var(--red);font-weight:600':d.tempoTotal>=8?'color:var(--orange);font-weight:600':'color:var(--green-dk);font-weight:600';
     const d8=d.dentro8h?'<span class="badge b-in">Sim</span>':'<span class="badge b-out">Não</span>';
     const cidadeUf=d.cidade?`${d.uf}/${d.cidade}`:d.uf||'—';
     const cliTC=titleCasePT(d.cliente)||d.cliente;
@@ -28058,7 +28059,7 @@ function rMetPref(d){
   const avg=vs.length?vs.reduce((a,b)=>a+b,0)/vs.length:0;
   document.getElementById('mrow-pref').innerHTML=`
     <div class="mc c-teal"><div class="mc-label">Total Prefeitura</div><div class="mc-val" style="color:var(--teal-dk)"><b>${s.total}</b></div><div class="mc-sub">chamados fechados</div></div>
-    <div class="mc c-green"><div class="mc-label">Prazo ≤8h</div><div class="mc-val" style="color:var(--green-dk)"><b>${s.prazo}</b></div><div class="mc-sub"><span class="tag tag-green">${pp(s.pPrazo)}%</span> ${s.gapPrazo?pp(s.gapPrazo)+' p.p. fora da meta':'meta atingida'}</div><div class="mc-meta-edit" onclick="event.stopPropagation()">meta ≥<input type="number" step="0.5" min="1" max="100" class="mc-meta-input" value="${ENC_META_PRAZO}" onchange="encMetaInline('prazo',this.value)">%</div></div>
+    <div class="mc c-green"><div class="mc-label">Prazo <8h</div><div class="mc-val" style="color:var(--green-dk)"><b>${s.prazo}</b></div><div class="mc-sub"><span class="tag tag-green">${pp(s.pPrazo)}%</span> ${s.gapPrazo?pp(s.gapPrazo)+' p.p. fora da meta':'meta atingida'}</div><div class="mc-meta-edit" onclick="event.stopPropagation()">meta ≥<input type="number" step="0.5" min="1" max="100" class="mc-meta-input" value="${ENC_META_PRAZO}" onchange="encMetaInline('prazo',this.value)">%</div></div>
     <div class="mc c-orange"><div class="mc-label">8h a 12h</div><div class="mc-val" style="color:var(--orange)"><b>${s.intermediario}</b></div><div class="mc-sub"><span class="tag tag-orange">${pp(s.pInter)}%</span> fora da meta 8h</div></div>
     <div class="mc c-red"><div class="mc-label">Outlier &gt;12h</div><div class="mc-val" style="color:var(--red)"><b>${s.outlier}</b></div><div class="mc-sub"><span class="tag tag-red">${pp(s.pOut)}%</span> ${s.excessoOutlier?pp(s.excessoOutlier)+' p.p. acima do máx. '+pp(ENC_META_OUTLIER)+'%':'dentro do máx. '+pp(ENC_META_OUTLIER)+'%'}</div><div class="mc-meta-edit" onclick="event.stopPropagation()">meta ≤<input type="number" step="0.1" min="0.1" max="99" class="mc-meta-input" value="${ENC_META_OUTLIER}" onchange="encMetaInline('outlier',this.value)">%</div></div>
     <div class="mc c-orange"><div class="mc-label">Tempo médio</div><div class="mc-val" style="color:var(--orange)">${fh(avg)}</div><div class="mc-sub">tempo total médio</div></div>`;
@@ -28068,7 +28069,7 @@ function rPillPref(d){
   const s=encRuleStats(d);
   const tc=se(cnt(d,'cluster'))[0]||['-',0];
   document.getElementById('prow-pref').innerHTML=`
-    <div class="pc"><div class="pico pi-g"><i class="ti ti-circle-check"></i></div><div><div class="pv">${s.prazo}</div><div class="ps">Prazo ≤8h <b>(${pp(s.pPrazo)}%)</b> · meta ≥${pp(ENC_META_PRAZO)}%</div></div></div>
+    <div class="pc"><div class="pico pi-g"><i class="ti ti-circle-check"></i></div><div><div class="pv">${s.prazo}</div><div class="ps">Prazo <8h <b>(${pp(s.pPrazo)}%)</b> · meta ≥${pp(ENC_META_PRAZO)}%</div></div></div>
     <div class="pc"><div class="pico pi-o"><i class="ti ti-clock-exclamation"></i></div><div><div class="pv">${s.intermediario}</div><div class="ps">8h a 12h <b>(${pp(s.pInter)}%)</b> fora da meta</div></div></div>
     <div class="pc"><div class="pico pi-r"><i class="ti ti-alert-triangle"></i></div><div><div class="pv">${s.outlier}</div><div class="ps">Outlier &gt;12h <b>(${pp(s.pOut)}%)</b> · máx. ${pp(ENC_META_OUTLIER)}%</div></div></div>
     <div class="pc"><div class="pico pi-b"><i class="ti ti-map-pin"></i></div><div><div class="pv" style="font-size:14px;letter-spacing:-.01em">${tc[0]}</div><div class="ps">${tc[1]} chamados · cluster maior</div></div></div>`;
@@ -28136,7 +28137,7 @@ function rMeta8Pref(d){
           <i class="ti ti-${met?'check':'x'}" style="font-size:11px"></i>
           ${met?'Meta ≥'+pp(ENC_META_PRAZO)+'% atingida':'Faltam '+pp(s.gapPrazo)+' p.p. ('+encFaltaQtd(s)+') para a meta de prazo'}
         </div>
-        <div class="brow"><div class="blbl">Prazo ≤8h</div><div class="btrk"><div class="bfil" style="width:${Math.min(100,s.pPrazo)}%;background:var(--green)"></div></div><div class="bn">${s.prazo} · ${pp(s.pPrazo)}%</div></div>
+        <div class="brow"><div class="blbl">Prazo <8h</div><div class="btrk"><div class="bfil" style="width:${Math.min(100,s.pPrazo)}%;background:var(--green)"></div></div><div class="bn">${s.prazo} · ${pp(s.pPrazo)}%</div></div>
         <div class="brow"><div class="blbl">8h a 12h</div><div class="btrk"><div class="bfil" style="width:${Math.min(100,s.pInter)}%;background:var(--orange)"></div></div><div class="bn">${s.intermediario} · ${pp(s.pInter)}%</div></div>
         <div class="brow"><div class="blbl">Outlier &gt;12h</div><div class="btrk"><div class="bfil" style="width:${Math.min(100,s.pOut)}%;background:var(--red)"></div></div><div class="bn">${s.outlier} · ${pp(s.pOut)}%</div></div>
         <div style="font-size:9px;color:var(--tx3);margin-top:8px">Fora da meta 8h: ${s.fora8} chamados (${pp(s.pFora8)}%) · Outlier acima do limite ${pp(ENC_META_OUTLIER)}%: ${pp(s.excessoOutlier)} p.p.</div>
@@ -28153,7 +28154,7 @@ function rChPref(d){
   const BASE=['#34c759','#ff9500','#ff3b30'];
   const BUCKETS=['prazo','inter','outlier'];
   const bgColors=prefChartBucket?BASE.map((c,i)=>BUCKETS[i]===prefChartBucket?c:'rgba(150,150,150,.22)'):BASE;
-  chPref=new Chart(ctx,{type:'bar',plugins:DL?[DL]:[],data:{labels:['Prazo ≤8h','8h a 12h','Outlier >12h'],datasets:[{data:[s.prazo,s.intermediario,s.outlier],backgroundColor:bgColors,borderRadius:8,borderSkipped:false,cursor:'pointer'}]},options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:22}},plugins:{legend:{display:false},tooltip:{backgroundColor:'rgba(28,28,30,.92)',titleFont:{size:11},bodyFont:{size:11},padding:10,cornerRadius:8,callbacks:{label:c2=>c2.label+': '+c2.parsed.y+' chamados'}},datalabels:DL?{anchor:'end',align:'top',formatter:v=>v>0?v:'',font:{size:11,weight:'bold'},color:dk?'#ccc':'#444',clip:false}:{display:false}},onClick:(ev,els)=>{if(!els||!els.length)return;const b=BUCKETS[els[0].index];prefChartBucket=(prefChartBucket===b?'':b);renderAllPref();},scales:{x:{grid:{display:false},ticks:{font:{size:9},color:dk?'#636366':'#8e8e93'}},y:{grid:{color:dk?'rgba(255,255,255,0.05)':'rgba(0,0,0,0.04)'},ticks:{font:{size:9},color:dk?'#636366':'#8e8e93',stepSize:1}}}}});
+  chPref=new Chart(ctx,{type:'bar',plugins:DL?[DL]:[],data:{labels:['Prazo <8h','8h a 12h','Outlier >12h'],datasets:[{data:[s.prazo,s.intermediario,s.outlier],backgroundColor:bgColors,borderRadius:8,borderSkipped:false,cursor:'pointer'}]},options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:22}},plugins:{legend:{display:false},tooltip:{backgroundColor:'rgba(28,28,30,.92)',titleFont:{size:11},bodyFont:{size:11},padding:10,cornerRadius:8,callbacks:{label:c2=>c2.label+': '+c2.parsed.y+' chamados'}},datalabels:DL?{anchor:'end',align:'top',formatter:v=>v>0?v:'',font:{size:11,weight:'bold'},color:dk?'#ccc':'#444',clip:false}:{display:false}},onClick:(ev,els)=>{if(!els||!els.length)return;const b=BUCKETS[els[0].index];prefChartBucket=(prefChartBucket===b?'':b);renderAllPref();},scales:{x:{grid:{display:false},ticks:{font:{size:9},color:dk?'#636366':'#8e8e93'}},y:{grid:{color:dk?'rgba(255,255,255,0.05)':'rgba(0,0,0,0.04)'},ticks:{font:{size:9},color:dk?'#636366':'#8e8e93',stepSize:1}}}}});
 }
 
 function rChSemPref(){
@@ -28233,7 +28234,7 @@ function renderTPref(){
   const CCLR={'MA CAP':'#007aff','MA INT':'#5ac8fa','PA CAP':'#af52de','PA INT':'#bf5af2','PI CAP':'#ff6b35','PI INT':'#ff9f0a','AM/AP':'#34c759'};
   document.getElementById('tb-pref').innerHTML=f.map(d=>{
     const bc=SLA_BADGE[d.faixa]||'b-blue';
-    const sc=d.tempoTotal>24?'color:var(--red);font-weight:600':d.tempoTotal>8?'color:var(--orange);font-weight:600':'color:var(--green-dk);font-weight:600';
+    const sc=d.tempoTotal>24?'color:var(--red);font-weight:600':d.tempoTotal>=8?'color:var(--orange);font-weight:600':'color:var(--green-dk);font-weight:600';
     const d8=d.dentro8h?'<span class="badge b-in">Sim</span>':'<span class="badge b-out">Não</span>';
     const cidadeUf=d.cidade?`${d.uf}/${d.cidade}`:d.uf||'—';
     const cliTC=titleCasePT(d.cliente)||d.cliente;
@@ -29331,7 +29332,7 @@ function renderPanelRepetidos(){
     const bc=SLA_BADGE[r.faixa]||'b-blue';
     const d8=r.dentro8h?'<span class="badge b-in">Sim</span>':'<span class="badge b-out">Não</span>';
     const ol=r.outlier24h?'<span class="badge b-red">Sim</span>':'<span style="color:var(--tx3)">—</span>';
-    const sc=r.tempoTotal>24?'color:var(--red);font-weight:600':r.tempoTotal>8?'color:var(--orange);font-weight:600':'color:var(--green-dk)';
+    const sc=r.tempoTotal>24?'color:var(--red);font-weight:600':r.tempoTotal>=8?'color:var(--orange);font-weight:600':'color:var(--green-dk)';
     const clrDot=(CLUSTER_INFO[r.cluster]||{}).clr||'#8e8e93';
     return`<tr>
       <td><code style="background:var(--surface2);color:var(--tx2);padding:1px 5px;border-radius:4px;font-size:12px;white-space:nowrap">${eh(r.protocolo||'—')}</code></td>
@@ -29354,7 +29355,7 @@ function renderRepClientsChart(all,dk){
   const top=all.slice(0,15);
   const rankClr=i=>i===0?'rgba(255,59,48,.85)':i<3?'rgba(255,149,0,.8)':i<7?'rgba(175,82,222,.75)':'rgba(90,200,250,.75)';
   const DL_RC=typeof ChartDataLabels!=='undefined'?ChartDataLabels:null;
-  chRepClients=new Chart(ctx,{type:'bar',plugins:DL_RC?[DL_RC]:[],data:{labels:top.map(v=>v.nome.length>22?v.nome.slice(0,21)+'…':v.nome),datasets:[{label:'Chamados repetidos',data:top.map(v=>v.records.length),backgroundColor:top.map((_,i)=>rankClr(i)),hoverBackgroundColor:top.map((_,i)=>rankClr(i).replace(/[\d.]+\)$/,'1)')),borderRadius:8,borderSkipped:false,repKeys:top.map(v=>v.repKey)}]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,layout:{padding:{right:32}},onHover:(ev,els)=>{if(ev.native&&ev.native.target)ev.native.target.style.cursor=els.length?'pointer':'default'},onClick:(ev,els,chart)=>{const idx=els&&els[0]&&els[0].index;if(idx===undefined)return;openRepDetail(chart.data.datasets[0].repKeys[idx])},plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>{const v=top[c.dataIndex];return[`${c.parsed.x} chamados repetidos`,v?`≤8h: ${v.dentro8h} · Outlier: ${v.outlier}`:''].filter(Boolean)}},backgroundColor:dk?'#1c1c1e':'#ffffff',titleColor:dk?'#f2f2f7':'#1c1c1e',bodyColor:dk?'#ebebf0':'#3a3a3c',borderColor:dk?'rgba(255,255,255,.12)':'rgba(0,0,0,.1)',borderWidth:1,cornerRadius:8,padding:10},datalabels:DL_RC?{anchor:'end',align:'right',formatter:v=>v>0?v:'',font:{size:10,weight:'bold'},color:dk?'#ccc':'#444',clip:false}:{display:false}},scales:{x:{beginAtZero:true,grid:{color:dk?'rgba(255,255,255,0.05)':'rgba(0,0,0,0.04)'},ticks:{font:{size:9},color:dk?'#8e8e93':'#636366',stepSize:1}},y:{grid:{display:false},ticks:{font:{size:10},color:dk?'#ebebf0':'#3a3a3c'}}}}});
+  chRepClients=new Chart(ctx,{type:'bar',plugins:DL_RC?[DL_RC]:[],data:{labels:top.map(v=>v.nome.length>22?v.nome.slice(0,21)+'…':v.nome),datasets:[{label:'Chamados repetidos',data:top.map(v=>v.records.length),backgroundColor:top.map((_,i)=>rankClr(i)),hoverBackgroundColor:top.map((_,i)=>rankClr(i).replace(/[\d.]+\)$/,'1)')),borderRadius:8,borderSkipped:false,repKeys:top.map(v=>v.repKey)}]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,layout:{padding:{right:32}},onHover:(ev,els)=>{if(ev.native&&ev.native.target)ev.native.target.style.cursor=els.length?'pointer':'default'},onClick:(ev,els,chart)=>{const idx=els&&els[0]&&els[0].index;if(idx===undefined)return;openRepDetail(chart.data.datasets[0].repKeys[idx])},plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>{const v=top[c.dataIndex];return[`${c.parsed.x} chamados repetidos`,v?`<8h: ${v.dentro8h} · Outlier: ${v.outlier}`:''].filter(Boolean)}},backgroundColor:dk?'#1c1c1e':'#ffffff',titleColor:dk?'#f2f2f7':'#1c1c1e',bodyColor:dk?'#ebebf0':'#3a3a3c',borderColor:dk?'rgba(255,255,255,.12)':'rgba(0,0,0,.1)',borderWidth:1,cornerRadius:8,padding:10},datalabels:DL_RC?{anchor:'end',align:'right',formatter:v=>v>0?v:'',font:{size:10,weight:'bold'},color:dk?'#ccc':'#444',clip:false}:{display:false}},scales:{x:{beginAtZero:true,grid:{color:dk?'rgba(255,255,255,0.05)':'rgba(0,0,0,0.04)'},ticks:{font:{size:9},color:dk?'#8e8e93':'#636366',stepSize:1}},y:{grid:{display:false},ticks:{font:{size:10},color:dk?'#ebebf0':'#3a3a3c'}}}}});
 }
 function openRepDetail(repKey){
   const key=String(repKey||'').replace(/\\/g,'\\\\').replace(/"/g,'\\"');
@@ -29392,7 +29393,7 @@ function renderRepSLAChart(totDentro,totOutlier,totalRep,dk){
   if(!totalRep)return;
   const pp=v=>totalRep?`${(v/totalRep*100).toFixed(1)}%`:'0%';
   chRepSLA=new Chart(ctx,{type:'doughnut',data:{
-    labels:[`≤8h — No Prazo (${pp(totDentro)})`,`8-12h — Em Atraso (${pp(medio)})`,`+12h — Outlier (${pp(totOutlier)})`],
+    labels:[`<8h — No Prazo (${pp(totDentro)})`,`8-12h — Em Atraso (${pp(medio)})`,`+12h — Outlier (${pp(totOutlier)})`],
     datasets:[{data:[totDentro,medio,totOutlier],backgroundColor:['rgba(52,199,89,.85)','rgba(255,204,0,.85)','rgba(255,59,48,.85)'],hoverBackgroundColor:['#34c759','#ffcc00','#ff3b30'],borderWidth:2,borderColor:dk?'#1c1c1e':'#ffffff',hoverOffset:8}]
   },options:{responsive:true,maintainAspectRatio:false,cutout:'62%',plugins:{legend:{position:'bottom',labels:{font:{size:10},padding:14,color:dk?'#ebebf0':'#3a3a3c',boxWidth:12,boxHeight:12}},tooltip:{callbacks:{label:c=>`${c.label.split(' (')[0]}: ${c.parsed} chamados`},backgroundColor:dk?'#1c1c1e':'#ffffff',titleColor:dk?'#f2f2f7':'#1c1c1e',bodyColor:dk?'#ebebf0':'#3a3a3c',borderColor:dk?'rgba(255,255,255,.12)':'rgba(0,0,0,.1)',borderWidth:1,cornerRadius:8,padding:10}}}});
 }
@@ -29416,7 +29417,7 @@ function renderOfensor(all,data){
   const ofCard=(title,icon,clr,rows)=>`<div class="card" style="flex:1;min-width:220px"><div class="card-hd"><span class="card-title"><i class="ti ${icon}" style="font-size:12px;vertical-align:-1px;margin-right:4px;color:${clr}"></i>${title}</span></div><div style="padding:8px 14px 12px">${rows}</div></div>`;
   const bRow=(label,val,mx,clr,pct)=>`<div class="brow" style="margin-bottom:6px"><div class="blbl" style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${eh(label)}">${eh(label.length>22?label.slice(0,21)+'…':label)}</div><div class="btrk"><div class="bfil" style="width:${Math.round(val/mx*100)}%;background:${clr}"></div></div><div class="bn">${val} <span style="font-size:9px;color:var(--tx3)">${pp(pct)}%</span></div></div>`;
   const totalRep=all.reduce((s,v)=>s+v.records.length,0)||1;
-  const clienteRows=topClientes.map(v=>{const pct8=v.records.length?v.dentro8h/v.records.length*100:0;return bRow(v.nome,v.records.length,mxC,'#5ac8fa',v.records.length/totalRep*100)+`<div style="font-size:9px;color:var(--tx3);padding:0 0 2px 0">≤8h: ${v.dentro8h} (${pp(pct8)}%) · Outlier: ${v.outlier}</div>`}).join('');
+  const clienteRows=topClientes.map(v=>{const pct8=v.records.length?v.dentro8h/v.records.length*100:0;return bRow(v.nome,v.records.length,mxC,'#5ac8fa',v.records.length/totalRep*100)+`<div style="font-size:9px;color:var(--tx3);padding:0 0 2px 0"><8h: ${v.dentro8h} (${pp(pct8)}%) · Outlier: ${v.outlier}</div>`}).join('');
   const causaRows=topCausas.map(([c,n])=>bRow(c,n,mxCa,'#ff6b35',n/totalCausas*100)).join('');
   const clusterRows=topClusters.map(([c,n])=>bRow(c,n,mxCl,(CLUSTER_INFO[c]||{}).clr||'#8e8e93',n/totalClusters*100)).join('');
   el.innerHTML=`<div style="display:flex;gap:10px;flex-wrap:wrap">${ofCard('Top Clientes Ofensores','ti-user-exclamation','var(--blue)',clienteRows||'<span style="font-size:13px;color:var(--tx3)">Sem dados</span>')}${ofCard('Top Causas de Reincidência','ti-tool','#ff6b35',causaRows||'<span style="font-size:13px;color:var(--tx3)">Sem dados</span>')}${ofCard('Clusters mais Afetados','ti-map-pin','var(--purple)',clusterRows||'<span style="font-size:13px;color:var(--tx3)">Sem dados</span>')}</div>`;
@@ -29455,7 +29456,7 @@ function renderRepAccordion(all){
             ${v.titulo&&v.titulo!==v.nome?`<span style="font-size:12px;color:var(--tx3)" title="${eh(v.titulo)}">· ${eh(v.titulo.length>24?v.titulo.slice(0,23)+'…':v.titulo)}</span>`:''}
           </div>
         </div>
-        <span class="badge ${pct8>=85?'b-green':pct8>=60?'b-orange':'b-red'}" style="white-space:nowrap;flex-shrink:0">${pct8}% ≤8h</span>
+        <span class="badge ${pct8>=85?'b-green':pct8>=60?'b-orange':'b-red'}" style="white-space:nowrap;flex-shrink:0">${pct8}% <8h</span>
         ${pctOl>0?`<span class="badge b-red" style="white-space:nowrap;flex-shrink:0">${pctOl}% +12h</span>`:''}
         <i class="ti ti-chevron-down rep-chevron" style="font-size:13px;color:var(--tx3);flex-shrink:0"></i>
       </summary>
@@ -34089,7 +34090,7 @@ function rptBuildEncerrados(){
     <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600">${x.cliente||'—'}</td>
     <td style="white-space:nowrap">${x.uf||''}/${x.cidade||'—'}</td>
     <td style="white-space:nowrap">${x.cluster||'—'}</td>
-    <td style="color:${x.tempoTotal>24?'#ef4444':x.tempoTotal>8?'#f59e0b':'#22c55e'};font-weight:600;white-space:nowrap">${fh(x.tempoTotal)}</td>
+    <td style="color:${x.tempoTotal>24?'#ef4444':x.tempoTotal>=8?'#f59e0b':'#22c55e'};font-weight:600;white-space:nowrap">${fh(x.tempoTotal)}</td>
     <td style="white-space:nowrap">${x.faixa||'—'}</td>
     <td style="color:${x.dentro8h?'#22c55e':'#ef4444'};font-weight:600">${x.dentro8h?'Sim':'Não'}</td>
     <td style="color:${x.outlier24h?'#ef4444':'#636366'};font-weight:600">${x.outlier24h?'Sim':'—'}</td>
@@ -34188,7 +34189,7 @@ function rptBuildExecAging(){
   <div class="g2r" style="margin-top:14px">
     <div class="rcard">
       <div class="rcardtit">Composição por faixa (aging CCS)</div>
-      <div class="brow"><span class="blbl">Prazo ≤8h</span><div class="btrk"><div class="bfil" style="width:${s.pPrazo.toFixed(1)}%;background:#13853a"></div></div><span class="bn">${s.prazo}</span></div>
+      <div class="brow"><span class="blbl">Prazo <8h</span><div class="btrk"><div class="bfil" style="width:${s.pPrazo.toFixed(1)}%;background:#13853a"></div></div><span class="bn">${s.prazo}</span></div>
       <div class="brow"><span class="blbl">Fora do Prazo 8–12h</span><div class="btrk"><div class="bfil" style="width:${s.pInter.toFixed(1)}%;background:#ff9500"></div></div><span class="bn">${s.intermediario}</span></div>
       <div class="brow"><span class="blbl">Outlier &gt;12h</span><div class="btrk"><div class="bfil" style="width:${s.pOut.toFixed(1)}%;background:#ff3b30"></div></div><span class="bn">${s.outlier}</span></div>
     </div>
@@ -34259,7 +34260,7 @@ function downloadExecAgingPptx(){
   const s2=pptx.addSlide();
   header(s2,'Fonte: dados carregados no Painel B2B Encerrados · aging pelo tempo total (CCS)','Diagnóstico de Aging','2 / 3');
   s2.addText(`${d.length} chamados encerrados`,{x:0.4,y:1.95,w:5.8,h:0.4,fontSize:14,bold:true,color:NAVY});
-  s2.addChart(pptx.ChartType.bar,[{name:'Chamados',labels:['Prazo ≤8h','Fora 8–12h','Outlier >12h'],values:[s.prazo,s.intermediario,s.outlier]}],{x:0.4,y:2.45,w:5.8,h:3.15,barDir:'col',showValue:true,chartColors:[GREEN,ORANGE,RED],showLegend:false,catAxisLabelFontSize:10,valAxisLabelFontSize:10,dataLabelFontSize:10});
+  s2.addChart(pptx.ChartType.bar,[{name:'Chamados',labels:['Prazo <8h','Fora 8–12h','Outlier >12h'],values:[s.prazo,s.intermediario,s.outlier]}],{x:0.4,y:2.45,w:5.8,h:3.15,barDir:'col',showValue:true,chartColors:[GREEN,ORANGE,RED],showLegend:false,catAxisLabelFontSize:10,valAxisLabelFontSize:10,dataLabelFontSize:10});
   s2.addText(`% no prazo: ${pp(s.pPrazo)}% (meta ${pp(ENC_META_PRAZO)}%) · % outlier: ${pp(s.pOut)}% (meta ≤${pp(ENC_META_OUTLIER)}%)`,{x:0.4,y:5.75,w:5.8,h:0.4,fontSize:11,color:GREY});
   const topCausas=causas.slice(0,5);
   s2.addText('Causa raiz dos chamados',{x:6.6,y:1.95,w:6.2,h:0.4,fontSize:14,bold:true,color:NAVY});
@@ -34485,7 +34486,7 @@ function encPptxConstruir(){
   const s3=pptx.addSlide();
   pptxHeader(s3,'Fonte: dados carregados no Painel B2B Encerrados, com os filtros ativos na tela','Diagnóstico',pgl());
   s3.addText(`${d.length} chamados encerrados`,{x:0.4,y:1.95,w:5.8,h:0.4,fontSize:14,bold:true,color:NAVY});
-  s3.addChart(pptx.ChartType.bar,[{name:'Chamados',labels:['Prazo ≤8h','Fora 8–12h','Outlier >12h'],values:[s.prazo,s.intermediario,s.outlier]}],{x:0.4,y:2.45,w:5.8,h:3.15,barDir:'col',showValue:true,chartColors:[GREEN,ORANGE,RED],showLegend:false,catAxisLabelFontSize:10,valAxisLabelFontSize:10,dataLabelFontSize:10});
+  s3.addChart(pptx.ChartType.bar,[{name:'Chamados',labels:['Prazo <8h','Fora 8–12h','Outlier >12h'],values:[s.prazo,s.intermediario,s.outlier]}],{x:0.4,y:2.45,w:5.8,h:3.15,barDir:'col',showValue:true,chartColors:[GREEN,ORANGE,RED],showLegend:false,catAxisLabelFontSize:10,valAxisLabelFontSize:10,dataLabelFontSize:10});
   s3.addText(`% no prazo: ${pp(s.pPrazo)}% (meta ${pp(ENC_META_PRAZO)}%) · % outlier: ${pp(s.pOut)}% (meta ≤${pp(ENC_META_OUTLIER)}%)`,{x:0.4,y:5.75,w:5.8,h:0.4,fontSize:11,color:GREY});
   const topCausas=causas.slice(0,5);
   s3.addText('Causa raiz dos chamados',{x:6.6,y:1.95,w:6.2,h:0.4,fontSize:14,bold:true,color:NAVY});
@@ -34530,7 +34531,7 @@ function rptBuildRepetidos(){
     <td style="font-family:monospace;font-size:13px;white-space:nowrap">${r.protocolo||'—'}</td>
     <td style="white-space:nowrap">${r.uf||''}/${r.cidade||'—'}</td>
     <td style="white-space:nowrap">${r.cluster||'—'}</td>
-    <td style="color:${r.tempoTotal>24?'#ef4444':r.tempoTotal>8?'#f59e0b':'#22c55e'};font-weight:600;white-space:nowrap">${fh(r.tempoTotal)}</td>
+    <td style="color:${r.tempoTotal>24?'#ef4444':r.tempoTotal>=8?'#f59e0b':'#22c55e'};font-weight:600;white-space:nowrap">${fh(r.tempoTotal)}</td>
     <td style="color:${r.dentro8h?'#22c55e':'#ef4444'};font-weight:600">${r.dentro8h?'Sim':'Não'}</td>
     <td style="color:${r.outlier24h?'#ef4444':'#636366'};font-weight:600">${r.outlier24h?'Sim':'—'}</td>
     <td style="font-size:13px;color:#636366;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.causaRaiz||'—'}</td>
@@ -43685,7 +43686,7 @@ function execEncSnapshot(){
     const wowRefIdx=execWowReferenceIdx(wow,selExecSemana);
     const wRef=wowRefIdx>=0?wow[wowRefIdx]:null,wPrev=wowRefIdx>=1?wow[wowRefIdx-1]:null;
     const indicadores=[
-      {key:'prazo',label:'No prazo (≤ 8h)',resultado:st.pPrazo,meta:ENC_META_PRAZO,dir:'higher',unidade:'%',campoSemana:'pPrazo'},
+      {key:'prazo',label:'No prazo (< 8h)',resultado:st.pPrazo,meta:ENC_META_PRAZO,dir:'higher',unidade:'%',campoSemana:'pPrazo'},
       {key:'outlier',label:'Outlier (> 12h)',resultado:st.pOut,meta:ENC_META_OUTLIER,dir:'lower',unidade:'%',campoSemana:'pOut'},
     ].map(i=>{
       const semAtual=wRef?wRef[i.campoSemana]:null;
@@ -44914,7 +44915,7 @@ function execPptSeg(it){if(EXEC_PPT_SEG[it.k])return EXEC_PPT_SEG[it.k];if(it.pa
   return /^rede/.test(it.k)?'rede':/^enc/.test(it.k)?'b2b':/^b2c/.test(it.k)?'b2c':'geral';}
 (function(){
   const REN={rr_mttr:'Rede — MTTR por cluster',rr_prazo:'Rede — Prazo por cluster',rr_outlier:'Rede — Outlier por cluster',rr_volEventos:'Rede — Volume de eventos por cluster',
-    rr_volOutlier:'Rede — Volume de outlier por cluster',rr_fca:'Rede — FCA dos indicadores por cluster',rb_prazo:'B2B — Prazo ≤ 8h por cluster',rb_outlier:'B2B — Outlier > 12h por cluster',
+    rr_volOutlier:'Rede — Volume de outlier por cluster',rr_fca:'Rede — FCA dos indicadores por cluster',rb_prazo:'B2B — Prazo < 8h por cluster',rb_outlier:'B2B — Outlier > 12h por cluster',
     rb_fca:'B2B — FCA dos indicadores por cluster',rede:'Rede — indicadores (Prazo, Outlier, MTTR)',enc:'B2B Encerrados — indicadores (Prazo, Outlier)',b2c:'B2C — indicadores',
     g_rede_evol:'Rede — Prazo & Outlier e MTTR por período',g_4a_tme:'Rede 4-Analytics — MTTR (mensal e diário)'};
   EXEC_PPT_ITENS.forEach(it=>{if(REN[it.k])it.l=REN[it.k];if(it.redir)it.g=it.redir==='rede'?'Rede':'B2B Encerrados';});
@@ -45081,7 +45082,7 @@ async function execGerarApresentacao(modo){
     }
     const anoRedir=fam=>{const s2=document.getElementById(fam==='rede'?'exec-rde-redir-ano-sel':'exec-redir-ano-sel');return s2&&s2.value?s2.value:'';};
     const NOTA_IND={rede:{mttr:'MTTR médio por cluster (h) · meta '+String(RDE_MTME).replace('.',',')+' h',prazo:'Prazo por cluster (Backbone + Acesso) · meta '+pp(RDE_M89)+'%',outlier:'Outlier por cluster (Backbone + Acesso) · máx. '+pp(RDE_MOUT)+'%',volEventos:'Volume de eventos por cluster',volOutlier:'Volume de outlier por cluster'},
-      b2b:{prazo:'Prazo de reparos B2B ≤ 8h · meta '+pp(ENC_META_PRAZO)+'%',outlier:'Outlier de reparos B2B > 12h · máx. '+pp(ENC_META_OUTLIER)+'%'}};
+      b2b:{prazo:'Prazo de reparos B2B < 8h · meta '+pp(ENC_META_PRAZO)+'%',outlier:'Outlier de reparos B2B > 12h · máx. '+pp(ENC_META_OUTLIER)+'%'}};
     /* 8/9) Slide do indicador por cluster: tabela do indicador + chamados que puxam o indicador. */
     const slideInd=it=>{
       const lin=lerRedir(it.redir,it.m);if(!lin)return;
@@ -45109,7 +45110,7 @@ async function execGerarApresentacao(modo){
     const slideIndFca=fam=>{
       const ms=itens.filter(i=>i.redir===fam&&i.m).map(i=>i.m);// 5) só os indicadores marcados
       ms.map(m=>[m,fcaRedir(fam,m)]).filter(x=>x[1]).forEach(([m,txt])=>{
-        const rot=fam==='rede'?RDE_REDIR_METRICS[m].label:(m==='prazo'?'Prazo ≤ 8h':'Outlier > 12h');
+        const rot=fam==='rede'?RDE_REDIR_METRICS[m].label:(m==='prazo'?'Prazo < 8h':'Outlier > 12h');
         const sl=slide((fam==='rede'?'REDE':'B2B')+' · PLANO DE AÇÃO · '+kickRec,'FCA — '+(fam==='rede'?'Rede':'B2B')+' · '+rot);
         card(sl,0.4,1.95,12.5,4.95,'FATO · CAUSA · AÇÃO',txt.length>1500?txt.slice(0,1500)+'…':txt,BLUE,txt.length>900?9:10.5);
       });
@@ -45178,7 +45179,7 @@ async function execGerarApresentacao(modo){
           return[cel(k,NAVY,true),cel(execN(rs.length)),cel(fP(stt.pPrazo),COR_ST[sp],true),cel(dpp(stt.pPrazo,ENC_META_PRAZO),GREY),cel(fP(stt.pOut),COR_ST[so],true),cel(dpp(stt.pOut,ENC_META_OUTLIER),GREY)];});
         const off=execPptOfEnc(recsEnc,'prazo'),cid=topo(off,'cidade'),cau=topo(off,'causa'),stt=encRuleStats(recsEnc);
         out.push({t:'B2B ENCERRADOS · '+execN(recsEnc.length)+' chamados no recorte',cor:COR_ST[stInd('higher',stt.pPrazo,ENC_META_PRAZO,3)],
-          cols:[['Cluster',1.8],['Chamados',1.1],['Prazo ≤ 8h',1.2],['vs meta '+pp(ENC_META_PRAZO)+'%',1.4],['Outlier > 12h',1.3],['vs máx. '+pp(ENC_META_OUTLIER)+'%',1.4]],rows,
+          cols:[['Cluster',1.8],['Chamados',1.1],['Prazo < 8h',1.2],['vs meta '+pp(ENC_META_PRAZO)+'%',1.4],['Outlier > 12h',1.3],['vs máx. '+pp(ENC_META_OUTLIER)+'%',1.4]],rows,
           dest:off.length?'Atenção: '+off.length+(off.length===1?' chamado':' chamados')+' acima de 8h'+(cid?' — '+cid.k+' concentra '+cid.n:'')+(cau?'; causa raiz mais frequente: '+cau.k+' ('+cau.n+')':'')+'.':'Todos os chamados do recorte dentro de 8h.'});
       }
       if(segOn('b2c')&&b2c.total){
