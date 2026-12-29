@@ -146,6 +146,56 @@ async function usuariosDaBase(env) {
   const st = await decodificarEstado(content);
   return Array.isArray(st && st.users) ? st.users : [];
 }
+/* LEITURA PROTEGIDA: com EXIGIR_LOGIN = "1" nada é lido sem sessão. */
+const exigirLogin = env => String(env.EXIGIR_LOGIN || '') === '1';
+
+/* Antes de entrar, o navegador precisa do sal do usuário para calcular D. Usuário inexistente
+   recebe um sal falso, sempre o mesmo, para não revelar quem está cadastrado. */
+async function limitar(env, request, chave) {
+  if (!env.LOGIN_LIMITER) return true;
+  const ip = request.headers.get('CF-Connecting-IP') || 'x';
+  return (await env.LOGIN_LIMITER.limit({ key: ip + '|' + chave })).success;
+}
+async function salDoLogin(env, request, payload) {
+  const nome = String(payload.username || '').trim().slice(0, 60).toLowerCase();
+  if (!nome) return { ok: false, status: 400, error: 'Informe o usuário.' };
+  if (!await limitar(env, request, 'sal|' + nome)) return { ok: false, status: 429, error: 'Muitas tentativas. Aguarde 1 minuto.' };
+  const u = (await usuariosDaBase(env)).find(x => !x.isGuest && x.pass && x.passType === 'p3' && String(x.username).toLowerCase() === nome);
+  const p = u ? String(u.pass).split('$') : [];
+  if (p.length === 4 && p[0] === 'p3') return { ok: true, iter: Number(p[1]), sal: p[2] };
+  const h = new Uint8Array(await crypto.subtle.sign('HMAC', await hmacKey(env), enc.encode('sal|' + nome)));
+  return { ok: true, iter: 600000, sal: Array.from(h.slice(0, 16)).map(x => x.toString(16).padStart(2, '0')).join('') };
+}
+
+/* Arquivos de dados que o painel pode pedir com sessão. Lista fechada: não é um leitor genérico. */
+const ARQUIVOS = {
+  'data/atrix_updates.json': {},
+  'data/atrix-runner-status.json': {},
+  'data/pbi_abertos.xlsx': {},
+  'data/sync-sobreaviso.json': { grava: true },
+  'data/sync-dsr-volante.json': { grava: true },
+};
+const temArquivo = a => Object.prototype.hasOwnProperty.call(ARQUIVOS, a);
+async function lerArquivo(env, arquivo, ref) {
+  const r = /^[0-9a-f]{40}$/.test(String(ref || '')) ? ref : env.GH_BRANCH;
+  const base = `${GH_API}/repos/${env.GH_OWNER}/${env.GH_REPO}`;
+  const res = await fetch(`${base}/contents/${arquivo}?ref=${r}`, { headers: ghHeaders(env) });
+  if (res.status === 404) return { sha: '', content: '' };
+  if (!res.ok) throw new Error('Falha ao ler o arquivo (HTTP ' + res.status + ')');
+  const j = await res.json();
+  if (j.content && j.encoding === 'base64') return { sha: j.sha, content: j.content };
+  const b = await fetch(`${base}/git/blobs/${j.sha}`, { headers: ghHeaders(env) });
+  if (!b.ok) throw new Error('Falha ao ler o arquivo (HTTP ' + b.status + ')');
+  return { sha: j.sha, content: (await b.json()).content || '' };
+}
+async function gravarArquivo(env, arquivo, sha, content) {
+  const res = await fetch(`${GH_API}/repos/${env.GH_OWNER}/${env.GH_REPO}/contents/${arquivo}`, {
+    method: 'PUT',
+    headers: ghHeaders(env, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ message: 'sync: ' + arquivo.split('/').pop() + ' (via worker)', content, branch: env.GH_BRANCH, ...(sha ? { sha } : {}) }),
+  });
+  if (!res.ok) { const e = new Error('Falha ao gravar (HTTP ' + res.status + ')'); e.status = res.status; throw e; }
+}
 const versaoSenha = u => String((u && u.pass) || '').slice(-16);
 
 async function fazerLogin(env, request, payload) {
@@ -336,7 +386,10 @@ export default {
     }
 
     const acao = payload.action || 'atrix';
-    const LEITURAS = ['sync_get', 'pbi_status', 'air_status'];
+    const ACOES = ['atrix', 'login', 'login_sal', 'sync_get', 'sync_put', 'arquivo_get', 'arquivo_put', 'pbi_status', 'pbi_dispatch', 'air_status', 'air_dispatch'];
+    /* ação desconhecida não pode cair no disparo do Atrix */
+    if (!ACOES.includes(acao)) return json({ ok: false, error: 'Ação desconhecida.' }, 400, env);
+    const LEITURAS = exigirLogin(env) ? [] : ['sync_get', 'pbi_status', 'air_status'];
     if (!env.SESSION_SECRET) return json({ ok: false, error: 'Servidor sem SESSION_SECRET configurado.' }, 503, env);
     if (acao === 'login') {
       try {
@@ -345,10 +398,30 @@ export default {
         return json({ ok: true, token: r.token, role: r.role, expiraEm: r.expiraEm }, 200, env);
       } catch (e) { return json({ ok: false, error: 'Falha ao validar o login.' }, 500, env); }
     }
+    if (acao === 'login_sal') {
+      try {
+        const r = await salDoLogin(env, request, payload);
+        return json(r, r.ok ? 200 : r.status, env);
+      } catch (e) { return json({ ok: false, error: 'Falha ao preparar o login.' }, 500, env); }
+    }
     let sessao = null;
     if (!LEITURAS.includes(acao)) {
       sessao = await lerSessao(request, env);
       if (!sessao) return json({ ok: false, error: 'Não autorizado. Entre novamente.' }, 401, env);
+    }
+
+    if (acao === 'arquivo_get' || acao === 'arquivo_put') {
+      try {
+        const arquivo = String(payload.arquivo || '');
+        if (!temArquivo(arquivo)) return json({ ok: false, error: 'Arquivo não permitido.' }, 403, env);
+        if (acao === 'arquivo_get') return json({ ok: true, ...await lerArquivo(env, arquivo, payload.ref) }, 200, env);
+        if (!ARQUIVOS[arquivo].grava || !['admin', 'sr'].includes(sessao.r)) return json({ ok: false, error: 'Seu usuário não pode gravar aqui.' }, 403, env);
+        if (typeof payload.content !== 'string' || !payload.content || payload.content.length > MAX_CONTENT_B64) return json({ ok: false, error: 'Conteúdo inválido ou grande demais.' }, 413, env);
+        await gravarArquivo(env, arquivo, payload.sha || '', payload.content);
+        return json({ ok: true }, 200, env);
+      } catch (e) {
+        return json({ ok: false, error: e.message || 'Erro desconhecido.' }, e.status === 409 ? 409 : 500, env);
+      }
     }
 
     /* Ações de sincronização geral — ver comentário grande antes de getSyncState().
