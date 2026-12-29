@@ -8,7 +8,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-29T12:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-29T13:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -35215,7 +35215,7 @@ function fapPopulateSelects(){
   const fGo=document.getElementById('fap-fEmailGo');
   if(fGo){
     const curGo=fGo.value;
-    const gos=[...new Set(FAP_PLACAS.map(p=>fapGoEf(p)))].filter(Boolean).sort((a,b)=>a.localeCompare(b,'pt-BR'));
+    const gos=[...new Set(FAP_PLACAS.flatMap(p=>[fapGoEf(p),fapPlacaHier(p.placa).go]))].filter(Boolean).sort((a,b)=>a.localeCompare(b,'pt-BR'));
     fGo.innerHTML='<option value="">Todos os GOs</option>'+gos.map(g=>`<option value="${eh(g)}">${eh(g)}</option>`).join('');
     fGo.value=curGo;
   }
@@ -38577,6 +38577,8 @@ function fapEmailFiltroResumo(){
   return partes.join(' · ');
 }
 const FAP_EM_H='\u0002';
+/* Linha de tabela no e-mail: começa com FAP_EM_R (+'h' no cabeçalho) e separa as células com FAP_EM_C. */
+const FAP_EM_R='\u0003',FAP_EM_C='\u0004';
 /* E-mail só com as compras realizadas (pedido 2026-10-22): a relação de aportes saiu —
    a mensagem traz apenas Compra · Aprovada da base de Auditoria/Conciliação, por placa,
    com o total utilizado por GO (fapEmailComprasTexto). */
@@ -38592,7 +38594,7 @@ function fapEmailRaw(){
   const notas=[];
   if(o.trans==='compras')notas.push('Os valores acima refletem as compras aprovadas (Tipo de transação: Compra · Status: Aprovada) do relatório de transações do Portal Alelo, por placa, com a data de cada transação e o total utilizado por Gestor Operacional (GO).');
   if(o.trans==='todas')notas.push('As transações acima são todas as do relatório do Portal Alelo (compras, estornos e demais tipos e status), por placa, com data, tipo e status; o total de cada placa considera apenas as compras aprovadas.');
-  if(o.ap)notas.push('O histórico de aportes traz data, hora, placa, UF, valor, observação e a conciliação de cada lançamento com as compras aprovadas.');
+  if(o.ap)notas.push('O histórico de aportes traz data, hora, placa, GA, GO, UF, valor, observação e a conciliação de cada lançamento com as compras aprovadas.');
   return`Assunto: ${titulo} — Frota e Combustível
 
 Prezados(as),
@@ -38621,14 +38623,15 @@ function fapConcTxt(id){
 /* Histórico de aportes (bloco Lançamentos) no e-mail: mesmas colunas da tabela, no período e GO do e-mail. */
 function fapEmailAportesTexto(go,per){
   const titulo='HISTÓRICO DE APORTES POR GO (Lançamentos, conciliado com as compras aprovadas)';
-  const mp=new Map(fapPlacasFiltradas().filter(p=>!go||fapGoEf(p)===go).map(p=>[p.id,p]));
+  const goDe=p=>fapPlacaHier(p.placa).go||'';
+  const mp=new Map(fapPlacasFiltradas().filter(p=>!go||fapHierNorm(fapGoCanon(goDe(p)))===fapHierNorm(fapGoCanon(go))).map(p=>[p.id,p]));
   const list=FAP_APORTES.filter(a=>mp.has(a.placaId)&&(!per.de||a.data>=per.de)&&(!per.ate||a.data<=per.ate))
     .sort((x,y)=>(y.data+y.hora).localeCompare(x.data+x.hora));
   if(!list.length)return titulo+'\n\nNenhum aporte no período/filtro selecionado.';
   const conc=fapConciliarAportes().ap;
   const porGo=new Map();
   list.forEach(a=>{
-    const p=mp.get(a.placaId),gk=fapGoEf(p)||'Sem GO vinculado';
+    const p=mp.get(a.placaId),gk=goDe(p)||'Sem GO vinculado';
     let g=porGo.get(gk);if(!g){g={ap:[],tot:0,usado:0};porGo.set(gk,g);}
     g.ap.push(a);g.tot+=Math.round(a.valor*100);
     const c=conc.get(a.id);if(c)g.usado+=Math.round(c.usado*100);
@@ -38639,8 +38642,9 @@ function fapEmailAportesTexto(go,per){
     const g=porGo.get(gk);T+=g.tot;U+=g.usado;
     const sal=g.tot-g.usado;
     const cab=FAP_EM_H+gk+' — '+g.ap.length+(g.ap.length===1?' lançamento':' lançamentos')+' · Aportado '+fapFmtMoney(g.tot/100)+' · Utilizado '+fapFmtMoney(g.usado/100)+' · Saldo '+fapFmtMoney(sal/100)+FAP_EM_H;
-    const linhas=g.ap.map(a=>{const p=mp.get(a.placaId);
-      return'  • '+fapFmtDate(a.data)+' '+(a.hora||'—')+' — '+p.placa+' ('+(p.uf||'—')+') — + '+fapFmtMoney(a.valor)+' — Obs.: '+(a.obs||'—')+' — Conciliação: '+fapConcTxt(a.id);});
+    const cel=v=>String(v||'—').replace(/[\u0002-\u0004\r\n]+/g,' ');
+    const linhas=[FAP_EM_R+'h'+['Data','Hora','Placa','GA','GO','UF','Valor','Observação','Conciliação'].join(FAP_EM_C)].concat(g.ap.map(a=>{const p=mp.get(a.placaId),hh=fapPlacaHier(p.placa);
+      return FAP_EM_R+[fapFmtDate(a.data),a.hora,p.placa,hh.ga,hh.go,p.uf,'+ '+fapFmtMoney(a.valor),a.obs,fapConcTxt(a.id)].map(cel).join(FAP_EM_C);}));
     blocos.push(cab+'\n'+linhas.join('\n'));
   });
   return titulo+'\n\n'+blocos.join('\n\n')+'\n\nTOTAL GERAL: aportado '+fapFmtMoney(T/100)+' · utilizado '+fapFmtMoney(U/100)+' · saldo '+fapFmtMoney((T-U)/100)+'\nTotal de lançamentos: '+list.length;
@@ -38705,12 +38709,30 @@ function fapEmailComprasTexto(go,per){
   return titulo+'\n\n'+blocos.join('\n\n')+'\n\nVALOR TOTAL UTILIZADO POR GO\n'+goLinhas.join('\n')+'\n\nTotal geral de compras no período: '+fapFmtMoney(totC/100)+'\nTotal de compras: '+n;
 }
 /* Texto simples (sem as marcas de destaque) e HTML (linha da placa em negrito e maior). */
-function fapEmailText(){return fapEmailRaw().split(FAP_EM_H).join('');}
+function fapEmailText(){
+  return fapEmailRaw().split(FAP_EM_H).join('').split('\n').map(l=>{
+    if(l[0]!==FAP_EM_R)return l;
+    const h=l[1]==='h';
+    return (h?'  ':'  • ')+l.slice(h?2:1).split(FAP_EM_C).join(' — ');
+  }).join('\n');
+}
 function fapEmailHtml(sep){
-  return fapEmailRaw().split('\n').map(l=>{
+  const out=[];let tab=[];
+  const td='border:1px solid #c9cdd4;padding:3px 7px;text-align:left;vertical-align:top;white-space:';
+  const fecha=()=>{if(!tab.length)return;out.push('<table style="border-collapse:collapse;font-size:12px;line-height:1.35;width:100%">'+tab.join('')+'</table>');tab=[];};
+  fapEmailRaw().split('\n').forEach(l=>{
+    if(l[0]===FAP_EM_R){
+      const h=l[1]==='h',tag=h?'th':'td';
+      const cs=l.slice(h?2:1).split(FAP_EM_C);
+      tab.push('<tr>'+cs.map((c,i)=>'<'+tag+' style="'+td+(i>=7?'normal':'nowrap')+(h?';background:#eef0f4':'')+'">'+eh(c)+'</'+tag+'>').join('')+'</tr>');
+      return;
+    }
+    fecha();
     const m=l.match(/^( *)(.*)$/);
-    return'&nbsp;'.repeat(m[1].length)+m[2].split(FAP_EM_H).map((p,i)=>i%2?'<b style="font-size:1.2em">'+eh(p)+'</b>':eh(p)).join('');
-  }).join(sep);
+    out.push('&nbsp;'.repeat(m[1].length)+m[2].split(FAP_EM_H).map((p,i)=>i%2?'<b style="font-size:1.2em">'+eh(p)+'</b>':eh(p)).join(''));
+  });
+  fecha();
+  return out.join(sep);
 }
 function fapRenderEmailBlock(){
   const box=document.getElementById('fap-emailPreview');
