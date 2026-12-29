@@ -110,21 +110,25 @@ async function lerSessao(request, env) {
 }
 
 /* base64 do arquivo sync-state.json  <->  objeto de estado (mesmo formato do painel) */
-async function gunzipB64(d) {
-  const bin = atob(d);
+/* a base passa de 14 MB aberta: aqui cada conversão conta no limite de processamento do Worker */
+function bytesDeB64(s) {
+  if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(s);
+  const bin = atob(s);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+async function gunzipB64(d) {
+  const bytes = bytesDeB64(d);
   const ds = new DecompressionStream('gzip');
   const w = ds.writable.getWriter(); w.write(bytes); w.close();
   return new Response(ds.readable).text();
 }
-async function decodificarEstado(b64) {
-  const w = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(String(b64).replace(/\n/g, '')), c => c.charCodeAt(0))));
-  if (w && typeof w.z !== 'undefined' && w.d) {
-    if (w.z === 1) return JSON.parse(await gunzipB64(w.d));
-    return JSON.parse(decodeURIComponent(escape(atob(w.d))));
-  }
-  return w;
+/* arquivo da base (texto)  ->  texto do estado */
+async function textoDoEstado(arquivo) {
+  const w = JSON.parse(arquivo);
+  if (w && typeof w.z !== 'undefined' && w.d) return w.z === 1 ? gunzipB64(w.d) : decodeURIComponent(escape(atob(w.d)));
+  return arquivo;
 }
 async function codificarEstado(st) {
   const cs = new Blob([JSON.stringify(st)]).stream().pipeThrough(new CompressionStream('gzip'));
@@ -140,11 +144,41 @@ async function sha256hex(t) {
   const b = await crypto.subtle.digest('SHA-256', enc.encode(t));
   return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join('');
 }
+/* Lista de usuários lida dentro do texto da base, sem abrir o resto. Só vale quando a chave
+   aparece uma única vez; em qualquer dúvida devolve null e quem chamou abre a base inteira. */
+function usuariosNoTexto(txt) {
+  const chave = '"users":[';
+  const k = txt.indexOf(chave);
+  if (k < 0 || txt.indexOf(chave, k + 1) >= 0) return null;
+  const ini = k + chave.length - 1;
+  let nivel = 0, aspas = false;
+  for (let i = ini; i < txt.length; i++) {
+    const c = txt[i];
+    if (aspas) { if (c === '\\') i++; else if (c === '"') aspas = false; continue; }
+    if (c === '"') aspas = true;
+    else if (c === '[' || c === '{') nivel++;
+    else if ((c === ']' || c === '}') && --nivel === 0) {
+      try { return JSON.parse(txt.slice(ini, i + 1)); } catch (e) { return null; }
+    }
+  }
+  return null;
+}
 async function usuariosDaBase(env) {
-  const { content } = await getSyncState(env);
-  if (!content) return [];
-  const st = await decodificarEstado(content);
+  const res = await fetch(`${GH_API}/repos/${env.GH_OWNER}/${env.GH_REPO}/contents/${env.SYNC_STATE_FILE}?ref=${env.GH_BRANCH}`, { headers: ghHeaders(env, { Accept: 'application/vnd.github.raw+json' }) });
+  if (res.status === 404) return [];
+  if (!res.ok) throw new Error('Falha ao ler sync-state (HTTP ' + res.status + ')');
+  const txt = await textoDoEstado(await res.text());
+  const lista = usuariosNoTexto(txt);
+  if (lista) return lista;
+  const st = JSON.parse(txt);
   return Array.isArray(st && st.users) ? st.users : [];
+}
+/* formato que o painel grava: {"z":1,"d":"..."} em base64 */
+function pareceEstado(content) {
+  try {
+    const c = String(content).replace(/\s+$/, '');
+    return c.length % 4 === 0 && atob(c.slice(0, 16)) === '{"z":1,"d":"' && atob(c.slice(-8)).endsWith('"}');
+  } catch (e) { return false; }
 }
 /* LEITURA PROTEGIDA: com EXIGIR_LOGIN = "1" nada é lido sem sessão. */
 const exigirLogin = env => String(env.EXIGIR_LOGIN || '') === '1';
@@ -172,6 +206,8 @@ const ARQUIVOS = {
   'data/atrix_updates.json': {},
   'data/atrix-runner-status.json': {},
   'data/pbi_abertos.xlsx': {},
+  /* modelo da escala DSR: tem nomes e afastamentos, por isso só com login */
+  'assets/templates/Escala 2026 GG NO.xlsx': {},
   'data/sync-sobreaviso.json': { grava: true },
   'data/sync-dsr-volante.json': { grava: true },
 };
@@ -223,20 +259,24 @@ async function fazerLogin(env, request, payload) {
 
 /* Quem não é Admin só pode mudar a PRÓPRIA senha; o resto de `users` vem da base atual. */
 async function protegerUsuarios(env, sessao, content) {
-  let novo;
-  try { novo = await decodificarEstado(content); } catch (e) { return { erro: 'Conteúdo inválido.' }; }
-  if (!novo || typeof novo !== 'object' || Array.isArray(novo)) return { erro: 'Conteúdo inválido.' };
   const atual = await usuariosDaBase(env);
   const eu = atual.find(x => x.username === sessao.u);
   if (!eu || versaoSenha(eu) !== sessao.v) return { erro: 'Sessão expirada. Entre novamente.', status: 401 };
+  /* o Admin pode mudar tudo: basta conferir o formato, sem abrir a base inteira */
+  if (eu.role === 'admin' && pareceEstado(content)) return { content, admin: true };
+  let novo, txt;
+  try { txt = await textoDoEstado(new TextDecoder().decode(bytesDeB64(content))); novo = JSON.parse(txt); } catch (e) { return { erro: 'Conteúdo inválido.' }; }
+  if (!novo || typeof novo !== 'object' || Array.isArray(novo)) return { erro: 'Conteúdo inválido.' };
   if (eu.role === 'admin') return { content, admin: true };
   const final = atual.map(x => ({ ...x }));
   const meuNovo = (Array.isArray(novo.users) ? novo.users : []).find(x => x && x.username === sessao.u);
   const k = final.findIndex(x => x.username === sessao.u);
-  if (meuNovo && k >= 0 && meuNovo.passType === 'p3' && /^p3\$\d{5,7}\$[0-9a-f]{32}\$[0-9a-f]{64}$/.test(String(meuNovo.pass || ''))) {
+  if (meuNovo && k >= 0 && meuNovo.pass !== final[k].pass && meuNovo.passType === 'p3' && /^p3\$\d{5,7}\$[0-9a-f]{32}\$[0-9a-f]{64}$/.test(String(meuNovo.pass || ''))) {
     final[k] = { ...final[k], pass: meuNovo.pass, passType: 'p3', trocar: false };
   }
-  const mudou = JSON.stringify(final) !== JSON.stringify(novo.users);
+  /* o texto também tem de dar a mesma lista em usuariosNoTexto: chave repetida ou escondida não passa */
+  const certo = JSON.stringify(final);
+  const mudou = certo !== JSON.stringify(novo.users) || certo !== JSON.stringify(usuariosNoTexto(txt));
   novo.users = final;
   if (mudou && novo.usersAt !== undefined) novo.usersAt = new Date().toISOString();
   return { content: mudou ? await codificarEstado(novo) : content, admin: false };
@@ -319,30 +359,32 @@ async function dispatchWorkflow(env, workflowFile) {
  * merge nenhum) — toda a lógica de merge por chave/união já existe e continua
  * rodando no painel_jarvis.html; aqui só repassa sha+content pro GitHub.
  */
-async function getSyncState(env) {
-  const path = env.SYNC_STATE_FILE;
-  const url = `${GH_API}/repos/${env.GH_OWNER}/${env.GH_REPO}/contents/${path}?ref=${env.GH_BRANCH}`;
-  const res = await fetch(url, { headers: ghHeaders(env) });
-  if (!res.ok) {
-    if (res.status === 404) return { sha: null, content: null };
-    const errBody = await res.text().catch(() => '');
-    throw new Error(`Falha ao ler sync-state (HTTP ${res.status}): ${errBody}`);
-  }
-  const j = await res.json();
-  const sha = j.sha || null;
-  if (!sha) return { sha: null, content: null };
-  if (j.content && j.encoding === 'base64') return { sha, content: j.content };
-  /* sync-state.json já passa de 1MB — a Contents API não inclui o conteúdo inline
-     nesse caso (volta content:"" encoding:"none"), só o sha. É preciso buscar o
-     blob direto pela Git Data API, que não tem esse limite (até 100MB). */
-  const blobUrl = `${GH_API}/repos/${env.GH_OWNER}/${env.GH_REPO}/git/blobs/${sha}`;
-  const blobRes = await fetch(blobUrl, { headers: ghHeaders(env) });
-  if (!blobRes.ok) {
-    const errBody = await blobRes.text().catch(() => '');
-    throw new Error(`Falha ao ler conteúdo do sync-state (HTTP ${blobRes.status}): ${errBody}`);
-  }
-  const blobJ = await blobRes.json();
-  return { sha, content: blobJ.content || null };
+/* A resposta do GitHub já tem sha e content: ela é repassada em fluxo, só com "ok" na frente, sem
+   abrir nem remontar os ~5 MB (isso estourava o limite de processamento e a leitura falhava).
+   Acima de 1 MB a Contents API só devolve o sha; o conteúdo vem da Git Data API (até 100 MB). */
+async function responderEstado(env) {
+  const base = `${GH_API}/repos/${env.GH_OWNER}/${env.GH_REPO}`;
+  const info = await fetch(`${base}/contents/${env.SYNC_STATE_FILE}?ref=${env.GH_BRANCH}`, { headers: ghHeaders(env) });
+  if (info.status === 404) return json({ ok: true, sha: null, content: null }, 200, env);
+  if (!info.ok) throw new Error('Falha ao ler sync-state (HTTP ' + info.status + ')');
+  const j = await info.json();
+  if (!j.sha) return json({ ok: true, sha: null, content: null }, 200, env);
+  if (j.content && j.encoding === 'base64') return json({ ok: true, sha: j.sha, content: j.content }, 200, env);
+  const blob = await fetch(`${base}/git/blobs/${j.sha}`, { headers: ghHeaders(env) });
+  if (!blob.ok) throw new Error('Falha ao ler conteúdo do sync-state (HTTP ' + blob.status + ')');
+  const leitor = blob.body.getReader();
+  const { value } = await leitor.read();
+  if (!value || value[0] !== 123) throw new Error('Resposta inesperada do GitHub');
+  leitor.releaseLock();
+  const { readable, writable } = new TransformStream();
+  (async () => {
+    const w = writable.getWriter();
+    await w.write(enc.encode('{"ok":true,'));
+    await w.write(value.subarray(1));
+    w.releaseLock();
+    await blob.body.pipeTo(writable);
+  })().catch(e => writable.abort(e).catch(() => {}));
+  return new Response(readable, { status: 200, headers: json({}, 200, env).headers });
 }
 
 async function putSyncState(env, sha, content) {
@@ -429,8 +471,7 @@ export default {
        pra não quebrar o botão que já funciona. */
     if (payload.action === 'sync_get') {
       try {
-        const { sha, content } = await getSyncState(env);
-        return json({ ok: true, sha, content }, 200, env);
+        return await responderEstado(env);
       } catch (e) {
         return json({ ok: false, error: e.message || 'Erro desconhecido.' }, 500, env);
       }
