@@ -8,7 +8,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-26T14:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-29T12:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -2092,7 +2092,8 @@ body:not(.is-admin):not(.sr-edit) #rde-meta-cfg{display:none}
 .fap-lanc-par .fap-table th{font-size:10.5px}
 .fap-lanc-par #fap-comprasLanc td:nth-child(3),.fap-lanc-par #fap-comprasLanc td:nth-child(4){max-width:150px;overflow:hidden;text-overflow:ellipsis}
 .fap-lanc-par .fap-table thead th{position:sticky;top:0;z-index:1;background:var(--surface,var(--bg))}
-.fap-lanc-par #fap-histBody td:nth-child(6){max-width:95px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fap-lanc-par #fap-histBody td:nth-child(8){max-width:95px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fap-lanc-par #fap-histBody td:nth-child(4),.fap-lanc-par #fap-histBody td:nth-child(5){max-width:120px;overflow:hidden;text-overflow:ellipsis}
 .fap-lanc-par .fap-conc-farol{font-size:11px;padding:1px 6px}
 .fap-val{color:var(--green-dk);font-weight:700}
 .fap-cat-link{color:var(--blue);font-weight:600;text-decoration:none;cursor:pointer}
@@ -12404,7 +12405,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
       </div>
       <div class="fap-hist-wrap">
         <table class="fap-table">
-          <thead><tr><th>Data</th><th>Hora</th><th>Placa</th><th>UF</th><th>Valor</th><th>Observação</th><th title="Conciliação com as compras aprovadas da base de Transações (do aporte mais antigo para o mais novo)">Conciliação</th><th></th></tr></thead>
+          <thead><tr><th>Data</th><th>Hora</th><th>Placa</th><th title="Gerente de Área, segundo a hierarquia da placa">GA</th><th title="Gestor Operacional, segundo a hierarquia da placa">GO</th><th>UF</th><th>Valor</th><th>Observação</th><th title="Conciliação com as compras aprovadas da base de Transações (do aporte mais antigo para o mais novo)">Conciliação</th><th></th></tr></thead>
           <tbody id="fap-histBody"></tbody>
         </table>
       </div>
@@ -35640,18 +35641,21 @@ function fapRenderPlacaTable(){
 function fapRenderHist(){
   const body=document.getElementById('fap-histBody');
   const list=fapAportesFiltrados();
-  if(!list.length){body.innerHTML=`<tr><td colspan="8"><div class="fap-empty">Nenhum aporte no período/filtro selecionado.</div></td></tr>`;return;}
+  if(!list.length){body.innerHTML=`<tr><td colspan="10"><div class="fap-empty">Nenhum aporte no período/filtro selecionado.</div></td></tr>`;return;}
   /* Possíveis duplicados (item 3): mesma placa + data + valor em mais de um aporte —
      só sinaliza (pode ser legítimo), quem confere decide e exclui se for o caso. */
   const cont=new Map();
   FAP_APORTES.forEach(a=>{const k=a.placaId+'|'+a.data+'|'+Math.round(a.valor*100);cont.set(k,(cont.get(k)||0)+1);});
   body.innerHTML=list.map(a=>{
     const p=fapPlacaById(a.placaId);
+    const hh=p?fapPlacaHier(p.placa):{go:'',ga:''};
     const dup=cont.get(a.placaId+'|'+a.data+'|'+Math.round(a.valor*100))>1;
     return`<tr${dup?' class="fap-dup-row" title="Possível duplicado: mesma placa, data e valor de outro aporte"':''}>
       <td>${eh(fapFmtDate(a.data))}</td>
       <td>${eh(a.hora)}</td>
       <td>${p?eh(p.placa):'—'}</td>
+      <td title="${eh(hh.ga||'')}">${eh(hh.ga||'—')}</td>
+      <td title="${eh(hh.go||'')}">${eh(hh.go||'—')}</td>
       <td><span class="fap-uf-chip">${p?eh(p.uf):'—'}</span></td>
       <td class="fap-val">+ ${eh(fapFmtMoney(a.valor))}</td>
       <td title="${eh(a.obs||'')}">${dup?'<span class="fap-dup-tag">possível duplicado</span> ':''}${eh(a.obs||'—')}</td>
@@ -35744,10 +35748,10 @@ function fapRenderCharts(){
 function fapExportCsv(){
   const list=fapAportesFiltrados();
   if(!list.length){alert('Nenhum aporte para exportar.');return;}
-  let csv='Data;Hora;Placa;UF;Valor;Observacao\n';
+  let csv='Data;Hora;Placa;GA;GO;UF;Valor;Observacao\n';
   list.forEach(a=>{
     const p=fapPlacaById(a.placaId);
-    csv+=`${fapFmtDate(a.data)};${a.hora};${p?p.placa:''};${p?p.uf:''};${a.valor.toFixed(2).replace('.',',')};${(a.obs||'').replace(/;/g,',')}\n`;
+    csv+=`${fapFmtDate(a.data)};${a.hora};${p?p.placa:''};${p?String(fapPlacaHier(p.placa).ga||'').replace(/;/g,','):''};${p?String(fapPlacaHier(p.placa).go||'').replace(/;/g,','):''};${p?p.uf:''};${a.valor.toFixed(2).replace('.',',')};${(a.obs||'').replace(/;/g,',')}\n`;
   });
   const blob=new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8;'});
   const url=URL.createObjectURL(blob);
