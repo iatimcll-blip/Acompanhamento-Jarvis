@@ -19,7 +19,9 @@
   const le=k=>{try{return localStorage.getItem(k);}catch(_){return null;}};
   const tenta=(fn,padrao)=>{try{return fn();}catch(e){console.warn('[novo layout]',e);return padrao;}};
 
-  document.body.classList.add('nl');
+  document.body.classList.add('nl','e-exec');
+  /* o visual holográfico é o modo escuro e abre por padrão; o botão de tema troca para o claro */
+  if(document.body.dataset.theme!=='dark'){document.body.dataset.theme='dark';const ic=$('ti-icon');if(ic)ic.className='ti ti-sun';}
   if(le('jarvis:nl:mini')==='1')document.body.classList.add('nl-mini');
 
   /* ── 1. Menu lateral: espelha os botões .ntab (contador, permissão e aviso) ── */
@@ -206,6 +208,8 @@
       +(clusters.length?'<section class="nl-bloco"><h2>Desempenho por cluster</h2><p>Do pior para o melhor. O traço vertical marca a meta de '+esc(String(metaP).replace('.',','))+'%.</p><div class="nl-rol"><table class="nl-tab"><thead><tr><th>Cluster</th><th style="width:38%">No prazo</th><th class="n"></th><th class="n">Acima de 12 h (máx. '+esc(String(metaO).replace('.',','))+'%)</th><th class="n">Tempo médio</th><th class="n">Chamados</th></tr></thead><tbody>'
         +clusters.map(x=>'<tr><td><b>'+esc(x.c)+'</b></td><td><div class="nl-trilho"><i style="width:'+Math.min(100,x.s.pPrazo)+'%"></i><b style="left:'+Math.min(100,metaP)+'%"></b></div></td><td class="n">'+pct(x.s.pPrazo)+'</td><td class="n">'+pct(x.s.pOut)+'</td><td class="n">'+horas(x.t)+'</td><td class="n">'+int(x.l.length)+'</td></tr>').join('')
         +'</tbody></table></div></section>':'');
+    const re=[...dash.querySelectorAll('.nl-kpi')].find(b=>/^No prazo/.test(b.textContent));
+    if(re){re.classList.add('nl-reator');re.style.setProperty('--p',Math.min(100,st.pPrazo||0));re.style.setProperty('--m',metaP);}
   }
   dash.addEventListener('click',e=>{
     const j=e.target.closest('[data-janela]'),c=e.target.closest('[data-ch]'),t=e.target.closest('[data-tab]');
@@ -354,6 +358,18 @@
     if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='k'){e.preventDefault();pal.hidden?abrePal():fechaPal();}
     else if(e.key==='Escape'){if(!pal.hidden){e.stopPropagation();fechaPal();}fechaMais();fechaGaveta();}
   },true);
+
+  /* gráficos antigos pedem cor como "var(--tx2)", que a tela de desenho não entende e pinta de preto */
+  tenta(()=>{
+    ['fillStyle','strokeStyle'].forEach(k=>{
+      const o=Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype,k);
+      Object.defineProperty(CanvasRenderingContext2D.prototype,k,{configurable:true,enumerable:o.enumerable,get:o.get,set(v){
+        const m=typeof v==='string'&&/^var\((--[\w-]+)/.exec(v);
+        o.set.call(this,m?getComputedStyle(document.body).getPropertyValue(m[1]).trim()||'#888':v);
+      }});
+    });
+    new MutationObserver(()=>setTimeout(()=>Object.values(window.Chart&&Chart.instances||{}).forEach(c=>tenta(()=>c.draw())),80)).observe(document.body,{attributes:true,attributeFilter:['data-theme']});
+  });
 
   tenta(desenhaDash);
   setTimeout(()=>window.dispatchEvent(new Event('resize')),50);

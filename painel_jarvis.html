@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<script>window.APP_BUILD_ID='2026-12-29T20:20:00-03:00';/* fica no comeco: as abas abertas leem so os primeiros 600 bytes */</script>
+<script>window.APP_BUILD_ID='2026-12-29T20:50:00-03:00';/* fica no comeco: as abas abertas leem so os primeiros 600 bytes */</script>
 <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
@@ -8225,7 +8225,7 @@ body #panel-air.air-c2 #air-dup-wrap{display:none!important}
   body #panel-air #tb-air .ab-card{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;grid-template-areas:"ticket sla" "main main" "prof obs"!important}
 }
 </style>
-<link rel="stylesheet" href="novo-layout.css?v=1">
+<link rel="stylesheet" href="novo-layout.css?v=3">
 </head>
 <body data-theme="light">
 
@@ -18988,7 +18988,42 @@ function _isGhShaConflict(err){
    colisão, tenta de novo até 4 vezes: a cada tentativa, busca o remoto mais fresco de novo
    e roda a mesclagem contra ELE (não reenvia o mesmo conteúdo com só um sha novo, o que
    arriscaria descartar silenciosamente o que a escrita concorrente acabou de trazer). */
-async function saveGhState(manual=false){
+/* Reenvio automático (2026-12-29): com dois ou mais envios chegando juntos, o Worker derruba parte deles e o
+   navegador só vê "Failed to fetch". Medido: 5 de 5 passam um por vez; 5 de 10 falham quando são simultâneos. Por isso:
+   1) as abas deste navegador enviam uma por vez (_syncNaVez);
+   2) queda de conexão ou erro 5xx tenta de novo na hora, relendo e mesclando a base (dentro de _saveGhStateAgora);
+   3) se ainda assim falhar, fica pendente e é reenviado sozinho (_syncAgendar), inclusive depois de recarregar. */
+const SYNC_PEND_KEY='jarvis:sync:pendente:v1',SYNC_ESPERAS=[15,30,60,120,300];
+let _syncReTimer=null,_syncReN=0;
+function _syncFalhaPassageira(e){const s=Number(e&&e.status)||0;return !s||s===408||s===409||s===429||s>=500;}
+function _syncPodeEnviar(){return !!currentUser&&!!(canEdit()||_hasSrEditRights()||canAbSubstatus());}
+function _syncLimpar(){clearTimeout(_syncReTimer);_syncReTimer=null;_syncReN=0;try{localStorage.removeItem(SYNC_PEND_KEY);}catch(_){}}
+function _syncAgendar(){
+  try{localStorage.setItem(SYNC_PEND_KEY,new Date().toISOString());}catch(_){}
+  clearTimeout(_syncReTimer);
+  const s=SYNC_ESPERAS[Math.min(_syncReN,SYNC_ESPERAS.length-1)];_syncReN++;
+  _syncReTimer=setTimeout(_syncReenviar,s*1000+Math.random()*4000);
+  return s;
+}
+function _syncReenviar(){
+  clearTimeout(_syncReTimer);_syncReTimer=null;
+  if(!_syncPodeEnviar())return;/* sem sessão: a pendência fica guardada e sai no próximo login */
+  return saveGhState(false);
+}
+window.addEventListener('online',()=>{if(_syncReTimer)_syncReenviar();});
+/* depois do login: envia o que ficou pendente de antes da recarga */
+function _syncRetomar(){let p='';try{p=localStorage.getItem(SYNC_PEND_KEY)||'';}catch(_){}
+  if(p&&!_syncReTimer)_syncReTimer=setTimeout(_syncReenviar,20000);}
+async function _syncNaVez(fn){
+  if(!(navigator.locks&&navigator.locks.request))return fn();
+  /* uma aba travada não pode segurar as outras: depois de 60 s na fila, envia mesmo assim */
+  const c=new AbortController(),tm=setTimeout(()=>c.abort(),60000);let entrou=false;
+  try{return await navigator.locks.request('jarvis-sync-envio',{signal:c.signal},()=>{entrou=true;clearTimeout(tm);return fn();});}
+  catch(e){if(!entrou&&e&&e.name==='AbortError')return fn();throw e;}
+  finally{clearTimeout(tm);}
+}
+function saveGhState(manual=false){return _syncNaVez(()=>_saveGhStateAgora(manual));}
+async function _saveGhStateAgora(manual=false){
   /* Aba desatualizada = maior risco real de perda de dados deste app (sem backend,
      cada aba só tem a lógica de merge que baixou no load): uma aba aberta há dias,
      rodando um saveGhState() de uma versão anterior sem essa proteção (ou sem uma
@@ -19057,6 +19092,7 @@ async function saveGhState(manual=false){
         await _syncPutViaWorker(sha,content);
         _setLastKnownRemoteSavedAt(builtState.savedAt);
         try{_syncMarcarEnviado(builtState);}catch(_){}
+        _syncLimpar();
         const msg='Sincronizado com GitHub em '+now2();
         if(el){el.textContent=msg;el.style.color='var(--green-dk)'}
         _ghToast('Sync GitHub ✓ '+now2(),'var(--green-dk)');
@@ -19069,15 +19105,22 @@ async function saveGhState(manual=false){
           await new Promise(r=>setTimeout(r,400*attempt));
           continue;
         }
+        if(_syncFalhaPassageira(err)&&attempt<MAX_ATTEMPTS){
+          console.warn(`[sync] Envio falhou (tentativa ${attempt}/${MAX_ATTEMPTS}): ${err.message}`);
+          if(el){el.textContent=`Envio falhou, tentando de novo (${attempt}/${MAX_ATTEMPTS})…`;el.style.color='var(--blue)'}
+          await new Promise(r=>setTimeout(r,1000*attempt+Math.random()*1500));
+          continue;
+        }
         throw err;
       }
     }
     throw new Error('Não foi possível sincronizar após várias tentativas — outro dispositivo está sincronizando com muita frequência. Tente novamente em instantes.');
   }catch(e){
     console.warn('Erro ao salvar no GitHub:',e);
-    const msg='Erro GitHub: '+e.message;
+    const seg=currentUser&&_syncFalhaPassageira(e)?_syncAgendar():0;
+    const msg=seg?'Ainda não enviado para a equipe. Nova tentativa em cerca de '+(seg<60?seg+' s':(seg/60)+' min')+'. Não feche esta aba. ('+e.message+')':'Erro GitHub: '+e.message;
     if(el){el.textContent=msg;el.style.color='var(--red)'}
-    _ghToast('Erro sync: '+e.message,'var(--red)',6000);
+    _ghToast(seg?msg:'Erro sync: '+e.message,'var(--red)',seg?9000:6000);
     if(manual)alert(msg);
     return false;
   }
@@ -20529,6 +20572,7 @@ let _ghAutoSyncTimer=null;
    permissão de edição. Pausa quando a aba está em segundo plano, mesmo padrão do timer de
    SLA acima. */
 function iniciarSincronizacaoAutomatica(){
+  _syncRetomar();
   /* Redir/MAX: depois do login, publica as bases que só existiam neste aparelho (Admin/Sr) e aplica as do sync */
   setTimeout(()=>{try{if(window.rsSyncReconciliar)rsSyncReconciliar().catch(()=>{});if(window.mxSyncReconciliar)mxSyncReconciliar().catch(()=>{});}catch(e){}},1500);
   clearInterval(_ghAutoSyncTimer);
@@ -51011,7 +51055,7 @@ window.__ponT={redeDe,ceoDe,grafo,readKmz,mapPdf,readDiagram,readPlan,check,page
 
 }
 </script>
-<script src="novo-layout.js?v=1"></script>
+<script src="novo-layout.js?v=2"></script><script src="voz.js?v=1"></script>
 </body>
 </html>
 
