@@ -8,7 +8,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-29T18:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-29T18:30:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -12361,10 +12361,10 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
     <!-- Calculadora distância x consumo (pedido 2026-12-29): só preenche o Novo aporte, não registra -->
     <div class="fap-panel" id="fap-calc">
       <div class="fap-hist-head" style="margin-bottom:4px"><h3 style="margin:0">Calculadora de aporte: distância x consumo</h3><button type="button" class="fap-export-btn" onclick="fapCalcLimpar()">Limpar</button></div>
-      <p class="fap-desc">Distância ÷ consumo do veículo × preço do litro. Digite os km ou busque a distância pelas cidades.</p>
+      <p class="fap-desc">Distância ÷ consumo do veículo × preço do litro. Preencha a origem e o destino para calcular a distância, ou digite os km.</p>
       <div class="fap-calc-rota">
-        <div class="fap-form-row"><label for="fap-kDe">Origem (opcional)</label><input type="text" id="fap-kDe" placeholder="ex: Teresina/PI" autocomplete="off" oninput="fapCalcCidadeMudou()"></div>
-        <div class="fap-form-row"><label for="fap-kPara">Destino (opcional)</label><input type="text" id="fap-kPara" placeholder="ex: Picos/PI" autocomplete="off" oninput="fapCalcCidadeMudou()"></div>
+        <div class="fap-form-row"><label for="fap-kDe">Origem (opcional)</label><input type="text" id="fap-kDe" placeholder="ex: Teresina/PI" autocomplete="off" oninput="fapCalcCidadeMudou()" onchange="fapCalcAuto(0)"></div>
+        <div class="fap-form-row"><label for="fap-kPara">Destino (opcional)</label><input type="text" id="fap-kPara" placeholder="ex: Picos/PI" autocomplete="off" oninput="fapCalcCidadeMudou()" onchange="fapCalcAuto(0)"></div>
         <button type="button" class="fap-submit-btn fap-secondary" id="fap-kBuscar" onclick="fapCalcBuscarRota()">Buscar distância</button>
       </div>
       <div class="fap-desc" id="fap-kRota" role="status" style="margin:-4px 0 10px;font-size:12.5px;display:none"></div>
@@ -38864,8 +38864,19 @@ function fapCalcSync(){
   fapCalcRender();
 }
 function fapCalcPlacaMudou(){fapCalcSugerirKml();fapCalcRender();}
-function fapCalcKmDigitado(){fapCalcRota=null;fapCalcPedido++;fapCalcAviso('');fapCalcRender();}
-function fapCalcCidadeMudou(){fapCalcPedido++;if(fapCalcRota){fapCalcRota=null;fapCalcEl('Km').value='';fapCalcAviso('Cidade alterada. Busque a distância de novo.');fapCalcRender();}}
+function fapCalcKmDigitado(){clearTimeout(fapCalcAutoTm);fapCalcRota=null;fapCalcPedido++;fapCalcAviso('');fapCalcRender();}
+/* a distância sai sozinha (pedido 2026-12-29): 1,2 s depois de parar de digitar, ou na hora ao sair do campo / Enter */
+let fapCalcAutoTm=null,fapCalcAutoPar='',fapCalcBusca=0;
+function fapCalcPar(){const a=fapCalcEl('De').value.trim(),b=fapCalcEl('Para').value.trim();return a.length>=3&&b.length>=3?a+'>'+b:'';}
+function fapCalcAuto(ms){
+  clearTimeout(fapCalcAutoTm);
+  fapCalcAutoTm=setTimeout(()=>{const p=fapCalcPar();if(p&&p!==fapCalcAutoPar)fapCalcBuscarRota();},ms);
+}
+function fapCalcCidadeMudou(){
+  fapCalcPedido++;fapCalcAutoPar='';fapCalcAviso('');
+  if(fapCalcRota){fapCalcRota=null;fapCalcEl('Km').value='';fapCalcRender();}
+  fapCalcAuto(1200);
+}
 function fapCalcKmlDigitado(){
   const pl=fapCalcPlacaAtual(),v=fapCalcDec(fapCalcEl('Kml').value);
   if(pl){const m=fapCalcKmlSalvos();if(v>0)m[pl]=v;else delete m[pl];try{localStorage.setItem(FAP_CALC_KML_KEY,JSON.stringify(m));}catch(_){}}
@@ -38882,7 +38893,8 @@ function fapCalcAviso(t){const e=fapCalcEl('Rota');e.textContent=t;e.style.displ
 async function fapCalcBuscarRota(){
   const de=fapCalcEl('De').value.trim(),para=fapCalcEl('Para').value.trim(),b=fapCalcEl('Buscar');
   if(!de||!para){fapCalcAviso('Informe a origem e o destino, por exemplo Teresina/PI e Picos/PI.');return;}
-  const n=++fapCalcPedido;let tm;b.disabled=true;b.textContent='Buscando...';
+  clearTimeout(fapCalcAutoTm);fapCalcAutoPar=fapCalcPar();
+  const n=++fapCalcPedido;fapCalcBusca=n;let tm;b.disabled=true;b.textContent='Buscando...';fapCalcAviso('Calculando a distância...');
   const limite=new Promise((_,x)=>{tm=setTimeout(()=>x(new Error('A busca demorou demais. Digite a distância em km.')),20000);});
   try{
     const r=await Promise.race([limite,(async()=>{
@@ -38896,7 +38908,7 @@ async function fapCalcBuscarRota(){
     fapCalcAviso(r.de+' → '+r.para+': '+fapCalcFmt(r.km,1)+' km de ida, '+(r.estr?'por estrada.':'estimados em linha reta + 25% (rota por estrada indisponível).')+' Confira se são as cidades certas.');
     fapCalcRender();
   }catch(e){if(n===fapCalcPedido)fapCalcAviso(e instanceof TypeError?'Não foi possível consultar o mapa. Digite a distância em km.':e.message);}
-  finally{clearTimeout(tm);b.disabled=false;b.textContent='Buscar distância';}
+  finally{clearTimeout(tm);if(fapCalcBusca===n){b.disabled=false;b.textContent='Buscar distância';}}
 }
 function fapCalcConta(){
   const km=fapParseValor(fapCalcEl('Km').value),kml=fapCalcDec(fapCalcEl('Kml').value),preco=fapCalcDec(fapCalcEl('Preco').value);
@@ -38924,6 +38936,7 @@ function fapCalcUsar(){
   g('fap-formLanc').scrollIntoView({behavior:'smooth',block:'center'});g('fap-lValor').focus({preventScroll:true});
 }
 function fapCalcLimpar(){
+  clearTimeout(fapCalcAutoTm);fapCalcAutoPar='';
   fapCalcRota=null;fapCalcPedido++;['De','Para','Km','Placa'].forEach(k=>fapCalcEl(k).value='');
   fapCalcEl('Vezes').value='1';fapCalcEl('Margem').value='0';fapCalcEl('Volta').checked=true;fapCalcAviso('');fapCalcSugerirKml();fapCalcSugerirPreco();fapCalcRender();
 }
