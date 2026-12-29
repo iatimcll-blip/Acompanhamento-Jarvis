@@ -935,6 +935,9 @@ function lsLoad(){
 /* Dados em repositório privado: leitura e gravação só pelo Worker, com a sessão do painel Jarvis. */
 const WORKER_URL = 'https://atrix-trigger.acompanhamento-jarvis.workers.dev';
 function ghToken(){ try{ const j = JSON.parse(localStorage.getItem('atrix:wtoken:v1')||'null'); return j && j.t && j.exp > Date.now() ? j.t : ''; }catch(e){ return ''; } }
+/* 2026-12-29: a cópia local prevalece na mescla, então abrir a página não pode bastar para enviar.
+   Só envia o aparelho que já tinha sido configurado para isso (chave antiga presente); os outros só recebem. */
+function podeEnviar(){ return !!ghToken() && !!localStorage.getItem('atrix:gh-sync-token:v1'); }
 async function workerChamar(corpo){
   const res = await fetch(WORKER_URL, {method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer '+ghToken()}, body:JSON.stringify(corpo)});
   const b = await res.json().catch(()=>({}));
@@ -966,7 +969,7 @@ async function ghFetchState(arquivo){
   }catch(e){ console.warn('Falha ao ler', arquivo, e); return null; }
 }
 async function ghPushState(arquivo, state){
-  if(!ghToken()) return {ok:false, reason:'entre no painel Jarvis para sincronizar'};
+  if(!podeEnviar()) return {ok:false, reason:'este aparelho só recebe atualizações'};
   try{
     const atual = await workerChamar({action:'arquivo_get', arquivo});
     const content = btoa(unescape(encodeURIComponent(JSON.stringify(state))));
@@ -1084,7 +1087,7 @@ function liberarEnvioRemotoInicial(){
    no dia a dia mas o errado logo depois de um reset completo). */
 async function sincronizarEnviarRemoto(forcarSobrescrever){
   const status = document.getElementById('ghSyncStatus');
-  if(!ghToken()) return {ok:false, reason:'sem-token'};
+  if(!podeEnviar()) return {ok:false, reason:'sem-token'};
   try{
     if(status){ status.textContent='Sincronizando…'; status.style.color='var(--muted)'; }
     if(!forcarSobrescrever && !_limpezaPendente()){
@@ -1128,7 +1131,7 @@ function abrirModalSync(){
   const el = document.getElementById('ghSyncTokenInput');
   if(el) el.style.display = 'none';
   const status = document.getElementById('ghSyncStatus');
-  if(status){ status.textContent = ghToken() ? 'Conectado com o seu login do painel Jarvis.' : 'Entre no painel Jarvis neste navegador para receber e enviar atualizações.'; status.style.color='var(--muted)'; }
+  if(status){ status.textContent = podeEnviar() ? 'Conectado: este aparelho recebe e envia atualizações.' : ghToken() ? 'Conectado: este aparelho só recebe atualizações, não envia.' : 'Entre no painel Jarvis neste navegador para receber atualizações.'; status.style.color='var(--muted)'; }
   document.getElementById('modalSync').classList.add('show');
 }
 function fecharModalSync(){ document.getElementById('modalSync').classList.remove('show'); }
@@ -1147,7 +1150,7 @@ async function sincronizarAgoraManual(){
   limparEstadoFiltros();
   if(periodoAno!=null) renderAll();
   agendarLimpezaFiltrosAposAtualizacao();
-  if(status && ghToken()){
+  if(status && podeEnviar()){
     const atual = status.textContent;
     if(!/Erro/.test(atual)) status.textContent = 'Sincronizado às '+new Date().toLocaleTimeString('pt-BR').slice(0,5);
   }
@@ -1452,7 +1455,7 @@ async function sincronizarComDsrVolanteRemoto(){
     const remoto = await ghFetchState(GH_SYNC_API_DSR);
     if(!remoto || !Array.isArray(remoto.funcionarios) || !remoto.funcionarios.length) return;
     const r = _aplicarForcaSobreavisoEmDsrStore(remoto, periodoKeyAtual());
-    if(r.gravar && ghToken()){
+    if(r.gravar && podeEnviar()){
       await ghPushState(GH_SYNC_API_DSR, remoto);
     }
   }catch(e){ console.warn('Falha ao sincronizar SOBREAVISO remoto:', e); }
