@@ -118,7 +118,7 @@
     q.value=v;q.dispatchEvent(new Event('input',{bubbles:true}));
     fecha();fala('Mostrando os resultados.');
   }
-  const EXEMPLOS=['Atualizar painel B2B Open','Abrir Encerrados','Buscar chamado 66103844','Quantos chamados fora do prazo?'];
+  const EXEMPLOS=['Atualizar painel B2B Open','Abrir Encerrados','Buscar chamado 12345678','Quantos chamados fora do prazo?'];
   function executa(frase){
     if(!logado())return;
     let r;try{r=entende(frase);}catch(e){console.warn('[voz]',e);r={a:'nao-entendi'};}
