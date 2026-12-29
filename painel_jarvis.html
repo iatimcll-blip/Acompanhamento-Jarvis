@@ -12431,7 +12431,7 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
         <div class="fap-field" id="fap-emCicloW" style="display:none;min-width:230px"><label>Ciclo</label><select id="fap-fEmCiclo" autocomplete="off" onchange="fapEmailOpcoes()"></select></div>
         <div class="fap-field" id="fap-emDeW" style="display:none"><label>De</label><input type="date" id="fap-fEmDe" autocomplete="off" onchange="fapEmailOpcoes()"></div>
         <div class="fap-field" id="fap-emAteW" style="display:none"><label>Até</label><input type="date" id="fap-fEmAte" autocomplete="off" onchange="fapEmailOpcoes()"></div>
-        <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;padding-bottom:6px" title="Acrescenta ao e-mail o histórico de aportes do bloco Lançamentos: data, hora, placa, UF, valor, observação e conciliação"><input type="checkbox" id="fap-fEmAp" onchange="fapEmailOpcoes()"> Incluir histórico de aportes (Lançamentos)</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;padding-bottom:6px" title="Acrescenta ao e-mail o histórico de aportes do bloco Lançamentos: data, hora, placa, UF, valor, observação e conciliação"><input type="checkbox" id="fap-fEmAp" checked onchange="fapEmailOpcoes()"> Incluir histórico de aportes (Lançamentos)</label>
       </div>
       <div class="fap-email-preview" id="fap-emailPreview"></div>
     </div>
@@ -38615,15 +38615,30 @@ function fapConcTxt(id){
 }
 /* Histórico de aportes (bloco Lançamentos) no e-mail: mesmas colunas da tabela, no período e GO do e-mail. */
 function fapEmailAportesTexto(go,per){
-  const titulo='HISTÓRICO DE APORTES (Lançamentos)';
+  const titulo='HISTÓRICO DE APORTES POR GO (Lançamentos, conciliado com as compras aprovadas)';
   const mp=new Map(fapPlacasFiltradas().filter(p=>!go||fapGoEf(p)===go).map(p=>[p.id,p]));
   const list=FAP_APORTES.filter(a=>mp.has(a.placaId)&&(!per.de||a.data>=per.de)&&(!per.ate||a.data<=per.ate))
     .sort((x,y)=>(y.data+y.hora).localeCompare(x.data+x.hora));
   if(!list.length)return titulo+'\n\nNenhum aporte no período/filtro selecionado.';
-  const tot=list.reduce((s,a)=>s+Math.round(a.valor*100),0);
-  const linhas=list.map(a=>{const p=mp.get(a.placaId);
-    return'  • '+fapFmtDate(a.data)+' '+(a.hora||'—')+' — '+p.placa+' ('+(p.uf||'—')+') — + '+fapFmtMoney(a.valor)+' — Obs.: '+(a.obs||'—')+' — Conciliação: '+fapConcTxt(a.id);});
-  return titulo+'\n\n'+linhas.join('\n')+'\n\nTotal aportado: '+fapFmtMoney(tot/100)+'\nTotal de lançamentos: '+list.length;
+  const conc=fapConciliarAportes().ap;
+  const porGo=new Map();
+  list.forEach(a=>{
+    const p=mp.get(a.placaId),gk=fapGoEf(p)||'Sem GO vinculado';
+    let g=porGo.get(gk);if(!g){g={ap:[],tot:0,usado:0};porGo.set(gk,g);}
+    g.ap.push(a);g.tot+=Math.round(a.valor*100);
+    const c=conc.get(a.id);if(c)g.usado+=Math.round(c.usado*100);
+  });
+  const gks=[...porGo.keys()].sort((x,y)=>(x==='Sem GO vinculado')-(y==='Sem GO vinculado')||x.localeCompare(y,'pt-BR'));
+  let T=0,U=0;const blocos=[];
+  gks.forEach(gk=>{
+    const g=porGo.get(gk);T+=g.tot;U+=g.usado;
+    const sal=g.tot-g.usado;
+    const cab=FAP_EM_H+gk+' — '+g.ap.length+(g.ap.length===1?' lançamento':' lançamentos')+' · Aportado '+fapFmtMoney(g.tot/100)+' · Utilizado '+fapFmtMoney(g.usado/100)+' · Saldo '+fapFmtMoney(sal/100)+FAP_EM_H;
+    const linhas=g.ap.map(a=>{const p=mp.get(a.placaId);
+      return'  • '+fapFmtDate(a.data)+' '+(a.hora||'—')+' — '+p.placa+' ('+(p.uf||'—')+') — + '+fapFmtMoney(a.valor)+' — Obs.: '+(a.obs||'—')+' — Conciliação: '+fapConcTxt(a.id);});
+    blocos.push(cab+'\n'+linhas.join('\n'));
+  });
+  return titulo+'\n\n'+blocos.join('\n\n')+'\n\nTOTAL GERAL: aportado '+fapFmtMoney(T/100)+' · utilizado '+fapFmtMoney(U/100)+' · saldo '+fapFmtMoney((T-U)/100)+'\nTotal de lançamentos: '+list.length;
 }
 /* Todas as transações da base (qualquer tipo/status) por placa, no período e GO do e-mail. */
 function fapEmailTodasTexto(go,per){
