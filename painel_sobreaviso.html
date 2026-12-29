@@ -455,12 +455,10 @@
   <div class="modal-box">
     <div class="mh"><span>☁ Sincronização entre dispositivos</span><button onclick="fecharModalSync()">✕</button></div>
     <div class="mb">
-      <p style="font-size:12px;color:var(--muted);margin:0 0 12px">Compartilha esta escala entre qualquer navegador/dispositivo, gravando os dados no repositório do GitHub. Configure o token uma única vez por dispositivo — o mesmo token vale também no Painel DSR Volante e no Painel Jarvis, já que usam o mesmo armazenamento local.</p>
+      <p style="font-size:12px;color:var(--muted);margin:0 0 12px">Todo aparelho com login no painel Jarvis recebe a escala compartilhada. Para enviar alterações, ative o envio uma vez neste aparelho (perfis Admin e Sr).</p>
       <div style="display:flex;gap:8px;align-items:end;margin-bottom:10px;flex-wrap:wrap">
-        <div style="flex:1;min-width:200px"><label style="display:block;font-size:11px;color:var(--muted);margin-bottom:3px">Token do GitHub (Personal Access Token)</label>
-          <input type="password" id="ghSyncTokenInput" placeholder="ghp_..." style="width:100%;border:1px solid var(--line);border-radius:6px;padding:7px 8px;font-size:12.5px">
-        </div>
-        <button class="btn-primary" onclick="salvarTokenSync()">💾 Salvar</button>
+        <button class="btn-primary" id="btAtivarEnvio" onclick="ativarEnvioAparelho()">Ativar envio neste aparelho</button>
+        <button class="btn-ghost" onclick="usarEscalaCompartilhada()">⬇ Usar a escala compartilhada</button>
       </div>
       <div id="ghSyncStatus" style="font-size:12px;color:var(--muted);margin-bottom:12px"></div>
       <button class="btn-ghost" onclick="sincronizarAgoraManual()">🔄 Sincronizar agora</button>
@@ -937,7 +935,8 @@ const WORKER_URL = 'https://atrix-trigger.acompanhamento-jarvis.workers.dev';
 function ghToken(){ try{ const j = JSON.parse(localStorage.getItem('atrix:wtoken:v1')||'null'); return j && j.t && j.exp > Date.now() ? j.t : ''; }catch(e){ return ''; } }
 /* 2026-12-29: a cópia local prevalece na mescla, então abrir a página não pode bastar para enviar.
    Só envia o aparelho que já tinha sido configurado para isso (chave antiga presente); os outros só recebem. */
-function podeEnviar(){ return !!ghToken() && !!localStorage.getItem('atrix:gh-sync-token:v1'); }
+const ENVIO_KEY = LS_KEY+':envia';
+function podeEnviar(){ return !!ghToken() && !!(localStorage.getItem(ENVIO_KEY) || localStorage.getItem('atrix:gh-sync-token:v1')); }
 async function workerChamar(corpo){
   const res = await fetch(WORKER_URL, {method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer '+ghToken()}, body:JSON.stringify(corpo)});
   const b = await res.json().catch(()=>({}));
@@ -948,7 +947,6 @@ const GH_SYNC_FILE = 'data/sync-sobreaviso.json';
 const GH_SYNC_API = GH_SYNC_FILE;
 const GH_SYNC_FILE_DSR = 'data/sync-dsr-volante.json';
 const GH_SYNC_API_DSR = GH_SYNC_FILE_DSR;
-function ghSetToken(){ /* token pessoal não é mais usado */ }
 /* Marca persistente (chave própria, fora do STORE — sobrevive a um eventual reset forçado)
    que registra "acabei de zerar tudo aqui, ainda não confirmei que o arquivo
    remoto também está vazio". Enquanto ela existir, tanto o pull inicial (ao carregar a página)
@@ -1128,21 +1126,31 @@ async function sincronizarReceberRemotoInicial(){
   finally{ liberarEnvioRemotoInicial(); }
 }
 function abrirModalSync(){
-  const el = document.getElementById('ghSyncTokenInput');
-  if(el) el.style.display = 'none';
+  document.getElementById('btAtivarEnvio').style.display = podeEnviar() ? 'none' : '';
   const status = document.getElementById('ghSyncStatus');
   if(status){ status.textContent = podeEnviar() ? 'Conectado: este aparelho recebe e envia atualizações.' : ghToken() ? 'Conectado: este aparelho só recebe atualizações, não envia.' : 'Entre no painel Jarvis neste navegador para receber atualizações.'; status.style.color='var(--muted)'; }
   document.getElementById('modalSync').classList.add('show');
 }
 function fecharModalSync(){ document.getElementById('modalSync').classList.remove('show'); }
-function salvarTokenSync(){
-  const el = document.getElementById('ghSyncTokenInput');
-  ghSetToken(el ? el.value.trim() : '');
-  sincronizarAgoraManual();
+function avisoSync(texto, erro){ const s = document.getElementById('ghSyncStatus'); if(s){ s.textContent = texto; s.style.color = erro ? 'var(--red)' : 'var(--muted)'; } }
+/* Troca a cópia deste navegador pela escala compartilhada. Vem antes de ativar o envio porque,
+   na mescla, o local prevalece: uma cópia antiga sobrescreveria a escala de todos. */
+async function usarEscalaCompartilhada(ativar){
+  if(!ghToken()) return avisoSync('Entre no painel Jarvis neste navegador e tente de novo.', true);
+  if(!confirm((ativar?'Ativar o envio neste aparelho?\n\n':'')+'A cópia da escala deste navegador será trocada pela escala compartilhada.')) return;
+  avisoSync('Baixando a escala compartilhada…');
+  const remoto = await ghFetchState(GH_SYNC_API);
+  if(!remoto || !Array.isArray(remoto.funcionarios) || !remoto.funcionarios.length) return avisoSync('Não foi possível baixar a escala. Nada foi alterado.', true);
+  clearTimeout(_ghPushTimer);
+  localStorage.setItem(LS_KEY, JSON.stringify(remoto));
+  if(ativar) localStorage.setItem(ENVIO_KEY, '1');
+  location.reload();
 }
+function ativarEnvioAparelho(){ return usarEscalaCompartilhada(true); }
 async function sincronizarAgoraManual(){
   const status = document.getElementById('ghSyncStatus');
   if(status){ status.textContent='Sincronizando…'; status.style.color='var(--muted)'; }
+  if(!podeEnviar()) await sincronizarReceberRemotoInicial();
   limparEstadoFiltros();
   if(periodoAno!=null) renderAll();
   await sincronizarEnviarRemoto();
@@ -1150,6 +1158,7 @@ async function sincronizarAgoraManual(){
   limparEstadoFiltros();
   if(periodoAno!=null) renderAll();
   agendarLimpezaFiltrosAposAtualizacao();
+  if(!podeEnviar()) avisoSync(ghToken()?'Atualizações recebidas. Este aparelho não envia.':'Entre no painel Jarvis neste navegador.', !ghToken());
   if(status && podeEnviar()){
     const atual = status.textContent;
     if(!/Erro/.test(atual)) status.textContent = 'Sincronizado às '+new Date().toLocaleTimeString('pt-BR').slice(0,5);

@@ -419,12 +419,10 @@
   <div class="modal-box">
     <div class="mh"><span>☁ Sincronização entre dispositivos</span><button onclick="fecharModalSync()">✕</button></div>
     <div class="mb">
-      <p style="font-size:12px;color:var(--muted);margin:0 0 12px">Compartilha esta escala entre qualquer navegador/dispositivo, gravando os dados no repositório do GitHub. Configure o token uma única vez por dispositivo — o mesmo token vale também no Painel Sobreaviso e no Painel Jarvis, já que usam o mesmo armazenamento local.</p>
+      <p style="font-size:12px;color:var(--muted);margin:0 0 12px">Todo aparelho com login no painel Jarvis recebe a escala compartilhada. Para enviar alterações, ative o envio uma vez neste aparelho (perfis Admin e Sr).</p>
       <div style="display:flex;gap:8px;align-items:end;margin-bottom:10px;flex-wrap:wrap">
-        <div style="flex:1;min-width:200px"><label style="display:block;font-size:11px;color:var(--muted);margin-bottom:3px">Token do GitHub (Personal Access Token)</label>
-          <input type="password" id="ghSyncTokenInput" placeholder="ghp_..." style="width:100%;border:1px solid var(--line);border-radius:6px;padding:7px 8px;font-size:12.5px">
-        </div>
-        <button class="btn-primary" onclick="salvarTokenSync()">💾 Salvar</button>
+        <button class="btn-primary" id="btAtivarEnvio" onclick="ativarEnvioAparelho()">Ativar envio neste aparelho</button>
+        <button class="btn-ghost" onclick="usarEscalaCompartilhada()">⬇ Usar a escala compartilhada</button>
       </div>
       <div id="ghSyncStatus" style="font-size:12px;color:var(--muted);margin-bottom:12px"></div>
       <button class="btn-ghost" onclick="sincronizarAgoraManual()">🔄 Sincronizar agora</button>
@@ -747,7 +745,8 @@ const WORKER_URL = 'https://atrix-trigger.acompanhamento-jarvis.workers.dev';
 function ghToken(){ try{ const j = JSON.parse(localStorage.getItem('atrix:wtoken:v1')||'null'); return j && j.t && j.exp > Date.now() ? j.t : ''; }catch(e){ return ''; } }
 /* 2026-12-29: a cópia local prevalece na mescla, então abrir a página não pode bastar para enviar.
    Só envia o aparelho que já tinha sido configurado para isso (chave antiga presente); os outros só recebem. */
-function podeEnviar(){ return !!ghToken() && !!localStorage.getItem('atrix:gh-sync-token:v1'); }
+const ENVIO_KEY = LS_KEY+':envia';
+function podeEnviar(){ return !!ghToken() && !!(localStorage.getItem(ENVIO_KEY) || localStorage.getItem('atrix:gh-sync-token:v1')); }
 async function workerChamar(corpo){
   const res = await fetch(WORKER_URL, {method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer '+ghToken()}, body:JSON.stringify(corpo)});
   const b = await res.json().catch(()=>({}));
@@ -756,7 +755,6 @@ async function workerChamar(corpo){
 }
 const GH_SYNC_FILE = 'data/sync-dsr-volante.json';
 const GH_SYNC_API = GH_SYNC_FILE;
-function ghSetToken(){ /* token pessoal não é mais usado */ }
 async function ghFetchState(arquivo){
   if(!ghToken()) return null;
   try{
@@ -875,21 +873,31 @@ async function sincronizarReceberRemotoInicial(){
   finally{ liberarEnvioRemotoInicial(); }
 }
 function abrirModalSync(){
-  const el = document.getElementById('ghSyncTokenInput');
-  if(el) el.style.display = 'none';
+  document.getElementById('btAtivarEnvio').style.display = podeEnviar() ? 'none' : '';
   const status = document.getElementById('ghSyncStatus');
   if(status){ status.textContent = podeEnviar() ? 'Conectado: este aparelho recebe e envia atualizações.' : ghToken() ? 'Conectado: este aparelho só recebe atualizações, não envia.' : 'Entre no painel Jarvis neste navegador para receber atualizações.'; status.style.color='var(--muted)'; }
   document.getElementById('modalSync').classList.add('show');
 }
 function fecharModalSync(){ document.getElementById('modalSync').classList.remove('show'); }
-function salvarTokenSync(){
-  const el = document.getElementById('ghSyncTokenInput');
-  ghSetToken(el ? el.value.trim() : '');
-  sincronizarAgoraManual();
+function avisoSync(texto, erro){ const s = document.getElementById('ghSyncStatus'); if(s){ s.textContent = texto; s.style.color = erro ? 'var(--red)' : 'var(--muted)'; } }
+/* Troca a cópia deste navegador pela escala compartilhada. Vem antes de ativar o envio porque,
+   na mescla, o local prevalece: uma cópia antiga sobrescreveria a escala de todos. */
+async function usarEscalaCompartilhada(ativar){
+  if(!ghToken()) return avisoSync('Entre no painel Jarvis neste navegador e tente de novo.', true);
+  if(!confirm((ativar?'Ativar o envio neste aparelho?\n\n':'')+'A cópia da escala deste navegador será trocada pela escala compartilhada.')) return;
+  avisoSync('Baixando a escala compartilhada…');
+  const remoto = await ghFetchState(GH_SYNC_API);
+  if(!remoto || !Array.isArray(remoto.funcionarios) || !remoto.funcionarios.length) return avisoSync('Não foi possível baixar a escala. Nada foi alterado.', true);
+  clearTimeout(_ghPushTimer);
+  localStorage.setItem(LS_KEY, JSON.stringify(remoto));
+  if(ativar) localStorage.setItem(ENVIO_KEY, '1');
+  location.reload();
 }
+function ativarEnvioAparelho(){ return usarEscalaCompartilhada(true); }
 async function sincronizarAgoraManual(){
   const status = document.getElementById('ghSyncStatus');
   if(status){ status.textContent='Sincronizando…'; status.style.color='var(--muted)'; }
+  if(!podeEnviar()){ await sincronizarReceberRemotoInicial(); return avisoSync(ghToken()?'Atualizações recebidas. Este aparelho não envia.':'Entre no painel Jarvis neste navegador.', !ghToken()); }
   await sincronizarEnviarRemoto();
   if(status && podeEnviar()){
     const atual = status.textContent;
@@ -2025,7 +2033,8 @@ function removerFeriadoMunicipal(cidade, idx){
 }
 
 /* ================= EXPORT XLSX ================= */
-const MODELO_XLSX_DSR = 'assets/templates/Escala%202026%20GG%20NO.xlsx';
+/* o modelo tem nomes e afastamentos: fica no repositório privado e vem pelo Worker, com sessão */
+const MODELO_XLSX_DSR = 'assets/templates/Escala 2026 GG NO.xlsx';
 const FUNCOES_MODELO_DSR = {
   'CLEMILTON MENDES DA SILVA':'TECNICO DE FIBRA OPTICA',
   'MOISES AMORIM VIANA':'TECNICO DE MANUTENÇÃO DE REDE',
@@ -2092,10 +2101,11 @@ async function exportarXlsx(){
   const EXPORTA = {TRABALHO:'ATIVO', DSR:'FOLGA', FOLGA:'FOLGA', FOLGA_BH:'BH', SOBREAVISO:'SOBREAVISO', FERIADO:'FERIADO', FERIAS:'FÉRIAS',
     MEIO_PERIODO:'MEIO PERIODO', ATESTADO:'ATESTADO', AFASTADO:'AFASTADO', INSS:'INSS', TREINAMENTO:'TREINAMENTO', FALTA:'FALTA'};
   try{
-    const resposta = await fetch(MODELO_XLSX_DSR);
-    if(!resposta.ok) throw new Error(`Modelo não encontrado (${resposta.status})`);
+    if(!ghToken()) throw new Error('Entre no painel Jarvis para exportar.');
+    const modelo = await workerChamar({action:'arquivo_get', arquivo:MODELO_XLSX_DSR});
+    if(!modelo.content) throw new Error('Modelo não encontrado');
     if(typeof JSZip==='undefined') throw new Error('Biblioteca de exportação indisponível.');
-    const pacote = await JSZip.loadAsync(await resposta.arrayBuffer());
+    const pacote = await JSZip.loadAsync(modelo.content.replace(/\n/g,''), {base64:true});
     const parser = new DOMParser();
     const serializer = new XMLSerializer();
     const workbookXml = parser.parseFromString(await pacote.file('xl/workbook.xml').async('string'),'application/xml');
