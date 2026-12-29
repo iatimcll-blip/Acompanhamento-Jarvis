@@ -742,36 +742,31 @@ function lsLoad(){
    pros outros dois nesse dispositivo, já que compartilham o mesmo localStorage).
    Sem token configurado, a leitura (pull) ainda funciona — o repositório é público;
    só o envio (push) exige token com permissão de escrita. */
-const GH_SYNC_OWNER = 'iatimcll-blip';
-const GH_SYNC_REPO = 'Acompanhamento-Jarvis';
-const GH_SYNC_FILE = 'data/sync-dsr-volante.json';
-const GH_SYNC_API = 'https://api.github.com/repos/'+GH_SYNC_OWNER+'/'+GH_SYNC_REPO+'/contents/'+GH_SYNC_FILE;
-const GH_TOKEN_KEY = 'atrix:gh-sync-token:v1';
-function ghToken(){ return localStorage.getItem(GH_TOKEN_KEY)||''; }
-function ghSetToken(tok){ if(tok) localStorage.setItem(GH_TOKEN_KEY, tok); else localStorage.removeItem(GH_TOKEN_KEY); }
-async function ghFetchState(api){
-  const token = ghToken();
-  const headers = {Accept:'application/vnd.github.v3+json', ...(token?{Authorization:'token '+token}:{})};
-  const res = await fetch(api+'?t='+Date.now(), {headers, cache:'no-store'});
-  if(!res.ok) return null;
-  const j = await res.json();
-  if(!j.content) return null;
-  try{ return JSON.parse(decodeURIComponent(escape(atob(j.content.replace(/\n/g,''))))); }
-  catch(e){ return null; }
+/* Dados em repositório privado: leitura e gravação só pelo Worker, com a sessão do painel Jarvis. */
+const WORKER_URL = 'https://atrix-trigger.acompanhamento-jarvis.workers.dev';
+function ghToken(){ try{ const j = JSON.parse(localStorage.getItem('atrix:wtoken:v1')||'null'); return j && j.t && j.exp > Date.now() ? j.t : ''; }catch(e){ return ''; } }
+async function workerChamar(corpo){
+  const res = await fetch(WORKER_URL, {method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer '+ghToken()}, body:JSON.stringify(corpo)});
+  const b = await res.json().catch(()=>({}));
+  if(!res.ok || !b.ok) throw new Error(b.error||('HTTP '+res.status));
+  return b;
 }
-async function ghPushState(api, state){
-  const token = ghToken();
-  if(!token) return {ok:false, reason:'sem-token'};
-  let sha='';
+const GH_SYNC_FILE = 'data/sync-dsr-volante.json';
+const GH_SYNC_API = GH_SYNC_FILE;
+function ghSetToken(){ /* token pessoal não é mais usado */ }
+async function ghFetchState(arquivo){
+  if(!ghToken()) return null;
   try{
-    const info = await fetch(api, {headers:{Authorization:'token '+token, Accept:'application/vnd.github.v3+json'}, cache:'no-store'});
-    if(info.ok){ const j = await info.json(); sha = j.sha||''; }
-  }catch(e){}
-  const content = btoa(unescape(encodeURIComponent(JSON.stringify(state))));
-  const body = JSON.stringify({message:'sync: dsr-volante '+new Date().toISOString().slice(0,16).replace('T',' '), content, ...(sha?{sha}:{})});
+    const b = await workerChamar({action:'arquivo_get', arquivo});
+    return b.content ? JSON.parse(decodeURIComponent(escape(atob(b.content.replace(/\n/g,''))))) : null;
+  }catch(e){ console.warn('Falha ao ler', arquivo, e); return null; }
+}
+async function ghPushState(arquivo, state){
+  if(!ghToken()) return {ok:false, reason:'entre no painel Jarvis para sincronizar'};
   try{
-    const res = await fetch(api, {method:'PUT', headers:{Authorization:'token '+token, Accept:'application/vnd.github.v3+json', 'Content-Type':'application/json'}, body});
-    if(!res.ok){ const err = await res.json().catch(()=>({})); return {ok:false, reason:err.message||('HTTP '+res.status)}; }
+    const atual = await workerChamar({action:'arquivo_get', arquivo});
+    const content = btoa(unescape(encodeURIComponent(JSON.stringify(state))));
+    await workerChamar({action:'arquivo_put', arquivo, sha:atual.sha||'', content});
     return {ok:true};
   }catch(e){ return {ok:false, reason:e.message}; }
 }
@@ -878,9 +873,9 @@ async function sincronizarReceberRemotoInicial(){
 }
 function abrirModalSync(){
   const el = document.getElementById('ghSyncTokenInput');
-  if(el) el.value = ghToken();
+  if(el) el.style.display = 'none';
   const status = document.getElementById('ghSyncStatus');
-  if(status){ status.textContent = ghToken() ? 'Sincronização configurada neste dispositivo.' : 'Sem token configurado — este dispositivo só recebe atualizações (leitura), não envia.'; status.style.color='var(--muted)'; }
+  if(status){ status.textContent = ghToken() ? 'Conectado com o seu login do painel Jarvis.' : 'Entre no painel Jarvis neste navegador para receber e enviar atualizações.'; status.style.color='var(--muted)'; }
   document.getElementById('modalSync').classList.add('show');
 }
 function fecharModalSync(){ document.getElementById('modalSync').classList.remove('show'); }
