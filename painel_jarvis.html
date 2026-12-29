@@ -8,7 +8,7 @@
 <title>Jarvis MCLL — Painel de Operações</title>
 <script>/* APP_BUILD_ID: marcador de versão publicada, lido via Range request (poucos bytes)
   por _checkAppBuildFreshness() — não mexer de lugar nem de nome sem atualizar essa função. */
-window.APP_BUILD_ID='2026-12-29T17:00:00-03:00';</script>
+window.APP_BUILD_ID='2026-12-29T18:00:00-03:00';</script>
 <link rel="stylesheet" href="assets/vendor/tabler-icons/tabler-icons.min.css">
 <script src="assets/vendor/jszip/jszip.min.js"></script>
 <script src="assets/vendor/xlsx/xlsx.full.min.js"></script>
@@ -2122,6 +2122,21 @@ body:not(.is-admin):not(.sr-edit) #rde-meta-cfg{display:none}
 .fap-mini-btn.fap-add{background:var(--green-dk)}
 .fap-aporte-saldo-mini{display:none;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:9px;font-size:12.5px;color:var(--tx3);margin:-2px 0 12px;background:var(--surface2);border:.5px solid var(--bd)}
 .fap-aporte-saldo-mini b{font-size:14.5px}
+.fap-calc-campos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 14px;align-items:start}
+.fap-calc-campos .fap-form-row small{font-size:12px;color:var(--tx3);line-height:1.35}
+.fap-calc-campos .fap-form-row input,.fap-calc-campos .fap-form-row select,.fap-calc-rota input{width:100%;min-width:0;box-sizing:border-box}
+.fap-calc-rota{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:0 14px;align-items:end}
+.fap-calc-rota .fap-submit-btn{width:auto;margin:0 0 11px;padding:10px 16px;white-space:nowrap}
+.fap-form-row label.fap-calc-check{display:flex;align-items:center;gap:7px;font-weight:500;color:var(--tx2);cursor:pointer;margin-top:2px}
+.fap-calc-campos .fap-form-row .fap-calc-check input{width:auto}
+.fap-calc-res{display:flex;flex-wrap:wrap;align-items:center;gap:10px 28px;padding:12px 14px;border-radius:9px;background:var(--surface2);margin-top:4px}
+.fap-calc-res div{display:flex;flex-direction:column;font-size:12.5px;color:var(--tx3)}
+.fap-calc-res b{font-size:17px;color:var(--tx)}
+.fap-calc-res .fap-calc-valor b{font-size:24px;color:var(--green-dk)}
+.fap-calc-res .fap-submit-btn{width:auto;margin:0 0 0 auto;padding:10px 18px}
+.fap-calc-res .fap-submit-btn:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:900px){.fap-calc-campos{grid-template-columns:1fr 1fr}}
+@media(max-width:600px){.fap-calc-campos,.fap-calc-rota{grid-template-columns:1fr}.fap-calc-rota .fap-submit-btn,.fap-calc-res .fap-submit-btn{width:100%;margin-left:0}}
 .fap-cartao-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
 .fap-cartao-campo label{display:block;font-size:13px;font-weight:700;color:var(--tx2);margin-bottom:6px}
 .fap-cartao-row{display:flex;gap:8px;align-items:center}
@@ -12343,6 +12358,33 @@ function doGet(e){try{var cb=e&&e.parameter&&e.parameter.callback;var ss=Spreads
       </div>
       <div class="fap-cartao-comp" id="fap-cartaoComp" style="display:none"></div>
     </div>
+    <!-- Calculadora distância x consumo (pedido 2026-12-29): só preenche o Novo aporte, não registra -->
+    <div class="fap-panel" id="fap-calc">
+      <div class="fap-hist-head" style="margin-bottom:4px"><h3 style="margin:0">Calculadora de aporte: distância x consumo</h3><button type="button" class="fap-export-btn" onclick="fapCalcLimpar()">Limpar</button></div>
+      <p class="fap-desc">Distância ÷ consumo do veículo × preço do litro. Digite os km ou busque a distância pelas cidades.</p>
+      <div class="fap-calc-rota">
+        <div class="fap-form-row"><label for="fap-kDe">Origem (opcional)</label><input type="text" id="fap-kDe" placeholder="ex: Teresina/PI" autocomplete="off" oninput="fapCalcCidadeMudou()"></div>
+        <div class="fap-form-row"><label for="fap-kPara">Destino (opcional)</label><input type="text" id="fap-kPara" placeholder="ex: Picos/PI" autocomplete="off" oninput="fapCalcCidadeMudou()"></div>
+        <button type="button" class="fap-submit-btn fap-secondary" id="fap-kBuscar" onclick="fapCalcBuscarRota()">Buscar distância</button>
+      </div>
+      <div class="fap-desc" id="fap-kRota" role="status" style="margin:-4px 0 10px;font-size:12.5px;display:none"></div>
+      <div class="fap-calc-campos">
+        <div class="fap-form-row"><label for="fap-kPlaca">Placa</label><select id="fap-kPlaca" autocomplete="off" onchange="fapCalcPlacaMudou()"></select><small id="fap-kVeic"></small></div>
+        <div class="fap-form-row"><label for="fap-kKm">Distância de ida (km)</label><input type="text" inputmode="decimal" id="fap-kKm" placeholder="0" autocomplete="off" oninput="fapCalcKmDigitado()"><label class="fap-calc-check"><input type="checkbox" id="fap-kVolta" checked onchange="fapCalcRender()"> Ida e volta</label></div>
+        <div class="fap-form-row"><label for="fap-kVezes">Quantas viagens</label><input type="number" min="1" step="1" id="fap-kVezes" value="1" autocomplete="off" oninput="fapCalcRender()"></div>
+        <div class="fap-form-row"><label for="fap-kKml">Consumo (km/L)</label><input type="text" inputmode="decimal" id="fap-kKml" placeholder="ex: 12,5" autocomplete="off" oninput="fapCalcKmlDigitado()"><small id="fap-kKmlFonte"></small></div>
+        <div class="fap-form-row"><label for="fap-kPreco">Preço do litro (R$)</label><input type="text" inputmode="decimal" id="fap-kPreco" placeholder="0,00" autocomplete="off" oninput="fapCalcPrecoDigitado()"><small id="fap-kPrecoFonte"></small></div>
+        <div class="fap-form-row"><label for="fap-kMargem">Folga (%)</label><input type="text" inputmode="decimal" id="fap-kMargem" value="0" autocomplete="off" oninput="fapCalcRender()"><small>Para desvios e trânsito</small></div>
+      </div>
+      <div class="fap-calc-res">
+        <div>Distância total<b id="fap-kTotKm">—</b></div>
+        <div>Litros<b id="fap-kLitros">—</b></div>
+        <div class="fap-calc-valor">Valor do aporte<b id="fap-kValor">—</b></div>
+        <button type="button" class="fap-submit-btn" id="fap-kUsar" onclick="fapCalcUsar()" disabled>Usar no novo aporte</button>
+      </div>
+      <div class="fap-desc" id="fap-kNota" role="status" style="margin:8px 0 0;font-size:12.5px"></div>
+    </div>
+
     <div class="fap-grid-2 fap-grid-eq">
       <div class="fap-panel">
         <div class="fap-novo-head" style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
@@ -38757,6 +38799,134 @@ function fapCopyEmailText(){
   }
 }
 
+/* ── Calculadora distância x consumo (pedido 2026-12-29) ──
+   Consumo: 1º o que a pessoa digitou para a placa; 2º média real da placa nas compras do Consumo Colaborador;
+   3º média real do modelo nas mesmas compras; 4º referência do modelo (FUEL_MODEL_KML). Sem nada disso fica em
+   branco. Preço e consumo digitados são lembrados só neste aparelho. */
+const FAP_CALC_KML_KEY='jarvis:fap:calc:kml';
+let fapCalcRota=null,fapCalcPedido=0,_fapCalcCc={ref:undefined,rows:[]};
+const fapCalcEl=id=>document.getElementById('fap-k'+id);
+function fapCalcFmt(v,d){return(Number(v)||0).toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d});}
+/* preço, consumo e folga: aqui o ponto é sempre decimal (5.799 = R$ 5,799) */
+function fapCalcDec(v){v=String(v||'').trim().replace(/[^\d.,]/g,'');if(v.includes(','))v=v.replace(/\./g,'').replace(',','.');return parseFloat(v);}
+function fapCalcKmlSalvos(){try{return JSON.parse(localStorage.getItem(FAP_CALC_KML_KEY)||'{}')||{};}catch(_){return{};}}
+function fapCalcCompras(){
+  let d=null;try{d=ccDados;}catch(_){}
+  if(_fapCalcCc.ref!==d){let rows=[];try{rows=d?ccLinhas():[];}catch(_){}_fapCalcCc={ref:d,rows};}
+  return _fapCalcCc.rows;
+}
+function fapCalcMedia(rows){
+  const ok=rows.filter(r=>r[11]===1&&r[9]>0&&r[10]/r[9]>=4&&r[10]/r[9]<=25); // mesma faixa de conferência do Consumo Colaborador
+  if(ok.length<3)return null;
+  return{kml:ok.reduce((s,r)=>s+r[10],0)/ok.reduce((s,r)=>s+r[9],0),n:ok.length};
+}
+function fapCalcModelo(txt){const k=nk(txt);return['KWID','SAVEIRO','ARGO','GOL','MOBI','STRADA','S10','TRACKER','HB20','ONIX','RANGER'].find(m=>k.includes(m))||'';}
+function fapCalcVeiculo(placa){
+  const c=(FAP_CONSUMO_CONDUTOR||[]).filter(r=>r.placa===placa&&r.veiculo).sort((a,b)=>String(b.semanaStart||'').localeCompare(String(a.semanaStart||'')))[0];
+  if(c)return String(c.veiculo).toUpperCase();
+  const r=fapCalcCompras().find(r=>_fapPlacaNorm(r[2])===placa&&r[3]);
+  return String(r?r[3]:fuelVehicleByPlate(placa).modelo||'').toUpperCase();
+}
+function fapCalcConsumo(placa){
+  if(!placa)return null;
+  const m=fapCalcKmlSalvos()[placa];if(m>0)return{kml:m,fonte:'Informado por você. Apague para voltar à média'};
+  const rows=fapCalcCompras(),p=fapCalcMedia(rows.filter(r=>_fapPlacaNorm(r[2])===placa));
+  if(p)return{kml:p.kml,fonte:'Média real da placa ('+p.n+' compras)'};
+  const mod=fapCalcModelo(fapCalcVeiculo(placa));if(!mod)return null;
+  const g=fapCalcMedia(rows.filter(r=>fapCalcModelo(r[3])===mod));
+  if(g)return{kml:g.kml,fonte:'Média real dos '+mod+' da frota ('+g.n+' compras)'};
+  return FUEL_MODEL_KML[mod]?{kml:FUEL_MODEL_KML[mod],fonte:'Referência do modelo '+mod+'. Ajuste se souber o real'}:null;
+}
+function fapCalcPlacaAtual(){const p=fapPlacaById(fapCalcEl('Placa').value);return p?_fapPlacaNorm(p.placa):'';}
+function fapCalcSugerirKml(){
+  const pl=fapCalcPlacaAtual(),c=fapCalcConsumo(pl);
+  fapCalcEl('Kml').value=c?fapCalcFmt(c.kml,1):'';
+  fapCalcEl('KmlFonte').textContent=c?c.fonte:pl?'Sem média para este veículo. Digite o consumo':'';
+  fapCalcEl('Veic').textContent=pl?fapCalcVeiculo(pl)||'Modelo não informado':'';
+}
+function fapCalcSugerirPreco(){
+  let v=0,f='';
+  try{v=Number(localStorage.getItem(FUEL_ROUTE_RATE_KEY))||0;}catch(_){}
+  if(v)f='Último preço usado neste aparelho';
+  else{
+    const r=fapCalcCompras().filter(r=>r[9]>0&&r[8]/r[9]>=3&&r[8]/r[9]<=12),ult=r.reduce((m,x)=>x[1]>m?x[1]:m,'');
+    if(ult){const de=fapIsoAddDays(ult,-30),u=r.filter(x=>x[1]>=de);v=u.reduce((s,x)=>s+x[8],0)/u.reduce((s,x)=>s+x[9],0);f='Média das compras até '+fapFmtDate(ult);}
+  }
+  fapCalcEl('Preco').value=v?fapCalcFmt(v,2):'';fapCalcEl('PrecoFonte').textContent=f;
+}
+/* chamada a cada redesenho: atualiza as placas sem apagar o que está sendo digitado */
+function fapCalcSync(){
+  const s=fapCalcEl('Placa');if(!s)return;
+  const cur=s.value,ref=_fapCalcCc.ref;fapCalcCompras();
+  s.innerHTML='<option value="">Selecione a placa</option>'+FAP_PLACAS.map(p=>`<option value="${eh(p.id)}">${eh(p.placa)} (${eh(p.uf)})</option>`).join('');
+  s.value=cur;if(s.selectedIndex<0)s.value='';
+  if(ref!==_fapCalcCc.ref||s.value!==cur){fapCalcSugerirKml();fapCalcSugerirPreco();}
+  fapCalcRender();
+}
+function fapCalcPlacaMudou(){fapCalcSugerirKml();fapCalcRender();}
+function fapCalcKmDigitado(){fapCalcRota=null;fapCalcPedido++;fapCalcAviso('');fapCalcRender();}
+function fapCalcCidadeMudou(){fapCalcPedido++;if(fapCalcRota){fapCalcRota=null;fapCalcEl('Km').value='';fapCalcAviso('Cidade alterada. Busque a distância de novo.');fapCalcRender();}}
+function fapCalcKmlDigitado(){
+  const pl=fapCalcPlacaAtual(),v=fapCalcDec(fapCalcEl('Kml').value);
+  if(pl){const m=fapCalcKmlSalvos();if(v>0)m[pl]=v;else delete m[pl];try{localStorage.setItem(FAP_CALC_KML_KEY,JSON.stringify(m));}catch(_){}}
+  const c=v>0?null:fapCalcConsumo(pl);
+  fapCalcEl('KmlFonte').textContent=v>0?'Informado por você'+(pl?'. Apague para voltar à média':''):c?'Média: '+fapCalcFmt(c.kml,1)+' km/L. '+c.fonte:'Digite o consumo';
+  fapCalcRender();
+}
+function fapCalcPrecoDigitado(){
+  const v=fapCalcDec(fapCalcEl('Preco').value);
+  try{if(v>0)localStorage.setItem(FUEL_ROUTE_RATE_KEY,String(v));else localStorage.removeItem(FUEL_ROUTE_RATE_KEY);}catch(_){}
+  fapCalcEl('PrecoFonte').textContent='';fapCalcRender();
+}
+function fapCalcAviso(t){const e=fapCalcEl('Rota');e.textContent=t;e.style.display=t?'block':'none';}
+async function fapCalcBuscarRota(){
+  const de=fapCalcEl('De').value.trim(),para=fapCalcEl('Para').value.trim(),b=fapCalcEl('Buscar');
+  if(!de||!para){fapCalcAviso('Informe a origem e o destino, por exemplo Teresina/PI e Picos/PI.');return;}
+  const n=++fapCalcPedido;let tm;b.disabled=true;b.textContent='Buscando...';
+  const limite=new Promise((_,x)=>{tm=setTimeout(()=>x(new Error('A busca demorou demais. Digite a distância em km.')),20000);});
+  try{
+    const r=await Promise.race([limite,(async()=>{
+      const [a,z]=await Promise.all([fuelRouteGeocode(de),fuelRouteGeocode(para)]);
+      let km,estr=true;try{km=await fuelRouteDrivingKm(a,z);}catch(_){km=fuelRouteHaversineKm(a,z)*1.25;estr=false;}
+      return{de:a.label,para:z.label,km,estr};
+    })()]);
+    if(n!==fapCalcPedido)return;
+    if(!(r.km>=0.5)){fapCalcAviso('Origem e destino parecem ser a mesma cidade. Digite a distância em km.');return;}
+    fapCalcRota=r;fapCalcEl('Km').value=fapCalcFmt(r.km,1);
+    fapCalcAviso(r.de+' → '+r.para+': '+fapCalcFmt(r.km,1)+' km de ida, '+(r.estr?'por estrada.':'estimados em linha reta + 25% (rota por estrada indisponível).')+' Confira se são as cidades certas.');
+    fapCalcRender();
+  }catch(e){if(n===fapCalcPedido)fapCalcAviso(e instanceof TypeError?'Não foi possível consultar o mapa. Digite a distância em km.':e.message);}
+  finally{clearTimeout(tm);b.disabled=false;b.textContent='Buscar distância';}
+}
+function fapCalcConta(){
+  const km=fapParseValor(fapCalcEl('Km').value),kml=fapCalcDec(fapCalcEl('Kml').value),preco=fapCalcDec(fapCalcEl('Preco').value);
+  const vezes=Math.max(1,Math.floor(Number(fapCalcEl('Vezes').value)||1)),folga=fapCalcDec(fapCalcEl('Margem').value)||0,volta=fapCalcEl('Volta').checked;
+  const tot=km>0?km*(volta?2:1)*vezes:0,litros=tot&&kml>0?tot*(1+folga/100)/kml:0;
+  return{km,kml,preco,vezes,folga,volta,tot,litros,valor:litros&&preco>0?Math.round(litros*preco*100)/100:0};
+}
+function fapCalcRender(){
+  const c=fapCalcConta(),falta=[];
+  fapCalcEl('TotKm').textContent=c.tot?fapCalcFmt(c.tot,1)+' km':'—';
+  fapCalcEl('Litros').textContent=c.litros?fapCalcFmt(c.litros,1)+' L':'—';
+  fapCalcEl('Valor').textContent=c.valor?fapFmtMoney(c.valor):'—';
+  if(!fapCalcEl('Placa').value)falta.push('a placa');if(!c.tot)falta.push('a distância');if(!(c.kml>0))falta.push('o consumo');if(!(c.preco>0))falta.push('o preço do litro');
+  fapCalcEl('Usar').disabled=falta.length>0;
+  let av='';if(c.kml>0&&(c.kml<4||c.kml>25))av='Confira o consumo: '+fapCalcFmt(c.kml,1)+' km/L está fora do comum. ';
+  if(c.preco>0&&(c.preco<3||c.preco>12))av+='Confira o preço do litro. ';if(c.folga>50)av+='Confira a folga: '+fapCalcFmt(c.folga,0)+'%. ';
+  fapCalcEl('Nota').textContent=av+(falta.length?'Falta informar '+falta.join(', ').replace(/, ([^,]*)$/,' e $1')+'.':'O botão só preenche o Novo aporte. Você confere e registra.');
+}
+function fapCalcUsar(){
+  const c=fapCalcConta(),id=fapCalcEl('Placa').value;if(!c.valor||!id)return;
+  const g=x=>document.getElementById(x);
+  g('fap-lPlaca').value=id;fapRenderLancCondutor();
+  g('fap-lValor').value=fapCalcFmt(c.valor,2);
+  g('fap-lObs').value=(fapCalcRota?fapCalcRota.de+' > '+fapCalcRota.para+' | ':'')+fapCalcFmt(c.tot,1)+' km'+(c.volta?' (ida e volta)':'')+(c.vezes>1?' em '+c.vezes+' viagens':'')+' | '+fapCalcFmt(c.kml,1)+' km/L | R$ '+fapCalcFmt(c.preco,2)+'/L'+(c.folga?' | folga '+fapCalcFmt(c.folga,0)+'%':'');
+  g('fap-formLanc').scrollIntoView({behavior:'smooth',block:'center'});g('fap-lValor').focus({preventScroll:true});
+}
+function fapCalcLimpar(){
+  fapCalcRota=null;fapCalcPedido++;['De','Para','Km','Placa'].forEach(k=>fapCalcEl(k).value='');
+  fapCalcEl('Vezes').value='1';fapCalcEl('Margem').value='0';fapCalcEl('Volta').checked=true;fapCalcAviso('');fapCalcSugerirKml();fapCalcSugerirPreco();fapCalcRender();
+}
 function fapPrefillForms(){
   const ld=document.getElementById('fap-lData'),lh=document.getElementById('fap-lHora');
   if(ld&&!ld.value)ld.value=fapTodayIso();
@@ -38904,6 +39074,7 @@ function fapRenderAll(){
   if(fapViewAtiva==='geral')fapRenderCharts();
   fapRenderSaldoMesCard();
   fapRenderAporteSaldoMini();
+  fapCalcSync();
   fapRenderCartaoPanel();
   fapRenderGoWeekTable();
   fapRenderConsumoCondutor();
