@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<script>window.APP_BUILD_ID='2026-12-30T16:30:00-03:00';/* fica no comeco: as abas abertas leem so os primeiros 600 bytes */</script>
+<script>window.APP_BUILD_ID='2026-12-30T17:30:00-03:00';/* fica no comeco: as abas abertas leem so os primeiros 600 bytes */</script>
 <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
@@ -25770,7 +25770,7 @@ async function ofsAbAtualizar(peloServidor){
   if(!canOfsAtualizar())return;
   if(_ofsAbTimer||_ofsExt){_ghToast('A atualização pelo OFS já está rodando, acompanhe no botão.','var(--blue)',4000);return;}
   if(peloServidor!==true&&canEdit('abertosOfs')){
-    if(await _ofsExtPronta()){_ofsAutoLigar();_ofsExtIniciar();}else _ofsExtInstrucoes();
+    if(await _ofsExtPronta())_ofsExtIniciar();else _ofsExtInstrucoes();
     return;
   }
   _ofsAbBotao('OFS · iniciando…',true);
@@ -25829,18 +25829,18 @@ async function _ofsExtPronta(){
   return!!(_atxExt&&_atxExt.ofs);
 }
 function _ofsExtHoje(){const p=new Date().toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'}).split('-');return p[2]+'/'+p[1]+'/'+p[0].slice(2);}
-function _ofsExtPasso(n,txt){if(_ofsExt)_ofsExt.vivo=Date.now();_ofsAbBotao('OFS · '+n+'/'+OFS_EXT_PASSOS,true,txt);}
+function _ofsExtPasso(n,txt){if(_ofsExt){_ofsExt.vivo=Date.now();_ofsAutoMarcar(true);}_ofsAbBotao('OFS · '+n+'/'+OFS_EXT_PASSOS,true,txt);}
 function _ofsExtIniciar(auto){
-  _ofsExt={inicio:new Date().toISOString(),vivo:Date.now()};
+  _ofsExt={inicio:new Date().toISOString(),vivo:Date.now()};_ofsAutoParou=false;
   /* a extensão avisa a cada etapa; sem notícia por 12 min a rodada é dada como parada */
   _ofsExt.vigia=setInterval(()=>{if(_ofsExt&&Date.now()-_ofsExt.vivo>12*60000)_ofsExtFalhou('A extensão parou de responder.');},15000);
   _ofsExtPasso(1,'Abrindo o OFS');
   window.postMessage({jarvisAtrixPedido:true,tipo:'ofs'},location.origin);
   _ghToast((auto===true?'Atualização automática das 08:00 às 17:00: atualizando':'Atualizando')+' pelo OFS numa aba de fundo (cerca de 1 minuto e meio). Não feche o Chrome nem esta página.','var(--blue)',7000);
 }
-function _ofsExtEncerrar(){if(_ofsExt)clearInterval(_ofsExt.vigia);_ofsExt=null;_ofsAbBotao('OFS',false);}
+function _ofsExtEncerrar(){if(_ofsExt){clearInterval(_ofsExt.vigia);_ofsAutoMarcar(false);}_ofsExt=null;_ofsAbBotao('OFS',false);}
 function _ofsExtFalhou(msg){
-  _ofsExtEncerrar();_ofsAutoDesfazer();
+  _ofsExtEncerrar();_ofsAutoNaoConcluiu();
   _ofsExtUlt={at:new Date().toISOString(),msg};
   _ofsAbBotao('OFS !',false,msg+' A base do Abertos OFS não foi alterada. Clique para tentar de novo.','erro');
   _ghToast('Atualização pelo OFS: '+msg+' A base do Abertos OFS não foi alterada.','#ea580c',12000);
@@ -25871,7 +25871,7 @@ async function _ofsExtAplicar(arqs){
     _ofsExtPasso(6,'Sincronizando a base para todos os aparelhos');
     let ok=false;try{ok=await saveGhState(false)===true;}catch(_){}
     if(!ok)saveState();/* tenta de novo sozinho */
-    _ofsExtEncerrar();_ofsExtUlt=null;_ofsAutoAntes=null;
+    _ofsExtEncerrar();_ofsExtUlt=null;if(ok)_ofsAutoConcluiu();else _ofsAutoNaoConcluiu();
     const resumo=base.atividades+' atividades de '+_ofsExtHoje()+' (R3: '+base.arquivos[0].linhas+' linhas, GIGA+ NACIONAL: '+base.arquivos[1].linhas+')';
     if(ok)_ghToast('Abertos OFS atualizado pelo OFS e sincronizado para todos os aparelhos: '+resumo+'.','var(--green-dk)',9000);
     else _ghToast('Abertos OFS atualizado neste aparelho: '+resumo+'. A sincronização com os outros aparelhos ainda não foi confirmada; uma nova tentativa já foi iniciada.','#ea580c',12000);
@@ -25929,7 +25929,7 @@ function _ofsExtInstrucoes(){
 }
 /* ── Atualização automática do Abertos OFS (pedido do usuário, 2026-12-30): o 1º clique do dia no botão OFS liga a
    contagem; a partir dele, a cada 90 min, das 08:00 às 17:00 (Brasília), a base atualiza sozinha pela extensão.
-   Toda atualização, manual ou automática, recomeça a contagem em 01:30:00; se a manual falhar, volta a contagem anterior. Vale neste navegador, com o Jarvis aberto. ── */
+   Toda atualização completa, manual ou automática, recomeça a contagem em 01:30:00. Vale neste navegador, com o Jarvis aberto. ── */
 const OFS_AUTO_KEY='jarvis_ofs_auto_v1',OFS_AUTO_PASSO=90*60000,OFS_AUTO_INI=8*3600000,OFS_AUTO_FIM=17*3600000;
 let _ofsAutoMexeu=Date.now(),_ofsAutoOcupado=false,_ofsAutoAvisou=0;
 ['pointerdown','keydown'].forEach(t=>addEventListener(t,()=>{_ofsAutoMexeu=Date.now();},{capture:true,passive:true}));
@@ -25944,58 +25944,67 @@ function _ofsAutoHorarios(a){
   for(let t=a.inicio+OFS_AUTO_PASSO;t<z+OFS_AUTO_FIM+60000;t+=OFS_AUTO_PASSO)if(t>=z+OFS_AUTO_INI)o.push(t);
   return o;
 }
-/* chamado no clique manual: o 1º do dia liga a contagem, os outros recomeçam */
-let _ofsAutoAntes=null;
-function _ofsAutoLigar(){
-  _ofsAutoAntes=null;
-  if(Date.now()>_ofsAutoZero()+OFS_AUTO_FIM)return;
-  const antes=_ofsAutoLer(),ini=Date.now();
-  if(antes)_ofsAutoAntes={antes,ini};
-  _ofsAutoGravar({dia:_ofsAutoDia(),inicio:ini,feito:ini});_ofsAutoPintar();
+/* A contagem só recomeça quando a atualização termina por completo (R3, GIGA+, conferência e sincronização confirmada).
+   Se não terminar, a contagem fica como estava; na hora marcada, tenta de novo em 10 min, até 3 vezes. */
+const OFS_AUTO_RODA='jarvis_ofs_rodando_v1',OFS_AUTO_TENTAR=10*60000;
+let _ofsAutoParou=false;
+/* aviso entre abas: há uma atualização em andamento (sem notícia por 12 min, deixa de valer) */
+function _ofsAutoRodando(){try{return!!_ofsExt||Date.now()-Number(localStorage.getItem(OFS_AUTO_RODA)||0)<12*60000;}catch(_){return!!_ofsExt;}}
+function _ofsAutoMarcar(liga){try{if(liga)localStorage.setItem(OFS_AUTO_RODA,String(Date.now()));else localStorage.removeItem(OFS_AUTO_RODA);}catch(_){}}
+addEventListener('pagehide',()=>{if(_ofsExt)_ofsAutoMarcar(false);});
+const _ofsAutoVencido=a=>_ofsAutoHorarios(a).some(t=>t<=Date.now()&&t>a.feito);
+function _ofsAutoConcluiu(){
+  const parou=_ofsAutoParou,a=_ofsAutoLer(),t=Date.now();_ofsAutoParou=false;
+  if(parou||(!a&&t>_ofsAutoZero()+OFS_AUTO_FIM))return;/* apertou Parar no meio, ou passou das 17:00 */
+  _ofsAutoGravar({dia:_ofsAutoDia(),inicio:t,feito:t});_ofsAutoPintar();
 }
-function _ofsAutoDesfazer(){
-  const x=_ofsAutoAntes,a=_ofsAutoLer();_ofsAutoAntes=null;
-  if(x&&a&&a.inicio===x.ini){_ofsAutoGravar(x.antes);_ofsAutoPintar();}/* se apertou Parar no meio, continua parado */
+function _ofsAutoNaoConcluiu(){
+  const a=_ofsAutoLer();_ofsAutoParou=false;
+  if(a&&_ofsAutoVencido(a))_ofsAutoGravar({...a,tent:(a.tent||0)+1,espera:Date.now()+OFS_AUTO_TENTAR});
+  _ofsAutoPintar();
 }
-function ofsAutoParar(){_ofsAutoGravar(null);_ofsAutoPintar();_ghToast('Atualização automática do OFS desligada. O próximo clique em OFS liga de novo.','var(--blue)',6000);}
+function ofsAutoParar(){_ofsAutoParou=!!_ofsExt;_ofsAutoGravar(null);_ofsAutoPintar();_ghToast('Atualização automática do OFS desligada. O próximo clique em OFS liga de novo.','var(--blue)',6000);}
 function _ofsAutoPintar(){
   const el=document.getElementById('aof-ofsAuto');if(!el)return;
   const pode=_ofsAutoPode();el.style.display=pode?'':'none';if(!pode)return;
-  const a=_ofsAutoLer(),agora=Date.now(),lista=a?_ofsAutoHorarios(a):[],prox=lista.find(t=>t>agora&&t>a.feito),passou=agora>_ofsAutoZero()+OFS_AUTO_FIM;
+  const a=_ofsAutoLer(),agora=Date.now(),z=_ofsAutoZero(),roda=_ofsAutoRodando(),venc=!!a&&_ofsAutoVencido(a)&&agora<=z+OFS_AUTO_FIM+10*60000;
+  const lista=a?_ofsAutoHorarios(a):[],prox=venc?0:lista.find(t=>t>agora&&t>a.feito);
   let txt,tit,rel='';
   if(prox){
     const s=Math.max(0,Math.ceil((prox-agora)/1000)),p=n=>String(n).padStart(2,'0');
     rel=p(Math.floor(s/3600))+':'+p(Math.floor(s/60)%60)+':'+p(s%60);txt='Próxima atualização às '+_ofsAutoHora(prox);
-    tit='Contagem iniciada às '+_ofsAutoHora(a.inicio)+'. Cada atualização recomeça os 90 minutos. Próximos horários: '+lista.filter(t=>t>=prox).map(_ofsAutoHora).join(', ')+'. Deixe o Jarvis aberto neste Chrome.';
-  }else if(a||passou){txt='Automático encerrado hoje';tit='A atualização automática funciona das 08:00 às 17:00. Amanhã, o primeiro clique em OFS liga de novo.';}
-  else{rel='01:30:00';txt='Clique em OFS para iniciar a contagem';tit='O primeiro clique do dia em OFS liga a atualização automática a cada 90 min, das 08:00 às 17:00.';}
+    tit='Última atualização completa às '+_ofsAutoHora(a.inicio)+'. A contagem recomeça em 01:30:00 quando todas as etapas da próxima terminarem. Deixe o Jarvis aberto neste Chrome.';
+  }else if(venc){
+    rel='00:00:00';
+    txt=roda?'Atualizando, recomeça ao terminar':(a.tent||0)>=3||(a.espera||0)>z+OFS_AUTO_FIM+10*60000?'Não terminou: clique em OFS':a.tent?'Não terminou: nova tentativa às '+_ofsAutoHora(Math.max(a.espera,agora)):'Iniciando a atualização';
+    tit='A contagem só recomeça quando todas as etapas da atualização terminarem.';
+  }else if(a||agora>z+OFS_AUTO_FIM){txt='Automático encerrado hoje';tit='A atualização automática funciona das 08:00 às 17:00. Amanhã, o primeiro clique em OFS liga de novo.';}
+  else{rel='01:30:00';txt=roda&&!_ofsAutoParou?'Começa a contar ao terminar':'Clique em OFS para iniciar a contagem';tit='A contagem começa quando a atualização terminar por completo. Depois, o painel atualiza sozinho a cada 90 min, das 08:00 às 17:00.';}
   const t=el.querySelector('.aof-auto-txt');if(t.textContent!==txt)t.textContent=txt;
   const r=el.querySelector('.aof-auto-rel');if(r.textContent!==rel)r.textContent=rel;r.style.display=rel?'':'none';
   if(el.title!==tit)el.title=tit;
-  el.classList.toggle('ligado',!!prox);el.classList.toggle('espera',!prox&&!!rel);el.querySelector('button').style.display=prox?'':'none';
+  el.classList.toggle('ligado',!!prox);el.classList.toggle('espera',!prox&&!!rel);el.querySelector('button').style.display=prox||venc?'':'none';
 }
 async function _ofsAutoTick(){
   _ofsAutoPintar();
   const a=_ofsAutoLer();if(!a||_ofsAutoOcupado||!_ofsAutoPode()||performance.now()<30000)return;/* 30 s: espera as bases carregarem */
-  const agora=Date.now(),vencidos=_ofsAutoHorarios(a).filter(t=>t<=agora&&t>a.feito);if(!vencidos.length)return;
-  const vez=vencidos[vencidos.length-1];
+  if(!_ofsAutoVencido(a)||_ofsAutoRodando()||_ofsAbTimer||(a.tent||0)>=3||(a.espera||0)>Date.now())return;
   _ofsAutoOcupado=true;
   try{
     const vai=async()=>{
-      const b=_ofsAutoLer();if(!b||b.feito>=vez)return;/* outra aba já fez */
-      const fecha=()=>{const i=agora-vez<90000?vez:agora;_ofsAutoGravar({...b,inicio:i,feito:i});};/* atrasada (Jarvis estava fechado): conta de agora */
-      /* computador ligado só depois do expediente, ou atualização manual já em andamento: este horário passa */
-      if(agora>_ofsAutoZero()+OFS_AUTO_FIM+10*60000||_ofsExt||_ofsAbTimer){fecha();return;}
+      const b=_ofsAutoLer();if(!b||!_ofsAutoVencido(b)||_ofsAutoRodando()||(b.espera||0)>Date.now())return;/* outra aba já cuidou */
+      if(Date.now()>_ofsAutoZero()+OFS_AUTO_FIM+10*60000){_ofsAutoGravar({...b,feito:Date.now()});return;}/* expediente encerrado */
       await _checkAppBuildFreshness();
       if(_remoteBuildStale){
         /* aba com versão antiga não consegue sincronizar: recarrega (se ninguém estiver usando) e a rodada sai em seguida */
-        let ja='';try{ja=sessionStorage.getItem('jarvis_ofs_auto_f5')||'';}catch(_){}
-        if(ja!==String(vez)&&Date.now()-_ofsAutoMexeu>120000){try{sessionStorage.setItem('jarvis_ofs_auto_f5',String(vez));}catch(_){}location.reload();return;}
+        const vez=String(b.inicio);let ja='';try{ja=sessionStorage.getItem('jarvis_ofs_auto_f5')||'';}catch(_){}
+        if(ja!==vez&&Date.now()-_ofsAutoMexeu>120000){try{sessionStorage.setItem('jarvis_ofs_auto_f5',vez);}catch(_){}location.reload();return;}
         if(Date.now()-_ofsAutoAvisou>300000){_ofsAutoAvisou=Date.now();_ghToast('Atualização automática do OFS esperando: há uma versão nova do painel. Aperte F5.','#ea580c',12000);}
         return;
       }
-      fecha();
-      if(!(await _ofsExtPronta())){_ofsExtFalhou('A atualização automática não encontrou a extensão do Jarvis. Aperte F5 no painel e clique em OFS.');return;}
+      const pronta=await _ofsExtPronta();
+      if(_ofsAutoRodando()||!_ofsAutoLer())return;/* clicou em OFS ou em Parar enquanto conferia */
+      if(!pronta){_ofsExtFalhou('A atualização automática não encontrou a extensão do Jarvis. Aperte F5 no painel e clique em OFS.');return;}
       _ofsExtIniciar(true);
     };
     if(navigator.locks&&navigator.locks.request)await navigator.locks.request('jarvis-ofs-auto',{ifAvailable:true},l=>l?vai():null);else await vai();
