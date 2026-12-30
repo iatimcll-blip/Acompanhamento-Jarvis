@@ -341,6 +341,10 @@ async function lerSyncState() {
   return { sha: r.sha, st };
 }
 async function montarBaseNoPainel(browser, estado, xlsxB64, nomeArquivo) {
+  /* substatus do Atrix: lido aqui, com o token do robô (o repositório de dados é privado) */
+  const u = await ghRequest('GET', `/repos/${GH_REPO}/contents/data/atrix_updates.json?ref=${GH_BRANCH}&t=${Date.now()}`);
+  if (!u.notFound && !u.content) throw new Error('data/atrix_updates.json grande demais para leitura direta');
+  const updatesJson = u.notFound ? '{}' : Buffer.from(u.content.replace(/\n/g, ''), 'base64').toString('utf8');
   const ctx = await browser.newContext();
   await require('./pbi_comum').semPasskey(ctx);
   const page = await ctx.newPage();
@@ -353,7 +357,8 @@ async function montarBaseNoPainel(browser, estado, xlsxB64, nomeArquivo) {
     await page.waitForTimeout(1500);
     /* 2026-11-28 (BUG do BI preso em "Sincronizando"): o estado (23 MB) e o resultado vão como TEXTO —
        entregues como objeto, a ferramenta de automação trava na conversão e o GitHub cancelava a rodada. */
-    return JSON.parse(await pbiComum.comPrazo(page.evaluate(async ({ estadoJson, xlsxB64, nomeArquivo }) => {
+    return JSON.parse(await pbiComum.comPrazo(page.evaluate(async ({ estadoJson, xlsxB64, nomeArquivo, updatesJson }) => {
+      window._dadosJson = async arq => arq === 'data/atrix_updates.json' ? JSON.parse(updatesJson) : null;
       window.saveState = () => {}; window.saveGhState = async () => false; window._ghToast = () => {};
       applyState(JSON.parse(estadoJson), 'agente BI');
       const bin = Uint8Array.from(atob(xlsxB64), c => c.charCodeAt(0));
@@ -365,7 +370,7 @@ async function montarBaseNoPainel(browser, estado, xlsxB64, nomeArquivo) {
       for (let i = 0; i < 20; i++) { await new Promise(r => setTimeout(r, 500)); if (typeof _atrixLoading === 'undefined' || !_atrixLoading) { if (i >= 6) break; } }
       const b = buildState();
       return JSON.stringify({ dAb: b.dAb, lastAbAt: b.lastAbAt, lastAbBaseAt: b.lastAbBaseAt, lastAbFile: b.lastAbFile, abLastUpd: b.abLastUpd, n: dAb.length });
-    }, { estadoJson: JSON.stringify(estado), xlsxB64, nomeArquivo }), 5 * 60000, 'montar a base no painel'));
+    }, { estadoJson: JSON.stringify(estado), xlsxB64, nomeArquivo, updatesJson }), 5 * 60000, 'montar a base no painel'));
   } finally { await ctx.close(); }
 }
 async function aplicarNoSync(browser, xlsxB64, fileAt, ticketRecente) {
