@@ -226,7 +226,7 @@ async function autenticarPeloAuthenticator(page, onNumero, log) {
     while (Date.now() < fim) {
       const u = page.url();
       if (!HOST_LOGIN.test(u)) {
-        if (/powerbi\.com/i.test(u)) { L('Authenticator: autenticado, de volta ao Power BI.'); return true; }
+        if (/powerbi\.com|fs\.ocs\.oraclecloud\.com/i.test(u)) { L('Authenticator: autenticado, de volta ao ' + (/powerbi/i.test(u) ? 'Power BI' : 'OFS') + '.'); return true; }
         await page.waitForTimeout(1000); continue;
       }
       const t = await texto();
