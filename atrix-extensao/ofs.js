@@ -34,9 +34,11 @@ chrome.runtime.onConnect.addListener(porta => {
       if (!dias.length || dias.length > OFS_DIAS_MAX || dias.some(d => !/^\d{4}-\d{2}-\d{2}$/.test(d) || d >= ofsHoje())) { enviar({ tipo: 'ofs-erro', msg: 'O período pedido não é válido.' }); return; }
     }
     ofsRodando = true;
+    /* o navegador encerra o serviço da extensão quando o acha ocioso: uma chamada a cada 20 s evita isso */
+    const acordado = setInterval(() => { chrome.runtime.getPlatformInfo().catch(() => {}); }, 20000);
     try { await ofsRodar(enviar, ctl, porta.sender.tab, dias); }
     catch (e) { enviar({ tipo: 'ofs-erro', msg: String((e && e.message) || e) }); }
-    finally { ofsRodando = false; }
+    finally { clearInterval(acordado); ofsRodando = false; }
   });
 });
 
@@ -45,6 +47,9 @@ const ofsNaAba = (tabId, func, args) => chrome.scripting.executeScript({ target:
 
 async function ofsRodar(enviar, ctl, abaPainel, dias) {
   enviar({ tipo: 'ofs-passo', passo: 1, txt: 'Abrindo o OFS' });
+  /* aba que sobrou de uma atualização interrompida: só a que tem a marca da rotina de exportação */
+  for (const a of await chrome.tabs.query({ url: OFS_URL + '*' }).catch(() => []))
+    if (await ofsNaAba(a.id, () => !!window.__jofs).catch(() => false)) await chrome.tabs.remove(a.id).catch(() => {});
   const aba = await chrome.tabs.create({ url: 'about:blank', active: false });
   const tabId = aba.id;
   let fechada = false;
