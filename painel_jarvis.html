@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<script>window.APP_BUILD_ID='2026-12-30T00:30:00-03:00';/* fica no comeco: as abas abertas leem so os primeiros 600 bytes */</script>
+<script>window.APP_BUILD_ID='2026-12-30T08:00:00-03:00';/* fica no comeco: as abas abertas leem so os primeiros 600 bytes */</script>
 <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
@@ -25682,7 +25682,8 @@ setTimeout(()=>{try{_pbiRedeBotoes('BI REDE',false);_pbiRedeRetomar();}catch(_){
 setInterval(async()=>{try{if(_pbiRedeTimer||!canBiRede()||document.hidden)return;const st=await _pbiRedeLerStatus();if(!st)return;
   if(st.state==='running'&&st.lastRunStartedAt&&(Date.now()-new Date(st.lastRunStartedAt).getTime())<30*60000){_pbiRedeMonitorar(st.lastRunStartedAt);return;}_pbiRedePintar(st);}catch(_){}},45000);
 
-/* ── Botão OFS (Abertos OFS, 2026-12-29): Worker (pbi_dispatch alvo 'ofs') → ofs-sync.yml → scraper/ofs_export.js.
+/* ── Botão OFS (Abertos OFS). Desde 2026-12-30 quem edita o painel atualiza pela extensão do Chrome (ver _ofsExt*,
+   mais abaixo); o caminho pelo servidor continua como opção. Servidor: Worker (pbi_dispatch alvo 'ofs') → ofs-sync.yml → scraper/ofs_export.js.
    Exporta R3 e GIGA+ NACIONAL do OFS (data de hoje) e grava a base do painel na sincronização. ── */
 const OFS_AB_PASSOS=7,_OFS_AB_TIT='Atualiza o Abertos OFS direto do Oracle Field Service: exporta R3 e GIGA+ NACIONAL da data de hoje, como em "Anexar base(s)"';
 let _ofsAbTimer=null;
@@ -25704,15 +25705,20 @@ function _ofsAbBotao(txt,rodando,titulo,cor){
 function _ofsAbParar(){clearInterval(_ofsAbTimer);_ofsAbTimer=null;_pbiMfaFechar('OFS');_ofsAbBotao('OFS',false);}
 function _ofsAbFalha(titulo,aviso){_ofsAbParar();_ofsAbBotao('OFS !',false,titulo+' A base do Abertos OFS não foi alterada. Clique para tentar de novo.','erro');if(aviso)_ghToast(aviso,'#ea580c',10000);}
 function _ofsAbPintar(st){
-  if(_ofsAbTimer)return;
+  if(_ofsAbTimer||_ofsExt)return;
+  if(_ofsExtPintarUltima(st))return;
   if(!st||st.state==='running'||!st.lastRunCompletedAt||Date.now()-new Date(st.lastRunCompletedAt).getTime()>24*3600000){_ofsAbBotao('OFS',false);return;}
   const q=_pbiFmtHora(st.lastRunCompletedAt);
   if(st.lastRunConclusion==='success'&&st.aplicadoNoSync)_ofsAbBotao('OFS ✓',false,'Última atualização pelo OFS deu certo ('+q+'): '+(st.atividades??'—')+' atividades de '+(st.dataBase||'hoje')+' (R3: '+(st.linhasR3??'—')+' linhas, GIGA+ NACIONAL: '+(st.linhasGiga??'—')+'). Clique para atualizar de novo.','ok');
   else _ofsAbBotao('OFS !',false,'Última atualização pelo OFS falhou ('+q+'): '+(st.lastError||'a base não foi sincronizada')+' A base do Abertos OFS não foi alterada. Clique para tentar de novo.','erro');
 }
-async function ofsAbAtualizar(){
+async function ofsAbAtualizar(peloServidor){
   if(!canOfsAtualizar())return;
-  if(_ofsAbTimer){_ghToast('O agente do OFS já está rodando, acompanhe no botão.','var(--blue)',4000);return;}
+  if(_ofsAbTimer||_ofsExt){_ghToast('A atualização pelo OFS já está rodando, acompanhe no botão.','var(--blue)',4000);return;}
+  if(peloServidor!==true&&canEdit('abertosOfs')){
+    if(await _ofsExtPronta())_ofsExtIniciar();else _ofsExtInstrucoes();
+    return;
+  }
   _ofsAbBotao('OFS · iniciando…',true);
   try{
     /* o servidor antigo não conhece o alvo 'ofs' e acionaria outro agente: só segue se ele confirmar */
@@ -25750,10 +25756,115 @@ function _ofsAbMonitorar(desde){
   _ofsAbTimer=setInterval(tick,5000);tick();
 }
 async function _ofsAbRetomar(){
-  if(_ofsAbTimer||!canOfsAtualizar()||document.hidden)return;
-  const st=await _ofsAbLerStatus();if(!st||_ofsAbTimer)return;
+  if(_ofsAbTimer||_ofsExt||!canOfsAtualizar()||document.hidden)return;
+  const st=await _ofsAbLerStatus();if(!st||_ofsAbTimer||_ofsExt)return;
   if(st.state==='running'&&st.lastRunStartedAt&&Date.now()-new Date(st.lastRunStartedAt).getTime()<30*60000){_ofsAbMonitorar(st.lastRunStartedAt);return;}
   _ofsAbPintar(st);
+}
+/* ── Botão OFS pela extensão "Jarvis · Leitor do Atrix e do OFS" (pedido do usuário, 2026-12-30): a extensão abre o OFS
+   numa aba de fundo com a sessão deste Chrome, exporta R3 e GIGA+ NACIONAL e entrega os CSVs aqui. A base só troca se
+   os dois arquivos vierem com atividades e com a data de hoje; vão só as colunas que o painel usa. ── */
+const OFS_EXT_PASSOS=6;
+let _ofsExt=null,_ofsExtUlt=null;
+async function _ofsExtPronta(){
+  if(_atxExt&&_atxExt.ofs)return true;
+  try{window.postMessage({jarvisAtrixPedido:true,tipo:'ping'},location.origin);}catch(_){}
+  await new Promise(r=>setTimeout(r,500));
+  return!!(_atxExt&&_atxExt.ofs);
+}
+function _ofsExtHoje(){const p=new Date().toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'}).split('-');return p[2]+'/'+p[1]+'/'+p[0].slice(2);}
+function _ofsExtPasso(n,txt){if(_ofsExt)_ofsExt.vivo=Date.now();_ofsAbBotao('OFS · '+n+'/'+OFS_EXT_PASSOS,true,txt);}
+function _ofsExtIniciar(){
+  _ofsExt={inicio:new Date().toISOString(),vivo:Date.now()};
+  /* a extensão avisa a cada etapa; sem notícia por 12 min a rodada é dada como parada */
+  _ofsExt.vigia=setInterval(()=>{if(_ofsExt&&Date.now()-_ofsExt.vivo>12*60000)_ofsExtFalhou('A extensão parou de responder.');},15000);
+  _ofsExtPasso(1,'Abrindo o OFS');
+  window.postMessage({jarvisAtrixPedido:true,tipo:'ofs'},location.origin);
+  _ghToast('Atualizando pelo OFS numa aba de fundo (cerca de 1 minuto e meio). Não feche o Chrome nem esta página.','var(--blue)',7000);
+}
+function _ofsExtEncerrar(){if(_ofsExt)clearInterval(_ofsExt.vigia);_ofsExt=null;_ofsAbBotao('OFS',false);}
+function _ofsExtFalhou(msg){
+  _ofsExtEncerrar();
+  _ofsExtUlt={at:new Date().toISOString(),msg};
+  _ofsAbBotao('OFS !',false,msg+' A base do Abertos OFS não foi alterada. Clique para tentar de novo.','erro');
+  _ghToast('Atualização pelo OFS: '+msg+' A base do Abertos OFS não foi alterada.','#ea580c',12000);
+}
+function _ofsExtConferir(base){
+  const hoje=_ofsExtHoje();
+  if(!base.arquivos||base.arquivos.length!==2)throw new Error('O OFS não entregou as duas bases.');
+  for(const a of base.arquivos){
+    if(!a.linhas)throw new Error('A base "'+a.name+'" veio sem nenhuma atividade.');
+    const outras=Object.keys(a.datas).filter(d=>d!==hoje);
+    if(outras.length)throw new Error('A base "'+a.name+'" tem atividades de '+(outras.slice(0,3).join(', ')||'data vazia')+' e hoje é '+hoje+'.');
+  }
+  if(!base.atividades)throw new Error('As bases não têm atividades de PI, MA, PA, AM ou AP.');
+}
+async function _ofsExtAplicar(arqs){
+  const R=_ofsExt;if(!R||R.aplicando)return;R.aplicando=true;
+  try{
+    _ofsExtPasso(4,'Montando a base no painel');await new Promise(r=>setTimeout(r,60));
+    const base=window.aofPrepararBase(arqs);
+    _ofsExtPasso(5,'Conferindo data e UFs');
+    _ofsExtConferir(base);
+    if(AOF_SYNC_AT&&AOF_SYNC_AT>R.inicio)throw new Error('Uma base mais nova foi anexada (ou removida) durante a atualização. Ela foi mantida.');
+    const at=new Date(),tz={timeZone:'America/Sao_Paulo'};
+    AOF_SYNC_TABLE=base.table;
+    AOF_SYNC_FILENAME='OFS (botão OFS) '+at.toLocaleDateString('pt-BR',tz)+' '+at.toLocaleTimeString('pt-BR',{...tz,hour:'2-digit',minute:'2-digit'});
+    AOF_SYNC_AT=at.toISOString();
+    window.aofSyncBoot();saveLocalState();
+    _ofsExtPasso(6,'Sincronizando a base para todos os aparelhos');
+    let ok=false;try{ok=await saveGhState(false)===true;}catch(_){}
+    if(!ok)saveState();/* tenta de novo sozinho */
+    _ofsExtEncerrar();_ofsExtUlt=null;
+    const resumo=base.atividades+' atividades de '+_ofsExtHoje()+' (R3: '+base.arquivos[0].linhas+' linhas, GIGA+ NACIONAL: '+base.arquivos[1].linhas+')';
+    if(ok)_ghToast('Abertos OFS atualizado pelo OFS e sincronizado para todos os aparelhos: '+resumo+'.','var(--green-dk)',9000);
+    else _ghToast('Abertos OFS atualizado neste aparelho: '+resumo+'. A sincronização com os outros aparelhos ainda não foi confirmada; uma nova tentativa já foi iniciada.','#ea580c',12000);
+    _ofsAbBotao('OFS ✓',false,'Atualizado pelo OFS às '+_pbiFmtHora(AOF_SYNC_AT)+': '+resumo+'. Clique para atualizar de novo.','ok');
+  }catch(e){_ofsExtFalhou(String((e&&e.message)||e));}
+}
+/* o que vale no botão é a rodada mais recente: a da extensão (base sincronizada com o nome "OFS (botão OFS)…") ou a do servidor */
+function _ofsExtPintarUltima(st){
+  const srv=(st&&st.lastRunCompletedAt)||'';
+  if(_ofsExtUlt&&_ofsExtUlt.at>srv){_ofsAbBotao('OFS !',false,_ofsExtUlt.msg+' A base do Abertos OFS não foi alterada. Clique para tentar de novo.','erro');return true;}
+  if(AOF_SYNC_TABLE&&AOF_SYNC_AT>srv&&/^OFS \(botão OFS\)/.test(AOF_SYNC_FILENAME||'')&&Date.now()-new Date(AOF_SYNC_AT).getTime()<24*3600000){
+    _ofsAbBotao('OFS ✓',false,'Última atualização pelo OFS deu certo ('+_pbiFmtHora(AOF_SYNC_AT)+'). Clique para atualizar de novo.','ok');return true;
+  }
+  /* falta de configuração do servidor não interessa a quem atualiza pela extensão */
+  if(st&&st.errorCode==='config'&&canEdit('abertosOfs')){_ofsAbBotao('OFS',false);return true;}
+  return false;
+}
+window.addEventListener('message',e=>{
+  if(e.source!==window||e.origin!==location.origin)return;
+  const d=e.data;if(!d||d.jarvisAtrixExt!==true||!_ofsExt||_ofsExt.aplicando)return;
+  if(d.tipo==='ofs-passo')_ofsExtPasso(Number(d.passo)||1,String(d.txt||''));
+  else if(d.tipo==='ofs-login'){_ofsExt.vivo=Date.now();_ofsAbBotao('OFS · login',true,String(d.txt||''));_ghToast(String(d.txt||''),'#ea580c',15000);}
+  else if(d.tipo==='ofs-fim')_ofsExtAplicar((Array.isArray(d.arqs)?d.arqs:[]).map(a=>({name:String(a.name||''),text:String(a.text||'')})));
+  else if(d.tipo==='ofs-erro')_ofsExtFalhou(String(d.msg||'Erro na extensão.'));
+  else if(d.tipo==='ofs-desconectado')_ofsExtFalhou('A extensão parou durante a atualização.');
+});
+function _ofsExtInstrucoes(){
+  const velho=document.getElementById('ofs-ext-ov');if(velho)velho.remove();
+  const tem=!!_atxExt,ov=document.createElement('div');ov.id='ofs-ext-ov';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9500;display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.innerHTML='<div role="dialog" aria-modal="true" aria-label="Atualizar pelo OFS deste aparelho" style="background:#fff;color:#111827;max-width:520px;width:100%;border-radius:14px;padding:18px 20px;box-shadow:0 20px 50px rgba(0,0,0,.3);font-size:13.5px;line-height:1.5">'
+    +'<div style="font-size:16px;font-weight:800;margin-bottom:6px"><i class="ti ti-puzzle"></i> '+(tem?'Atualize a extensão do Jarvis':'Instale a extensão do Jarvis')+'</div>'
+    +'<div>O botão OFS usa a extensão <b>Jarvis · Leitor do Atrix e do OFS</b> e a sua sessão do OFS neste Chrome. É uma vez só:</div>'
+    +'<ol style="margin:10px 0 10px 20px;padding:0">'
+    +'<li>Baixe <a href="atrix-extensao.zip" download style="font-weight:700;color:#2563eb">atrix-extensao.zip</a> e extraia a pasta.</li>'
+    +'<li>Abra <b>chrome://extensions</b> (copie e cole na barra de endereço) e ligue o <b>Modo do desenvolvedor</b>.</li>'
+    +(tem?'<li>Remova a <b>Jarvis · Leitor do Atrix</b> antiga.</li>':'')
+    +'<li>Clique em <b>Carregar sem compactação</b> e escolha a pasta <b>atrix-extensao</b> que tem o arquivo <b>manifest.json</b> dentro.</li>'
+    +'<li>Volte aqui, aperte <b>F5</b> e clique em <b>OFS</b>.</li></ol>'
+    +'<div style="color:#6b7280;font-size:12.5px">Se o OFS pedir login, a aba dele aparece e você entra; a atualização continua sozinha.</div>'
+    +'<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap">'
+    +'<button type="button" data-a="srv" style="padding:8px 12px;border:1px solid #d1d5db;border-radius:9px;background:#fff;color:#111827;cursor:pointer">Usar o servidor</button>'
+    +'<button type="button" data-a="x" style="padding:8px 14px;border:0;border-radius:9px;background:#2563eb;color:#fff;font-weight:700;cursor:pointer">Fechar</button></div></div>';
+  ov.addEventListener('click',e=>{
+    const a=e.target.closest('[data-a]');
+    if(e.target===ov||(a&&a.dataset.a==='x')){ov.remove();return;}
+    if(a&&a.dataset.a==='srv'){ov.remove();ofsAbAtualizar(true);}
+  });
+  document.body.appendChild(ov);
 }
 setTimeout(()=>{_ofsAbRetomar().catch(()=>{});},6000);
 setInterval(()=>{_ofsAbRetomar().catch(()=>{});},45000);
@@ -25896,7 +26007,7 @@ function _atrixJuntarLeituras(updates){
 window.addEventListener('message',e=>{
   if(e.source!==window||e.origin!==location.origin)return;
   const d=e.data;if(!d||d.jarvisAtrixExt!==true)return;
-  if(d.tipo==='pronto'){_atxExt={versao:String(d.versao||'')};return;}
+  if(d.tipo==='pronto'){_atxExt={versao:String(d.versao||''),ofs:!!d.ofs};return;}
   const R=_atxRun;if(!R||R.acabou)return;
   if(d.tipo==='inicio'){R.cur=String(d.tid||'');R.volta=Number(d.volta)||0;_atxExtPintar();}
   else if(d.tipo==='resultado'){
