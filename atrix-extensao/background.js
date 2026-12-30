@@ -9,6 +9,7 @@
 const ATRIX = 'https://atrix.mobtelecom.com.br/';
 const JARVIS = 'https://iatimcll-blip.github.io/Acompanhamento-Jarvis/';
 let rodando = false, cancelar = false;
+importScripts('ofs.js'); /* botão OFS do painel Abertos OFS */
 
 chrome.runtime.onConnect.addListener(porta => {
   if (porta.name !== 'jarvis-atrix') return;
