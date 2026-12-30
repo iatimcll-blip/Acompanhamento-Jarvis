@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<script>window.APP_BUILD_ID='2026-12-29T23:30:00-03:00';/* fica no comeco: as abas abertas leem so os primeiros 600 bytes */</script>
+<script>window.APP_BUILD_ID='2026-12-29T23:45:00-03:00';/* fica no comeco: as abas abertas leem so os primeiros 600 bytes */</script>
 <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
@@ -757,6 +757,10 @@ body {
 .cc-desc { font-size: 9px; color: var(--tx3); margin-bottom: 8px; }
 .cc-pct { font-size: 22px; font-weight: 300; letter-spacing: -.03em; line-height: 1; }
 .cc-pct b { font-weight: 700; }
+.cc-pct .cc-pp { font-size: 11px; font-weight: 600; letter-spacing: 0; }
+.cc-hoje { font-size: 10.5px; color: var(--tx2); margin-top: 2px; }
+.cc-hoje b { color: var(--tx); }
+.enc-pp { display: block; font-size: 15px; font-weight: 700; line-height: 1.25; margin-bottom: 2px; }
 .cc-bar-bg { width: 100%; height: 4px; background: var(--surface2); border-radius: 2px; margin: 6px 0 5px; overflow: hidden; }
 .cc-bar-fill { height: 4px; border-radius: 2px; transition: width .5s cubic-bezier(.4,0,.2,1); }
 .cc-info { font-size: 9px; color: var(--tx3); display: flex; justify-content: space-between; }
@@ -19911,6 +19915,10 @@ function encRuleStats(d){
 /* Indicador de Prazo = % de chamados em até 8h sobre o total do filtro = 100% − % acima de 8h.
    Ex.: 100 chamados, 50 acima de 8h → 50%; meta 85% → faltam 35 p.p. */
 function encIndPrazo(pFora8){return 100-pFora8;}
+/* Quanto falta para a meta, em % (pedido do usuário, 2026-12-29). Usa a % com 1 casa, a mesma da tela,
+   para a conta fechar: 15,2% + 64,8% = meta 80%. Nunca mostra 0,0 quando a meta ainda não foi batida. */
+function encFaltaPp(pct){const g=ENC_META_PRAZO-Math.round(pct*10)/10;return Math.max(.1,Math.round(g*10)/10);}
+function encPassaPp(pOut){const g=Math.round(pOut*10)/10-ENC_META_OUTLIER;return Math.max(.1,Math.round(g*10)/10);}
 /* Quantos chamados a mais precisariam fechar em até 8h (sobre o total atual) para bater a meta de prazo. */
 function encFaltaQtd(s){const n=Math.max(0,Math.ceil(ENC_META_PRAZO*s.total/100-1e-9)-s.prazo);return n+(n===1?' chamado':' chamados')+' a mais no prazo';}
 function encStatsClusterAvg(d){
@@ -27398,9 +27406,9 @@ function rMetEnc(d){
   const tc=se(cnt(d,'cluster'))[0]||['-',0];
   document.getElementById('mrow-enc').innerHTML=`
     <div class="mc c-teal"><div class="mc-label">Total encerrados</div><div class="mc-val" style="color:var(--teal-dk)"><b>${s.total}</b></div><div class="mc-sub">chamados fechados</div></div>
-    <div class="mc c-green"><div class="mc-label">Prazo <8h</div><div class="mc-val" style="color:var(--green-dk)"><b>${s.prazo}</b> <span style="font-size:13px;color:var(--tx3)">de ${s.total}</span></div><div class="mc-sub"><span class="tag ${s.pPrazo>=ENC_META_PRAZO?'tag-green':'tag-red'}">${pp(encIndPrazo(s.pFora8))}%</span> ${s.gapPrazo?'faltam '+pp(s.gapPrazo)+' p.p. ('+encFaltaQtd(s)+') para a meta '+pp(ENC_META_PRAZO)+'%':'meta '+pp(ENC_META_PRAZO)+'% atingida'}</div><div class="mc-meta-edit" onclick="event.stopPropagation()">meta ≥<input type="number" step="0.5" min="1" max="100" class="mc-meta-input" value="${ENC_META_PRAZO}" onchange="encMetaInline('prazo',this.value)">%</div></div>
+    <div class="mc c-green"><div class="mc-label">Prazo <8h</div><div class="mc-val" style="color:var(--green-dk)"><b>${s.prazo}</b> <span style="font-size:13px;color:var(--tx3)">de ${s.total}</span></div><div class="mc-sub">${s.total&&s.gapPrazo?'<span class="enc-pp" style="color:var(--red-dk)">Falta '+pp(encFaltaPp(s.pPrazo))+'%</span>':''}<span class="tag ${s.pPrazo>=ENC_META_PRAZO?'tag-green':'tag-red'}">${pp(encIndPrazo(s.pFora8))}%</span> ${!s.total?'sem chamados no filtro':s.gapPrazo?'para a meta '+pp(ENC_META_PRAZO)+'% ('+encFaltaQtd(s)+')':'meta '+pp(ENC_META_PRAZO)+'% atingida'}</div><div class="mc-meta-edit" onclick="event.stopPropagation()">meta ≥<input type="number" step="0.5" min="1" max="100" class="mc-meta-input" value="${ENC_META_PRAZO}" onchange="encMetaInline('prazo',this.value)">%</div></div>
     <div class="mc c-orange"><div class="mc-label">Acima de 8h (fora do prazo)</div><div class="mc-val" style="color:var(--orange)"><b>${s.fora8}</b> <span style="font-size:13px;color:var(--tx3)">de ${s.total}</span></div><div class="mc-sub"><span class="tag tag-orange">${pp(s.pFora8)}%</span> 8h a 12h: ${s.intermediario} · acima de 12h: ${s.outlier}</div></div>
-    <div class="mc c-red"><div class="mc-label">Outlier &gt;12h</div><div class="mc-val" style="color:var(--red)"><b>${s.outlier}</b> <span style="font-size:13px;color:var(--tx3)">de ${s.total}</span></div><div class="mc-sub"><span class="tag ${s.pOut<=ENC_META_OUTLIER?'tag-green':'tag-red'}">${pp(s.pOut)}%</span> ${s.excessoOutlier?pp(s.excessoOutlier)+' p.p. acima do máx. '+pp(ENC_META_OUTLIER)+'%':'dentro do máx. '+pp(ENC_META_OUTLIER)+'%'}</div><div class="mc-meta-edit" onclick="event.stopPropagation()">meta ≤<input type="number" step="0.1" min="0.1" max="99" class="mc-meta-input" value="${ENC_META_OUTLIER}" onchange="encMetaInline('outlier',this.value)">%</div></div>
+    <div class="mc c-red"><div class="mc-label">Outlier &gt;12h</div><div class="mc-val" style="color:var(--red)"><b>${s.outlier}</b> <span style="font-size:13px;color:var(--tx3)">de ${s.total}</span></div><div class="mc-sub">${s.excessoOutlier?'<span class="enc-pp" style="color:var(--red-dk)">'+pp(encPassaPp(s.pOut))+'% acima</span>':''}<span class="tag ${s.pOut<=ENC_META_OUTLIER?'tag-green':'tag-red'}">${pp(s.pOut)}%</span> ${s.excessoOutlier?'máx. ':'dentro do máx. '}${pp(ENC_META_OUTLIER)}%</div><div class="mc-meta-edit" onclick="event.stopPropagation()">meta ≤<input type="number" step="0.1" min="0.1" max="99" class="mc-meta-input" value="${ENC_META_OUTLIER}" onchange="encMetaInline('outlier',this.value)">%</div></div>
     <div class="mc c-orange"><div class="mc-label">Tempo médio</div><div class="mc-val" style="color:var(--orange)">${fh(avg)}</div><div class="mc-sub">tempo total médio</div></div>
     <div class="mc c-purple"><div class="mc-label">Reincidência</div><div class="mc-val" style="color:var(--purple,#af52de)"><b>${d.filter(x=>x.reincidente).length}</b></div><div class="mc-sub">${d.length?pp(d.filter(x=>x.reincidente).length/d.length*100):'0,0'}% · líder: ${eh(tc[0])}</div></div>`;
 }
@@ -27422,11 +27430,13 @@ function rClusterCards(d){
       <div class="cc-stripe" style="background:${ci.clr}"></div>
       <div class="cc-name">${eh(k)}</div>
       <div class="cc-desc">${eh(ci.desc)}</div>
-      <div class="cc-pct" title="% em até 8h sobre o total do cluster"><b>${pp(ind)}%</b></div>
+      ${!g.total?'<div class="cc-pct" style="color:var(--tx3)"><b>—</b></div><div class="cc-hoje">sem chamados no filtro</div>'
+        :cls==='met'?`<div class="cc-pct" title="Meta de prazo atingida"><b>Meta ok</b></div><div class="cc-hoje">Prazo <b>${pp(ind)}%</b></div>`
+        :`<div class="cc-pct" title="Quanto falta para a meta de prazo de ${pp(ENC_META_PRAZO)}%"><span class="cc-pp">Falta</span> <b>${pp(encFaltaPp(ind))}%</b></div><div class="cc-hoje">Prazo <b>${pp(ind)}%</b> · meta ${pp(ENC_META_PRAZO)}%</div>`}
       <div class="cc-bar-bg"><div class="cc-bar-fill" style="width:${Math.max(0,Math.min(100,ind))}%;background:${barC}"></div></div>
       <div class="cc-info"><span>${g.dentro}/${g.total}</span><span onclick="event.stopPropagation()">meta ≥<input type="number" step="0.5" min="1" max="100" class="mc-meta-input" value="${ENC_META_PRAZO}" onchange="encMetaInline('prazo',this.value)">%</span></div>
       <div class="cc-out" style="color:var(--orange)">Acima de 8h: <b>${g.total-g.dentro}</b> de ${g.total} (${pp(g.total?(g.total-g.dentro)/g.total*100:0)}%)</div>
-      <div class="cc-out" style="color:${outOk?'var(--green-dk)':'var(--red)'}">Outlier &gt;12h: <b>${pp(pOutC)}%</b> (${g.outlier}) · meta ≤${pp(ENC_META_OUTLIER)}%</div>
+      <div class="cc-out" style="color:${outOk?'var(--green-dk)':'var(--red)'}">Outlier &gt;12h: <b>${pp(pOutC)}%</b> (${g.outlier}) · ${outOk?'meta ≤'+pp(ENC_META_OUTLIER)+'%':'<b>'+pp(encPassaPp(pOutC))+'%</b> acima da meta'}</div>
     </div>`;
   }).join('');
 }
@@ -27463,7 +27473,7 @@ function rMeta8(d){
       <div class="meta-detail">
         <div class="meta-tag" style="background:${met?'var(--green-bg)':'var(--red-bg)'};color:${met?'var(--green-dk)':'var(--red-dk)'}">
           <i class="ti ti-${met?'check':'x'}" style="font-size:11px"></i>
-          ${met?'Meta ≥'+pp(ENC_META_PRAZO)+'% atingida':'Faltam '+pp(s.gapPrazo)+' p.p. ('+encFaltaQtd(s)+') para a meta de prazo'}
+          ${met?'Meta ≥'+pp(ENC_META_PRAZO)+'% atingida':'Falta '+pp(encFaltaPp(s.pPrazo))+'% ('+encFaltaQtd(s)+') para a meta de prazo'}
         </div>
         <div class="brow"><div class="blbl">Prazo <8h</div><div class="btrk"><div class="bfil" style="width:${Math.min(100,s.pPrazo)}%;background:var(--green)"></div></div><div class="bn">${s.prazo} · ${pp(s.pPrazo)}%</div></div>
         <div class="brow"><div class="blbl">8h a 12h</div><div class="btrk"><div class="bfil" style="width:${Math.min(100,s.pInter)}%;background:var(--orange)"></div></div><div class="bn">${s.intermediario} · ${pp(s.pInter)}%</div></div>
@@ -34976,6 +34986,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-seri
 .cc-name{font-size:14px;font-weight:700;margin-bottom:1px;color:#1c1c1e;padding-left:0}
 .cc-desc{font-size:12px;color:#8e8e93;margin-bottom:8px}
 .cc-pct{font-size:22px;font-weight:700;color:#1c1c1e;line-height:1.1}
+.cc-pct .cc-pp{font-size:11px;font-weight:600}
+.cc-hoje{font-size:11px;color:#3a3a3c;margin-top:2px}
+.enc-pp{display:block;font-size:15px;font-weight:700;line-height:1.25;margin-bottom:2px}
 .cc-bar-bg{height:4px;background:rgba(0,0,0,.06);border-radius:4px;margin:6px 0}
 .cc-bar-fill{height:100%;border-radius:4px}
 .cc-info{font-size:12px;color:#8e8e93;display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
