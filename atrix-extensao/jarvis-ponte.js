@@ -26,14 +26,14 @@
     if (e.source !== window || e.origin !== ORIGEM) return;
     const d = e.data;
     if (!d || d.jarvisAtrixPedido !== true) return;
-    if (d.tipo === 'ping') { avisar({ tipo: 'pronto', versao: VERSAO, ofs: true }); return; }
+    if (d.tipo === 'ping') { avisar({ tipo: 'pronto', versao: VERSAO, ofs: true, prod: true }); return; }
     if (d.tipo === 'ofs') {
-      try { conectarOfs().postMessage({ tipo: 'ofs' }); }
+      try { conectarOfs().postMessage({ tipo: 'ofs', dias: Array.isArray(d.dias) ? d.dias : null }); }
       catch (_) { avisar({ tipo: 'ofs-erro', msg: 'A extensão foi atualizada ou desligada. Aperte F5 no painel e tente de novo.' }); }
       return;
     }
     if (d.tipo === 'ler') { conectar().postMessage({ tipo: 'ler', tickets: d.tickets, seg: d.seg }); return; }
     if (d.tipo === 'cancelar' && porta) porta.postMessage({ tipo: 'cancelar' });
   });
-  avisar({ tipo: 'pronto', versao: VERSAO, ofs: true });
+  avisar({ tipo: 'pronto', versao: VERSAO, ofs: true, prod: true });
 })();

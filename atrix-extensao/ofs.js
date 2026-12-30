@@ -3,6 +3,9 @@
      1. Ambiente Alloha › Arvore de Alocação Alloha › R3 › Ações › Exportar
      2. GIGA+ NACIONAL › Ações › Exportar
    O arquivo é lido da memória da página e entregue ao painel; nada é salvo em Downloads.
+   Botão Prod. OFS (painel Produtividade OFS), 2026-12-30: os mesmos passos, um dia de cada vez, para os dias que o
+   painel pedir. O OFS guarda a última data vista; por isso toda atualização escolhe a data na barra superior e, depois
+   do Prod. OFS, a data volta para hoje.
    Se o OFS pedir login, a aba vem para a frente e a própria pessoa entra; a extensão nunca digita usuário nem senha.
    No menu Ações existe também "Desativar Rota": só é clicado o item cujo texto é exatamente "Exportar". */
 const OFS_URL = 'https://alloha.fs.ocs.oraclecloud.com/';
@@ -11,6 +14,8 @@ const OFS_BASES = [
   { nome: 'GIGA+ NACIONAL', caminho: ['GIGA+ NACIONAL'] },
 ];
 const OFS_LOGIN_MIN = 5, OFS_BASE_MIN = 5;
+const OFS_DIAS_MAX = 100;
+const ofsHoje = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
 let ofsRodando = false;
 
 chrome.runtime.onConnect.addListener(porta => {
@@ -23,8 +28,13 @@ chrome.runtime.onConnect.addListener(porta => {
     if (!m || m.tipo !== 'ofs') return;
     const enviar = x => { try { porta.postMessage(x); } catch (_) {} };
     if (ofsRodando) { enviar({ tipo: 'ofs-erro', msg: 'Já existe uma atualização pelo OFS em andamento neste navegador.' }); return; }
+    let dias = null;
+    if (m.dias) {
+      dias = m.dias.map(String);
+      if (!dias.length || dias.length > OFS_DIAS_MAX || dias.some(d => !/^\d{4}-\d{2}-\d{2}$/.test(d) || d >= ofsHoje())) { enviar({ tipo: 'ofs-erro', msg: 'O período pedido não é válido.' }); return; }
+    }
     ofsRodando = true;
-    try { await ofsRodar(enviar, ctl, porta.sender.tab); }
+    try { await ofsRodar(enviar, ctl, porta.sender.tab, dias); }
     catch (e) { enviar({ tipo: 'ofs-erro', msg: String((e && e.message) || e) }); }
     finally { ofsRodando = false; }
   });
@@ -33,7 +43,7 @@ chrome.runtime.onConnect.addListener(porta => {
 const ofsDorme = ms => new Promise(r => setTimeout(r, ms));
 const ofsNaAba = (tabId, func, args) => chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func, args: args || [] }).then(r => (r[0] ? r[0].result : null));
 
-async function ofsRodar(enviar, ctl, abaPainel) {
+async function ofsRodar(enviar, ctl, abaPainel, dias) {
   enviar({ tipo: 'ofs-passo', passo: 1, txt: 'Abrindo o OFS' });
   const aba = await chrome.tabs.create({ url: 'about:blank', active: false });
   const tabId = aba.id;
@@ -62,6 +72,15 @@ async function ofsRodar(enviar, ctl, abaPainel) {
     naFrente = false;
     if (abaPainel) { try { await chrome.tabs.update(abaPainel.id, { active: true }); } catch (_) {} }
   };
+  let voltouData = !dias;
+  const dataHoje = async () => {
+    if (voltouData || fechada) return;
+    voltouData = true;
+    try {
+      await ofsNaAba(tabId, ofsExportar, [null, ofsHoje(), true]);
+      for (let i = 0; i < 20 && !fechada; i++) { await ofsDorme(700); const s = await ofsNaAba(tabId, ofsAndamento); if (!s || s.fim || s.erro) break; }
+    } catch (_) {}
+  };
   try {
     await chrome.tabs.update(tabId, { url: OFS_URL });
     /* 1. Console aberto? */
@@ -84,26 +103,33 @@ async function ofsRodar(enviar, ctl, abaPainel) {
     }
     await voltar();
     /* 2. Exporta uma base por vez; a rotina anda sozinha na página e aqui só se acompanha */
-    const arqs = [];
-    for (let i = 0; i < OFS_BASES.length; i++) {
-      const b = OFS_BASES[i], ini = Date.now();
-      enviar({ tipo: 'ofs-passo', passo: 2 + i, txt: 'Exportando ' + b.nome + ' (' + (i + 1) + ' de ' + OFS_BASES.length + ')' });
-      await ofsNaAba(tabId, ofsExportar, [b]);
+    const arqs = [], tarefas = [];
+    for (const dia of dias || [ofsHoje()]) for (const b of OFS_BASES) tarefas.push({ dia, b });
+    for (let i = 0; i < tarefas.length; i++) {
+      const { dia, b } = tarefas[i], ini = Date.now();
+      enviar({ tipo: 'ofs-passo', passo: 2 + i, dia, txt: 'Exportando ' + b.nome + (dias ? ' de ' + dia.split('-').reverse().join('/') : '') + ' (' + (i + 1) + ' de ' + tarefas.length + ')' });
+      await ofsNaAba(tabId, ofsExportar, [b, dia, !!dias]);
       for (;;) {
         await ofsDorme(1000); conferir();
         const s = await ofsNaAba(tabId, ofsAndamento).catch(() => null);
         if (!s) throw new Error('A página do OFS recarregou durante a exportação de "' + b.nome + '".');
         if (s.erro) throw new Error(s.erro);
-        if (s.fim) { arqs.push({ name: s.nome, text: s.text }); break; }
+        if (s.fim) {
+          if (dias) enviar({ tipo: 'ofs-arq', dia, base: b.nome, name: s.nome, text: s.text });
+          else arqs.push({ name: s.nome, text: s.text });
+          break;
+        }
         if (!naFrente && Date.now() - ini > 100000 && s.passo !== 'gerando o arquivo') await mostrar();
         if (Date.now() - ini > OFS_BASE_MIN * 60000) throw new Error('O OFS não entregou "' + b.nome + '" em ' + OFS_BASE_MIN + ' min (parou em: ' + s.passo + ').');
       }
     }
     await voltar();
+    await dataHoje();
     enviar({ tipo: 'ofs-fim', arqs });
   } finally {
     chrome.tabs.onRemoved.removeListener(aoFechar);
     await tirarAtiva();
+    await dataHoje();
     if (!fechada) { try { await chrome.tabs.remove(tabId); } catch (_) {} }
   }
 }
@@ -126,7 +152,8 @@ function ofsAndamento() {
   if (s.fim) s.text = '';
   return r;
 }
-function ofsExportar(base) {
+/* base null: só troca a data */
+function ofsExportar(base, dia, exigeData) {
   const S = window.__jofs = { passo: 'início', erro: '', fim: false, nome: '', text: '' };
   const dorme = ms => new Promise(r => setTimeout(r, ms));
   const ve = e => !!(e && e.getClientRects().length);
@@ -148,7 +175,38 @@ function ofsExportar(base) {
   }, 30000, 'Não encontrei "' + base.caminho[ate] + '" na árvore do OFS.');
   const cabecalho = () => { const c = [...document.querySelectorAll('.page-header-description')].find(ve); return c ? norma(c.textContent) : ''; };
 
+  /* data da barra superior ("Terça-feira, Dezembro 29º, 2026"), escolhida no calendário dela */
+  const MESES = ['JANEIRO', 'FEVEREIRO', 'MARCO', 'ABRIL', 'MAIO', 'JUNHO', 'JULHO', 'AGOSTO', 'SETEMBRO', 'OUTUBRO', 'NOVEMBRO', 'DEZEMBRO'];
+  const botaoData = () => [...document.querySelectorAll('.toolbar-date-picker-button')].find(ve);
+  const dataAtual = () => {
+    const b = botaoData(), m = b && norma(b.getAttribute('aria-label') || b.textContent).match(/([A-Z]+) (\d{1,2})[^\d,]*, (\d{4})/), k = m ? MESES.indexOf(m[1]) : -1;
+    return k < 0 ? '' : m[3] + '-' + String(k + 1).padStart(2, '0') + '-' + m[2].padStart(2, '0');
+  };
+  const calendario = () => [...document.querySelectorAll('.toolbar-date-range-picker-calendar')].find(ve);
+  const irParaData = async () => {
+    try { await espera(dataAtual, 20000, 'Não consegui ler a data na barra superior do OFS.'); } catch (e) { if (exigeData) throw e; return; }
+    if (dataAtual() === dia) return;
+    const [a, m, d] = dia.split('-').map(Number), br = dia.split('-').reverse().join('/');
+    if (!calendario()) botaoData().click();
+    await espera(calendario, 15000, 'O calendário do OFS não abriu.');
+    await dorme(500);
+    for (let i = 0; ; i++) {
+      const c = calendario(); if (!c) throw new Error('O calendário do OFS fechou antes de escolher ' + br + '.');
+      const td = [...c.querySelectorAll('td[data-day]')].find(t => +t.dataset.day === d && +t.dataset.month === m - 1 && +t.dataset.year === a);
+      if (td) { (td.querySelector('a') || td).click(); break; }
+      const um = c.querySelector('td[data-day]'); if (!um || i > 36) throw new Error('Não encontrei ' + br + ' no calendário do OFS.');
+      const seta = c.querySelector(+um.dataset.year * 12 + +um.dataset.month > a * 12 + m - 1 ? '.ui-datepicker-prev' : '.ui-datepicker-next');
+      if (!seta) throw new Error('Não encontrei ' + br + ' no calendário do OFS.');
+      seta.click(); await dorme(500);
+    }
+    await espera(() => dataAtual() === dia, 30000, 'O OFS não mudou para ' + br + '.');
+    await dorme(2500);
+  };
+
   (async () => {
+    S.passo = 'data';
+    if (dia) await irParaData();
+    if (!base) { S.fim = true; return; }
     S.passo = 'árvore';
     for (let i = 0; i < base.caminho.length; i++) {
       const no = await acharNo(i);
@@ -181,6 +239,7 @@ function ofsExportar(base) {
     const itens = await espera(() => { const l = botoes('.app-menu-container button.menu-item', /^\s*Exportar\s*$/); return l.length ? l : null; }, 15000, 'O menu Ações não tem "Exportar" para "' + base.nome + '" (falta permissão neste usuário?).');
     if (itens.length !== 1) throw new Error('O menu Ações tem mais de um "Exportar". Parei sem clicar.');
     if (cabecalho() !== norma(base.nome)) throw new Error('A tela do OFS mudou de "' + base.nome + '" antes de exportar.');
+    if (exigeData && dataAtual() !== dia) throw new Error('A data do OFS mudou antes de exportar.');
 
     /* o OFS monta o CSV na memória e clica num link de download: o conteúdo é lido e o download não acontece */
     const criar = URL.createObjectURL, clicar = HTMLAnchorElement.prototype.click, blobs = new Map();
@@ -193,6 +252,10 @@ function ofsExportar(base) {
       await espera(() => achou, 270000, 'O OFS não gerou o arquivo de "' + base.nome + '".');
     } finally { URL.createObjectURL = criar; HTMLAnchorElement.prototype.click = clicar; }
     if (!norma(achou.nome).includes(norma(base.nome))) throw new Error('O OFS gerou "' + achou.nome + '" em vez da base "' + base.nome + '".');
+    if (exigeData) {
+      const [a, m, d] = dia.split('-'), n = achou.nome.match(/_(\d{1,2})_(\d{1,2})_(\d{2,4})\D*$/);
+      if (!n || +n[1] !== +d || +n[2] !== +m || n[3].slice(-2) !== a.slice(-2)) throw new Error('O OFS gerou "' + achou.nome + '", que não é do dia ' + d + '/' + m + '/' + a + '.');
+    }
     S.text = await achou.blob.text(); S.nome = achou.nome; S.passo = 'pronto'; S.fim = true;
   })().catch(e => { S.erro = String((e && e.message) || e); });
 }
