@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<script>window.APP_BUILD_ID='2026-12-30T20:30:00-03:00';/* fica no comeco: as abas abertas leem so os primeiros 600 bytes */</script>
+<script>window.APP_BUILD_ID='2026-12-30T21:30:00-03:00';/* fica no comeco: as abas abertas leem so os primeiros 600 bytes */</script>
 <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
@@ -25853,6 +25853,15 @@ function _ofsExtConferir(base){
   }
   if(!base.atividades)throw new Error('As bases não têm atividades de PI, MA, PA, AM ou AP.');
 }
+/* o navegador pode encerrar a extensão no meio: recomeça sozinho, até 2 vezes */
+async function _ofsExtRetomar(R){
+  R.retomou=(R.retomou||0)+1;
+  if(R.retomou>2){_ofsExtFalhou('A extensão parou durante a atualização.');return;}
+  R.vivo=Date.now();_ofsAbBotao('OFS · retomando',true,'A extensão parou; recomeçando sozinho');
+  await new Promise(r=>setTimeout(r,3000));
+  if(_ofsExt!==R||R.aplicando)return;
+  R.vivo=Date.now();window.postMessage({jarvisAtrixPedido:true,tipo:'ofs'},location.origin);
+}
 async function _ofsExtAplicar(arqs){
   const R=_ofsExt;if(!R||R.aplicando)return;R.aplicando=true;
   try{
@@ -25899,7 +25908,7 @@ window.addEventListener('message',e=>{
     if(/na árvore do OFS/.test(msg)&&_atxExt&&_atxExt.versao==='1.1.0')msg+=' Abra o OFS, clique em "GIGA+ NACIONAL" (abaixo dos favoritos com estrela) e clique em OFS de novo. Para não repetir, atualize a extensão do Jarvis para a versão 1.1.1.';
     _ofsExtFalhou(msg);
   }
-  else if(d.tipo==='ofs-desconectado')_ofsExtFalhou('A extensão parou durante a atualização.');
+  else if(d.tipo==='ofs-desconectado')_ofsExtRetomar(_ofsExt);
 });
 function _ofsExtInstrucoes(qual){
   const prod=qual==='Prod. OFS';
@@ -25943,7 +25952,7 @@ function _ofsProdBotao(txt,rodando,titulo,cor){
 }
 /* dias a baixar: da última data que o painel tem (inclusive, para completar o dia) até ontem */
 function _ofsProdDias(){
-  const ult=ofsRows.reduce((m,r)=>r.dtStr>m?r.dtStr:m,''),mais=(d,n)=>new Date(Date.parse(d+'T12:00:00Z')+n*86400000).toISOString().slice(0,10),ontem=mais(_ofsAutoDia(),-1),dias=[];
+  const ult=ofsPeriodoLimites().ate,mais=(d,n)=>new Date(Date.parse(d+'T12:00:00Z')+n*86400000).toISOString().slice(0,10),ontem=mais(_ofsAutoDia(),-1),dias=[];
   if(ult)for(let d=ult;d<=ontem;d=mais(d,1))dias.push(d);
   return{ult,ontem,dias};
 }
@@ -25976,6 +25985,21 @@ function _ofsProdFalhou(R,msg){
   _ofsProdEncerrar(R);_ofsProdBotao('Prod. OFS !',false,msg+' O painel não foi alterado. Clique para tentar de novo.','erro');
   _ghToast('Prod. OFS: '+msg+' O painel não foi alterado.','#ea580c',12000);
 }
+/* o navegador pode encerrar a extensão no meio: continua sozinho do primeiro dia incompleto (até 3 vezes sem avançar) */
+async function _ofsProdRetomar(R){
+  try{await R.fila;}catch(_){}
+  if(R.fim||_ofsProd!==R)return;
+  let n=0;while(n<R.dias.length&&(R.prontos.get(R.dias[n])||new Map()).size>=2)n++;
+  const falta=R.dias.slice(n);
+  if(!falta.length){_ofsProdTerminar(R,'');return;}
+  R.semAvanco=n*2>(R.feitos||0)?1:(R.semAvanco||0)+1;
+  if(R.erro||R.semAvanco>3){_ofsProdTerminar(R,'A extensão parou durante a atualização.');return;}
+  R.feitos=n*2;for(const d of falta)R.prontos.delete(d);
+  _ofsProdBotao('Prod. OFS · '+R.feitos+'/'+R.total,true,'A extensão parou; continuando de '+_ofsProdBr(falta[0]));
+  await new Promise(r=>setTimeout(r,3000));
+  if(R.fim||_ofsProd!==R)return;
+  R.vivo=Date.now();window.postMessage({jarvisAtrixPedido:true,tipo:'ofs',dias:falta},location.origin);
+}
 async function _ofsProdTerminar(R,erro){
   if(R.fim)return;R.fim=true;
   try{await R.fila;}catch(_){}
@@ -25987,17 +26011,20 @@ async function _ofsProdTerminar(R,erro){
   const de=_ofsProdBr(ok[0]),ate=_ofsProdBr(ok[ok.length-1]),per=ok.length>1?de+' a '+ate:de;
   const arqs=ok.flatMap(d=>[...R.prontos.get(d).values()]).filter(a=>a.linhas.length);
   const daqui=arqs.reduce((n,a)=>n+ofsSepararUf(a.linhas).dentro.length,0);
-  if(!daqui){_ofsProdFalhou(R,erro||'O OFS não tem atividades concluídas do PA ou do MA em '+per+'.');return;}
+  if(!daqui&&erro){_ofsProdFalhou(R,erro);return;}
+  const perDe=ofsPeriodoLimites().de,perAte=ok[ok.length-1];
   try{
     _ofsProdBotao('Prod. OFS · '+R.total+'/'+R.total,true,'Somando os concluídos ao painel');await new Promise(r=>setTimeout(r,60));
     const at=new Date().toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
-    await procOfsFiles(arqs.map(a=>({name:a.name,raw:true,linhas:a.linhas})),{nome:'Prod. OFS '+at+' ('+per+', só concluídas)'});
+    if(!daqui){/* nada concluído nesses dias: só o fim do período avança */
+      ofsMeta={...ofsMeta,perDe,perAte,uploadedAtIso:new Date().toISOString()};ofsPeriodoTodo();saveOfsState();renderOfs();
+    }else await procOfsFiles(arqs.map(a=>({name:a.name,raw:true,linhas:a.linhas})),{nome:'Prod. OFS '+at+' ('+per+', só concluídas)',perDe,perAte});
     clearTimeout(remoteSaveTimer);
     let sinc=false;try{sinc=await saveGhState(false)===true;}catch(_){}
     if(!sinc)saveState();
     _ofsProdEncerrar(R);
     const s=new Set(ok),noPainel=ofsRows.filter(r=>s.has(r.dtStr)&&r.status==='concluído').length;
-    const resumo=per+': '+daqui.toLocaleString('pt-BR')+' atividades concluídas do PA e do MA, '+noPainel.toLocaleString('pt-BR')+' dos técnicos cadastrados';
+    const resumo=per+': '+daqui.toLocaleString('pt-BR')+' atividades concluídas do PA e do MA, '+noPainel.toLocaleString('pt-BR')+' dos técnicos cadastrados. Período do painel: '+_ofsProdBr(perDe)+' a '+_ofsProdBr(ofsPeriodoLimites().ate);
     if(erro){
       _ofsProdBotao('Prod. OFS !',false,'Atualizado só até '+ate+'. '+erro+' Clique para continuar dali.','erro');
       _ghToast('Prod. OFS parou no meio: '+erro+' O que veio completo entrou no painel ('+resumo+'). Clique de novo para continuar.','#ea580c',14000);
@@ -26011,12 +26038,12 @@ window.addEventListener('message',e=>{
   if(e.source!==window||e.origin!==location.origin)return;
   const d=e.data,R=_ofsProd;if(!d||d.jarvisAtrixExt!==true||!R||R.fim)return;
   if(/^ofs-/.test(d.tipo||'')){R.vivo=Date.now();_ofsProdMarcar(true);}
-  if(d.tipo==='ofs-passo')_ofsProdBotao('Prod. OFS · '+Math.min(R.total,Math.max(0,(Number(d.passo)||1)-1))+'/'+R.total,true,String(d.txt||''));
+  if(d.tipo==='ofs-passo')_ofsProdBotao('Prod. OFS · '+Math.min(R.total,(R.feitos||0)+Math.max(0,(Number(d.passo)||1)-1))+'/'+R.total,true,String(d.txt||''));
   else if(d.tipo==='ofs-login'){_ofsProdBotao('Prod. OFS · login',true,String(d.txt||''));_ghToast(String(d.txt||''),'#ea580c',15000);}
   else if(d.tipo==='ofs-arq')R.fila=R.fila.then(()=>new Promise(r=>setTimeout(r,20))).then(()=>{if(!R.erro)_ofsProdReceber(R,d);}).catch(x=>{R.erro=R.erro||String((x&&x.message)||x);});
   else if(d.tipo==='ofs-fim')_ofsProdTerminar(R,'');
   else if(d.tipo==='ofs-erro')_ofsProdTerminar(R,String(d.msg||'Erro na extensão.'));
-  else if(d.tipo==='ofs-desconectado')_ofsProdTerminar(R,'A extensão parou durante a atualização.');
+  else if(d.tipo==='ofs-desconectado')_ofsProdRetomar(R);
 });
 /* ── Atualização automática do Abertos OFS (pedido do usuário, 2026-12-30): o 1º clique do dia no botão OFS liga a
    contagem; a partir dele, a cada 90 min, das 08:00 às 17:00 (Brasília), a base atualiza sozinha pela extensão.
@@ -32702,9 +32729,17 @@ async function ofsRebuscar(){
   saveOfsState();renderOfs();ofsAtualizarContador();updateCentralStatus();saveState();
   return true;
 }
+/* período do painel (pedido do usuário, 2026-12-30): o início é sempre o mesmo e só o fim avança, até ontem (D-1) no
+   Prod. OFS. perDe/perAte guardam o que já foi coberto, mesmo sem atividade dos técnicos na primeira ou na última data */
+function ofsPeriodoLimites(rows=ofsRows,meta=ofsMeta){
+  let de=(meta&&meta.perDe)||'',ate=(meta&&meta.perAte)||'';
+  for(const r of rows){if(!r.dtStr)continue;if(!de||r.dtStr<de)de=r.dtStr;if(r.dtStr>ate)ate=r.dtStr;}
+  return{de,ate};
+}
+/* todo: mostra o período inteiro e acompanha o fim quando chega base nova, também a de outro aparelho */
 function ofsPeriodoTodo(){
-  const d=ofsRows.filter(r=>r.dtStr).map(r=>r.dtStr).sort();
-  ofsFilter.dtStart=d[0]||'';ofsFilter.dtEnd=d[d.length-1]||'';ofsFilter.months=[];ofsFilter.weeks=[];
+  const l=ofsPeriodoLimites();
+  ofsFilter.dtStart=l.de;ofsFilter.dtEnd=l.ate;ofsFilter.months=[];ofsFilter.weeks=[];ofsFilter.todo=true;
 }
 function ofsAtualizarContador(){const nb=document.getElementById('nb-ofs');if(nb){const n=slnOfsRows().length;nb.textContent=n;nb.style.display=n?'':'none';}}
 let _ofsUfFeita='';
@@ -33104,9 +33139,9 @@ function ofsReadRows(raw,fname){
 function applyOfsRows(out,fname,opts={}){
   ofsRows=ofsSanitizeRows(out);
   ofsFilter={uf:[],grupo:[],dtStart:'',dtEnd:'',months:[],weeks:[]};
-  ofsPeriodoTodo();
   const _uat=new Date().toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'});
-  ofsMeta={ger:OFS_GERACAO,resumo:opts.resumo||'',fname,loaded:true,uploadedAt:_uat,uploadedAtIso:new Date().toISOString(),cleared:false,clearedAt:'',baseDesde:opts.baseDesde||(ofsMeta&&ofsMeta.baseDesde)||'',baseAt:opts.baseAt||(ofsMeta&&ofsMeta.baseAt)||''};
+  ofsMeta={ger:OFS_GERACAO,resumo:opts.resumo||'',fname,loaded:true,uploadedAt:_uat,uploadedAtIso:new Date().toISOString(),cleared:false,clearedAt:'',baseDesde:opts.baseDesde||(ofsMeta&&ofsMeta.baseDesde)||'',baseAt:opts.baseAt||(ofsMeta&&ofsMeta.baseAt)||'',perDe:opts.baseDesde?'':opts.perDe||(ofsMeta&&ofsMeta.perDe)||'',perAte:opts.baseDesde?'':opts.perAte||(ofsMeta&&ofsMeta.perAte)||''};
+  ofsPeriodoTodo();
   saveOfsState();
   renderOfs();
   ofsAtualizarContador();
@@ -33169,7 +33204,7 @@ async function procOfsFiles(parsedFiles,opts={}){
   if(semRegistro.length)aviso+=` · sem registros aproveitados: ${semRegistro.slice(0,4).join(', ')}${semRegistro.length>4?' e mais '+(semRegistro.length-4):''}`;
   if(!gravou)aviso+=' · atenção: a base não coube neste aparelho e vale só até recarregar a página';
   if(out.length>OFS_SYNC_MAX)aviso+=` · a sincronização leva as ${OFS_SYNC_MAX} atividades mais recentes`;
-  applyOfsRows(out,name,{resumo:'Último anexo: '+aviso,baseDesde:masterFile?at:'',baseAt:at});
+  applyOfsRows(out,name,{resumo:'Último anexo: '+aviso,baseDesde:masterFile?at:'',baseAt:at,perDe:opts.perDe,perAte:opts.perAte});
   if(masterFile&&csvFiles.length){
     const blob=ofsBuildUpdatedWorkbook(masterFile,csvFiles);
     if(blob)ofsDownloadWorkbook(blob,`Relatorio_OFS_MOP-EPS_atualizado_${new Date().toISOString().slice(0,10)}.xlsx`);
@@ -33199,6 +33234,12 @@ function ofsLegacyAllToArr(v){if(Array.isArray(v))return v;if(!v||v==='all')retu
    sobrescrita incondicional. ofsFilter continua sempre restaurado da cópia local —
    filtro é preferência de tela, não dado compartilhado, e nunca fez parte de
    buildState() mesmo. */
+/* filtro salvo antes de existir o 'todo': se cobria a base inteira daquele momento, passa a acompanhar o período */
+function ofsFiltroAntigo(s){
+  if(!s.filter||s.filter.todo!==undefined||!Array.isArray(s.rows)||!s.rows.length)return;
+  const l=ofsPeriodoLimites(s.rows,s.meta);
+  if((s.filter.dtStart||l.de)<=l.de&&(s.filter.dtEnd||l.ate)>=l.ate)ofsFilter.todo=true;
+}
 function restoreOfsState(){
   ofsBaseRecuperarInfo();
   setTimeout(ofsConferirUf,1500);
@@ -33212,6 +33253,7 @@ function restoreOfsState(){
       ofsMeta=s.meta||{fname:'',loaded:true};
     }
     if(s.filter)ofsFilter={...ofsFilter,...s.filter,uf:ofsLegacyAllToArr(s.filter.uf),grupo:ofsLegacyAllToArr(s.filter.grupo),months:asArr(s.filter.months),weeks:asArr(s.filter.weeks)};
+    ofsFiltroAntigo(s);
     const nb=document.getElementById('nb-ofs');if(nb){nb.textContent=slnOfsRows().length;nb.style.display=ofsRows.length?'':'none';}
     const tsEl=document.getElementById('ts-ofs');if(tsEl&&ofsMeta.uploadedAt)tsEl.textContent='Anexado '+ofsMeta.uploadedAt;
   }catch(e){console.warn('OFS restore failed:',e);}
@@ -33225,6 +33267,7 @@ async function restoreOfsStateFromIndexedDb(){
       ofsMeta=s.meta||{fname:'',loaded:true};
     }
     if(s.filter)ofsFilter={...ofsFilter,...s.filter,uf:ofsLegacyAllToArr(s.filter.uf),grupo:ofsLegacyAllToArr(s.filter.grupo),months:asArr(s.filter.months),weeks:asArr(s.filter.weeks)};
+    ofsFiltroAntigo(s);
     const nb=document.getElementById('nb-ofs');if(nb){nb.textContent=slnOfsRows().length;nb.style.display=ofsRows.length?'':'none';}
     const tsEl=document.getElementById('ts-ofs');if(tsEl&&ofsMeta.uploadedAt)tsEl.textContent='Anexado '+ofsMeta.uploadedAt;
     renderOfs();updateCentralStatus();
@@ -33499,6 +33542,7 @@ function ofsApplyDateFilter(){
   const s=document.getElementById('ofs-dt-start')?.value;
   const e=document.getElementById('ofs-dt-end')?.value;
   if(s)ofsFilter.dtStart=s;if(e)ofsFilter.dtEnd=e;
+  {const l=ofsPeriodoLimites();ofsFilter.todo=ofsFilter.dtStart===l.de&&ofsFilter.dtEnd===l.ate;}
   renderOfs();
 }
 function renderOfs(){
@@ -33506,6 +33550,7 @@ function renderOfs(){
   if(!empty||!dash)return;
   if(!ofsRows.length){empty.style.display='';dash.style.display='none';ofsRenderVazio();ofsConferirBase();updateClearBtns();return;}
   empty.style.display='none';dash.style.display='';
+  if(ofsFilter.todo){const l=ofsPeriodoLimites();ofsFilter.dtStart=l.de;ofsFilter.dtEnd=l.ate;}
   document.getElementById('ofs-fname').textContent=ofsMeta.fname||'';
   {const el=document.getElementById('ofs-resumo'),com=new Set(ofsRows.map(r=>r.tecnico));
    const sem=ofsPresTecnicos().map(t=>t.nome).filter(n=>!com.has(n));
@@ -33539,7 +33584,7 @@ function renderOfs(){
    mselRender('ofs-sel-sem',weeks,ofsFilter.weeks,{allLabel:'Semana...',labelFn:semLbl,onChange:(v)=>{ofsFilter.weeks=v;renderOfs();saveOfsState();}});}
   const rows=ofsFilteredRows();
   const filtDates=rows.filter(r=>r.dtStr).map(r=>r.dtStr).sort();
-  const per=filtDates.length?`${filtDates[0].split('-').reverse().join('/')} – ${filtDates[filtDates.length-1].split('-').reverse().join('/')}`:'-';
+  const per=ofsFilter.todo&&!ofsFilter.months.length&&!ofsFilter.weeks.length?ofsFilter.dtStart.split('-').reverse().join('/')+' – '+ofsFilter.dtEnd.split('-').reverse().join('/'):filtDates.length?`${filtDates[0].split('-').reverse().join('/')} – ${filtDates[filtDates.length-1].split('-').reverse().join('/')}`:'-';
   const perEl=document.getElementById('ofs-periodo');if(perEl)perEl.textContent=per;
   const tecs=ofsCalcTecnicos(rows);
   const stCounts={};for(const r of rows)stCounts[r.status]=(stCounts[r.status]||0)+1;
