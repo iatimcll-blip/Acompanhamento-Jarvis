@@ -1,0 +1,75 @@
+name: OFS Abertos Sync
+
+# Botão "OFS" do painel Abertos OFS: exporta R3 e GIGA+ NACIONAL do Oracle Field Service (data de hoje)
+# e grava a base na sincronização. Ver scraper/ofs_export.js.
+# - Roda num servidor do GitHub. Se a Microsoft pedir autenticação, o agente solicita o Microsoft
+#   Authenticator (o número aparece no painel), como nos botões do BI, e usa a mesma sessão cifrada.
+# - Secrets: PBI_SESSION (já existe) e OFS_USUARIO (só o nome de usuário do OFS, sem senha).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # hora do clique (para não disparar o Authenticator de um pedido que ficou parado na fila)
+  pedido:
+    runs-on: ubuntu-latest
+    outputs:
+      em: ${{ steps.v.outputs.em }}
+    steps:
+      - id: v
+        run: echo "em=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+  nuvem:
+    needs: pedido
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # um por vez com os botões do BI: compartilham a sessão da Microsoft
+    concurrency:
+      group: pbi-sessao
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Painel publicado (repositório público)
+        uses: actions/checkout@v4
+        with:
+          repository: iatimcll-blip/iatimcll-blip.github.io
+          path: publico
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install dependencies
+        working-directory: scraper
+        run: npm install
+      - name: Install Chromium
+        working-directory: scraper
+        run: npx playwright install --with-deps chromium
+      - name: Última sessão aprovada (cifrada)
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/pbi-cache
+          key: pbi-sessao-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: pbi-sessao-
+      - name: Exportar do OFS
+        id: exp
+        working-directory: scraper
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPO: ${{ github.repository }}
+          GITHUB_BRANCH: main
+          PBI_PANEL_FILE: ../publico/Acompanhamento-Jarvis/painel_jarvis.html
+          PBI_SESSION: ${{ secrets.PBI_SESSION }}
+          PBI_SESSAO_CACHE: ${{ runner.temp }}/pbi-cache/sessao.bin
+          PBI_AUTH_DIR: ${{ runner.temp }}/pbi-auth
+          PBI_PEDIDO_EM: ${{ needs.pedido.outputs.em }}
+          PBI_PRAZO_MIN: '24'
+          OFS_USUARIO: ${{ secrets.OFS_USUARIO }}
+          TZ: America/Sao_Paulo
+        run: node ofs_export.js
+      - name: Guardar a sessão aprovada (cifrada)
+        if: always() && steps.exp.outputs.sessao == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/pbi-cache
+          key: pbi-sessao-${{ github.run_id }}-${{ github.run_attempt }}
