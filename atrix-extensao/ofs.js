@@ -83,7 +83,7 @@ async function ofsRodar(enviar, ctl, abaPainel, dias) {
     voltouData = true;
     try {
       await ofsNaAba(tabId, ofsExportar, [null, ofsHoje(), true]);
-      for (let i = 0; i < 20 && !fechada; i++) { await ofsDorme(700); const s = await ofsNaAba(tabId, ofsAndamento); if (!s || s.fim || s.erro) break; }
+      for (let i = 0; i < 90 && !fechada; i++) { await ofsDorme(700); const s = await ofsNaAba(tabId, ofsAndamento); if (!s || s.fim || s.erro) break; }
     } catch (_) {}
   };
   try {
@@ -124,7 +124,8 @@ async function ofsRodar(enviar, ctl, abaPainel, dias) {
           else arqs.push({ name: s.nome, text: s.text });
           break;
         }
-        if (!naFrente && Date.now() - ini > 100000 && s.passo !== 'gerando o arquivo') await mostrar();
+        /* escondida, a troca de data pode não andar: depois de 40 s nela a aba vem para a frente */
+        if (!naFrente && s.passo !== 'gerando o arquivo' && Date.now() - ini > (/^data/.test(s.passo) ? 40000 : 100000)) await mostrar();
         if (Date.now() - ini > OFS_BASE_MIN * 60000) throw new Error('O OFS não entregou "' + b.nome + '" em ' + OFS_BASE_MIN + ' min (parou em: ' + s.passo + ').');
       }
     }
@@ -192,19 +193,33 @@ function ofsExportar(base, dia, exigeData) {
     try { await espera(dataAtual, 20000, 'Não consegui ler a data na barra superior do OFS.'); } catch (e) { if (exigeData) throw e; return; }
     if (dataAtual() === dia) return;
     const [a, m, d] = dia.split('-').map(Number), br = dia.split('-').reverse().join('/');
-    if (!calendario()) botaoData().click();
-    await espera(calendario, 15000, 'O calendário do OFS não abriu.');
-    await dorme(500);
-    for (let i = 0; ; i++) {
-      const c = calendario(); if (!c) throw new Error('O calendário do OFS fechou antes de escolher ' + br + '.');
-      const td = [...c.querySelectorAll('td[data-day]')].find(t => +t.dataset.day === d && +t.dataset.month === m - 1 && +t.dataset.year === a);
-      if (td) { (td.querySelector('a') || td).click(); break; }
-      const um = c.querySelector('td[data-day]'); if (!um || i > 36) throw new Error('Não encontrei ' + br + ' no calendário do OFS.');
-      const seta = c.querySelector(+um.dataset.year * 12 + +um.dataset.month > a * 12 + m - 1 ? '.ui-datepicker-prev' : '.ui-datepicker-next');
-      if (!seta) throw new Error('Não encontrei ' + br + ' no calendário do OFS.');
-      seta.click(); await dorme(500);
+    /* uma escolha no calendário; devolve o motivo quando não deu para clicar no dia */
+    const escolher = async () => {
+      if (!calendario()) { const b = botaoData(); if (!b) return 'a barra da data sumiu'; b.click(); }
+      for (let i = 0; i < 20 && !calendario(); i++) await dorme(300);
+      await dorme(700);
+      for (let i = 0; i < 37; i++) {
+        const c = calendario(); if (!c) return 'o calendário fechou';
+        const td = [...c.querySelectorAll('td[data-day]')].find(t => +t.dataset.day === d && +t.dataset.month === m - 1 && +t.dataset.year === a);
+        if (td) { (td.querySelector('a') || td).click(); return ''; }
+        const um = c.querySelector('td[data-day]'); if (!um) return 'o calendário veio vazio';
+        const seta = c.querySelector(+um.dataset.year * 12 + +um.dataset.month > a * 12 + m - 1 ? '.ui-datepicker-prev' : '.ui-datepicker-next');
+        if (!seta) return 'o dia não aparece no calendário';
+        seta.click(); await dorme(500);
+      }
+      return 'o dia não aparece no calendário';
+    };
+    /* logo depois de abrir, o OFS ainda remonta a tela, fecha o calendário e perde a escolha:
+       insiste até a barra superior mostrar o dia pedido e continuar nele */
+    const limite = Date.now() + 200000;
+    for (let motivo = '', n = 1; ; n++) {
+      S.passo = 'data ' + br + ' (tentativa ' + n + ')';
+      motivo = await escolher();
+      for (let i = 0; !motivo && i < 25 && dataAtual() !== dia; i++) await dorme(400);
+      if (dataAtual() === dia) { await dorme(1500); if (dataAtual() === dia) break; }
+      if (Date.now() > limite) throw new Error('O OFS não mudou para ' + br + (motivo ? ' (' + motivo + ')' : '') + '.');
+      await dorme(1500);
     }
-    await espera(() => dataAtual() === dia, 30000, 'O OFS não mudou para ' + br + '.');
     await dorme(2500);
   };
 
