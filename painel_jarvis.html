@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<script>window.APP_BUILD_ID='2026-12-30T10:00:00-03:00';/* fica no comeco: as abas abertas leem so os primeiros 600 bytes */</script>
+<script>window.APP_BUILD_ID='2026-12-30T10:30:00-03:00';/* fica no comeco: as abas abertas leem so os primeiros 600 bytes */</script>
 <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
@@ -18,7 +18,7 @@
    (Chart.defaults.animation=false) usa o original. */
 (function(){
   if(!window.Chart)return;
-  const guarda=new WeakMap(),cx=document.createElement('canvas').getContext('2d');
+  const guarda=new WeakMap(),temaDe=new WeakMap(),cx=document.createElement('canvas').getContext('2d');
   const rgb=v=>{v=String(v).trim();const m=v.match(/^var\((--[\w-]+)/);if(m)v=getComputedStyle(document.body).getPropertyValue(m[1]).trim();
     cx.fillStyle='#010203';cx.fillStyle=v;const s=cx.fillStyle;if(s==='#010203')return null;
     if(s[0]==='#')return[1,3,5].map(i=>parseInt(s.substr(i,2),16));const n=s.match(/[\d.]+/g).map(Number);return n[3]<.1?null:n.slice(0,3)};
@@ -26,24 +26,29 @@
   const razao=(a,b)=>{const x=lum(a),y=lum(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
   const legivel=(cor,dk)=>{const o=rgb(cor);if(!o)return cor;const bg=dk?[24,34,56]:[255,255,255],p=dk?255:0;let c=o,t=0;
     while(razao(c,bg)<5&&t<1){t+=.05;c=o.map(v=>Math.round(v+(p-v)*t))}return t?'rgb('+c.join(',')+')':cor};
-  const orig=(o,k)=>{let g=guarda.get(o);if(!g)guarda.set(o,g={});if(!(k in g))g[k]=o[k];return g[k]};
+  /* o Chart.js recria as opções a cada atualização: o original é guardado por gráfico e posição.
+     Valor diferente do que foi aplicado aqui = opção nova, vira o original */
+  const orig=(ch,pos,o,k)=>{let g=guarda.get(ch);if(!g)guarda.set(ch,g={});const q=g[pos+k];if(q&&JSON.stringify(q.apl)===JSON.stringify(o[k]))return q.org;g[pos+k]={org:o[k],apl:o[k]};return o[k]};
+  const anota=(ch,pos,o)=>{const g=guarda.get(ch);['color','font'].forEach(k=>{if(g[pos+k])g[pos+k].apl=o[k]})};
   const ajusta=ch=>{
     const op=ch.config&&ch.config._config&&ch.config._config.options;if(!op)return;
-    const dk=document.body&&document.body.dataset.theme==='dark',exporta=Chart.defaults.animation===false,min=ch.canvas&&ch.canvas.clientWidth&&ch.canvas.clientWidth<420?10:11;
-    const trata=(o,padrao)=>{const c=orig(o,'color'),f=orig(o,'font');
+    const dk=document.body&&document.body.dataset.theme==='dark',exporta=Chart.defaults.animation===false;if(!exporta)temaDe.set(ch,dk);const min=ch.canvas&&ch.canvas.clientWidth&&ch.canvas.clientWidth<420?10:11;
+    const trata=(pos,o,padrao)=>{ajeita(pos,o,padrao);anota(ch,pos,o)};
+    const ajeita=(pos,o,padrao)=>{const c=orig(ch,pos,o,'color'),f=orig(ch,pos,o,'font');
       if(exporta){if(c===undefined)delete o.color;else o.color=c;if(f===undefined)delete o.font;else o.font=f;return}
       if(c===undefined){if(padrao&&dk)o.color='#a9c6d4';else delete o.color}else if(typeof c==='string')o.color=legivel(c,dk);
-      if(f&&typeof f==='object'&&f.size<min)o.font=Object.assign({},f,{size:min})};
+      if(f&&typeof f==='object')o.font=f.size<min?Object.assign({},f,{size:min}):f};
     try{
-      Object.values(op.scales||{}).forEach(s=>{if(!s||typeof s!=='object')return;if(s.display===false)return;if(!s.ticks)s.ticks={};trata(s.ticks,true)});
-      const pl=op.plugins||{};if(pl.legend&&pl.legend.display!==false){if(!pl.legend.labels)pl.legend.labels={};trata(pl.legend.labels,true)}
+      Object.entries(op.scales||{}).forEach(([id,s])=>{if(!s||typeof s!=='object')return;if(s.display===false)return;if(!s.ticks)s.ticks={};trata('eixo '+id+' ',s.ticks,true)});
+      const pl=op.plugins||{};if(pl.legend&&pl.legend.display!==false){if(!pl.legend.labels)pl.legend.labels={};trata('legenda ',pl.legend.labels,true)}
       const fora=d=>d&&typeof d==='object'&&typeof d.color==='string'&&/^(end|top|right)$/.test(d.align);
-      if(fora(pl.datalabels))trata(pl.datalabels);
-      (ch.data.datasets||[]).forEach(d=>{if(fora(d.datalabels))trata(d.datalabels)});
+      if(fora(pl.datalabels))trata('rotulo ',pl.datalabels);
+      (ch.data.datasets||[]).forEach((d,i)=>{if(fora(d.datalabels))trata('serie '+i+' ',d.datalabels)});
     }catch(e){console.warn('leitura do gráfico',e)}
   };
   Chart.register({id:'jarvisLeitura',beforeInit:ajusta,beforeUpdate:ajusta});
-  window.jarvisLeituraTema=()=>Object.values(Chart.instances).forEach(c=>{if(c.canvas&&c.canvas.offsetParent)try{c.update('none')}catch(e){}});
+  /* só os gráficos à vista que foram desenhados em outro tema */
+  window.jarvisLeituraTema=()=>Object.values(Chart.instances).forEach(c=>{if(c.canvas&&c.canvas.offsetParent&&temaDe.get(c)!==(document.body.dataset.theme==='dark'))try{c.update('none')}catch(e){}});
 })();
 </script>
 <script src="assets/vendor/pptxgenjs/pptxgen.bundle.js"></script>
@@ -34349,6 +34354,7 @@ function switchTab(tab,persist=true,skipRenderTabs=null){
   updateShellTitle(tab);
   closeMobileNav();
   updateClearBtns();
+  if(window.jarvisLeituraTema)setTimeout(jarvisLeituraTema,150);
 }
 function toggleTheme(){
   const dk=document.body.dataset.theme==='dark';
@@ -51447,6 +51453,16 @@ html body.nl:not([data-theme=dark]) ::placeholder{color:#5f6b78!important;opacit
 /* letras pequenas escritas direto no elemento (as das classes já foram ajustadas nas próprias regras) */
 html body.nl .panel :is([style*="font-size:7px"],[style*="font-size:8px"],[style*="font-size:8.5px"],[style*="font-size:9px"],[style*="font-size:9.5px"],[style*="font-size:10px"],[style*="font-size:10.5px"]){font-size:11px!important}
 html body.nl .panel :is(.r,.rl) small{font-size:11px}
+html body.nl[data-theme=dark] :is(.cc-calor,.cc-calor small):not(#_){color:#fff!important}
+html body.nl:not([data-theme=dark]) .cc-calor small:not(#_){color:#2c3b4c!important}
+html body.nl.e-exec:not([data-theme=dark]){--red:#c4231a}
+html body.nl.e-exec:not([data-theme=dark]) .ab-card{--tx3:#40505f}
+html body.nl:not([data-theme=dark]) :is(.wb-sub,.quick-mop-btn span):not(#_){color:#33475c!important;opacity:1}
+html body.nl:not([data-theme=dark]) .abc-os-ag:not(#_),html body.nl:not([data-theme=dark]) .abc-os-ag b:not(#_){color:#173fae!important}
+html body.nl:not([data-theme=dark]) #panel-warmap .wm-url-link{color:#0f5a9c!important}
+html body.nl:not([data-theme=dark]) .panel b[style*="var(--green)"]{color:#15713a!important}
+html body.nl:not([data-theme=dark]) #panel-ofs [style*="opacity:.75"]{opacity:1!important}
+html body.nl:not([data-theme=dark]) #panel-ofs b[style*="color:#64748b"]{color:#526375!important}
 /* escuro: casos pontuais */
 html body.nl.e-exec[data-theme=dark]{--purple:#c58cf2}
 html body.nl[data-theme=dark] #panel-warmap tr.wm-row-overdue{background:transparent!important}
