@@ -112,7 +112,7 @@ async function ofsRodar(enviar, ctl, abaPainel) {
 function ofsOnde() {
   if (location.host !== 'alloha.fs.ocs.oraclecloud.com') return 'fora';
   const ve = e => !!(e && e.getClientRects().length);
-  if ([...document.querySelectorAll('.edt-root[role="tree"]')].some(ve)) return 'ok';
+  if ([...document.querySelectorAll('.edt-root[role="tree"]')].some(e => ve(e) && !e.closest('.edt-favorites-root'))) return 'ok';
   const txt = (document.body && document.body.innerText) || '';
   if (/Entrar com SSO|Continuar com SSO/i.test(txt) || [...document.querySelectorAll('input[type="password"]')].some(ve)) return 'sso';
   /* entrou, mas em outra tela: abre o Console de Alocação pelo menu */
@@ -137,7 +137,8 @@ function ofsExportar(base) {
   /* itens do caminho pelo rótulo exato, um dentro do outro. A árvore é redesenhada quando um nível abre:
      por isso o caminho é procurado desde o topo a cada tentativa */
   const acharNo = ate => espera(() => {
-    let pai = [...document.querySelectorAll('.edt-root[role="tree"]')].find(ve);
+    /* um favorito aberto (estrela) tem uma árvore só dele, antes da principal: não serve */
+    let pai = [...document.querySelectorAll('.edt-root[role="tree"]')].find(e => ve(e) && !e.closest('.edt-favorites-root'));
     for (let i = 0; pai && i <= ate; i++) {
       const l = [...pai.querySelectorAll('div[role="treeitem"]')].filter(e => { const b = rotulo(e); return b && ve(b) && norma(b.textContent) === norma(base.caminho[i]); });
       if (l.length > 1) throw new Error('A árvore do OFS tem ' + l.length + ' itens "' + base.caminho[i] + '". Parei sem exportar.');
